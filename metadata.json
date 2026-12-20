@@ -1,0 +1,6 @@
+{
+  "name": "Kromell",
+  "description": "High-fidelity AI wallpaper generator with direct download, home/lock screen setter, dark mode, and a local favorites gallery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

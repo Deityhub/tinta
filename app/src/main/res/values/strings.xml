@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Kromell</string>
+    <string name="tab_create">Create</string>
+    <string name="tab_explore">Explore</string>
+    <string name="tab_favorites">Favorites</string>
+    <string name="cd_toggle_theme">Switch appearance theme</string>
+    <string name="cd_favorite">Toggle favorite</string>
+    <string name="cd_download">Download wallpaper</string>
+    <string name="cd_set_wallpaper">Set as device wallpaper</string>
+    <string name="cd_share">Share wallpaper</string>
+    <string name="cd_back">Go back</string>
+    <string name="cd_enhance_prompt">Enhance prompt with AI</string>
+    <string name="cd_toggle_lock_preview">Toggle lock screen preview</string>
+    <string name="cd_delete_wallpaper">Delete saved wallpaper</string>
+</resources>

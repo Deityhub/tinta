@@ -1,0 +1,359 @@
+package com.example.data
+
+import androidx.annotation.DrawableRes
+import com.example.R
+
+enum class ThemeMode(val label: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark"),
+}
+
+enum class PromptMode(val label: String) {
+    BUILDER("Builder"),
+    CUSTOM("Prompt"),
+    REMIX("Remix"),
+}
+
+enum class RemixPreset(
+    val label: String,
+    val instruction: String,
+) {
+    OLED_DARKROOM(
+        "OLED Darkroom",
+        "Transform this image into a moody OLED wallpaper with deep pure obsidian shadows, dramatic contrast, crisp highlights, and clean upper space for a lock screen clock, zero text.",
+    ),
+    LIQUID_GLASS(
+        "Liquid Glass",
+        "Reimagine this image as a translucent sculpted 3D glass refraction artwork with soft iridescent caustic light beams and clean studio polish, zero text.",
+    ),
+    GOLDEN_HOUR(
+        "Golden Hour",
+        "Relight this image with warm golden-hour sunset sunlight, amber atmospheric haze, rich long shadows, and fine-art film color grading, zero text.",
+    ),
+    OIL_PAINTING(
+        "Oil Canvas",
+        "Transform this image into an expressive gallery oil painting with rich impasto palette-knife brushstrokes, museum lighting, and harmonious color depth, zero text.",
+    ),
+    FROST_MIST(
+        "Frost & Mist",
+        "Transform this image into a serene frosted-glass minimalist wallpaper with soft diffused morning mist, muted pastel tones, and dreamy depth, zero text.",
+    ),
+    CYBER_NEON(
+        "Midnight Neon",
+        "Reimagine this image in a sleek midnight aesthetic with electric violet and icy cyan rim lighting, deep slate shadows, and crisp reflections, zero text.",
+    ),
+    MINIMAL_VECTOR(
+        "Editorial Flat",
+        "Restyle this image as a refined minimalist architectural poster illustration with clean smooth geometric planes, matte textures, and cohesive earth tones, zero text.",
+    ),
+    MONOCHROME(
+        "Silver Film",
+        "Convert this image into a timeless high-contrast fine-art black and white Leica silver gelatin photograph with rich tonal gradation and subtle grain, zero text.",
+    ),
+}
+
+enum class BuilderSubject(
+    val label: String,
+    val promptPhrase: String,
+    val suggestedStyle: WallpaperStyle,
+) {
+    LIQUID_GLASS("Liquid Glass", "sculpted translucent liquid glass waves and refractive curves", WallpaperStyle.ABSTRACT_3D),
+    MOUNTAIN_PEAKS("Alpine Peaks", "jagged snow-dusted mountain ridges rising above serene valley mist", WallpaperStyle.EDITORIAL_PHOTO),
+    COSMIC_NEBULA("Cosmic Nebula", "swirling deep-space interstellar nebula clouds and crisp starfield", WallpaperStyle.COSMIC),
+    MINIMAL_ARCHES("Minimal Arches", "geometric travertine and limewash architectural arches", WallpaperStyle.ARCHITECTURE),
+    BOTANICAL_GLASS("Frosted Leaves", "delicate frosted botanical monstera leaves with fine water droplets", WallpaperStyle.BOTANICAL),
+    DESERT_DUNES("Sand Dunes", "sweeping wind-sculpted desert dunes with crisp curved ridges", WallpaperStyle.EDITORIAL_PHOTO),
+    LIQUID_CHROME("Liquid Chrome", "rippling mirror-metal mercury sculpture floating in negative space", WallpaperStyle.ABSTRACT_3D),
+    AURORA_SHORE("Aurora Shore", "luminous aurora borealis ribbons mirrored over dark volcanic sand", WallpaperStyle.OLED_DARK),
+    PLEATED_SILK("Pleated Silk", "flowing architectural pleated silk drapery in graceful folds", WallpaperStyle.ABSTRACT_3D),
+    CEDAR_FOREST("Misty Forest", "tall tranquil cedar forest trunks fading into layered dawn fog", WallpaperStyle.BOTANICAL),
+    SOLAR_ECLIPSE("Solar Eclipse", "minimalist glowing solar corona emerging behind an obsidian sphere", WallpaperStyle.COSMIC),
+    WATER_POOL("Calm Pool", "mirror-still infinity reflection pool beside clean modernist stone", WallpaperStyle.ARCHITECTURE),
+}
+
+enum class BuilderPalette(
+    val label: String,
+    val promptPhrase: String,
+    val swatchPrimary: Long,
+    val swatchSecondary: Long,
+) {
+    OBSIDIAN_VIOLET("Obsidian", "deep obsidian black with electric violet and icy cyan accents", 0xFF14131E, 0xFF8C7DFF),
+    WARM_SUNSET("Sunset", "warm terracotta amber fading into soft coral and dusty rose", 0xFFD96443, 0xFFF5B77A),
+    ARCTIC_ICE("Arctic", "crisp glacier blue, pearl white, and deep polar slate", 0xFF2F5E8C, 0xFFB8E1F5),
+    EMERALD_MIST("Emerald", "muted jade emerald, sage green, and soft misty pearl", 0xFF1D6B58, 0xFFA4D4BF),
+    CHAMPAGNE_INDIGO("Champagne", "midnight indigo paired with warm champagne gold highlights", 0xFF1A214A, 0xFFE6CFA8),
+    AURORA_TEAL("Aurora", "pitch midnight sky with luminous emerald and turquoise glow", 0xFF0A2429, 0xFF39E5B6),
+    ROSE_QUARTZ("Rose", "velvety plum, dusty blush rose, and soft warm bronze", 0xFF5D3754, 0xFFE8A7B8),
+    MONOCHROME("Mono", "sculpted graphite charcoal, matte onyx, and crisp silver", 0xFF1A1A1D, 0xFFC5C7CE),
+}
+
+enum class BuilderLighting(
+    val label: String,
+    val promptPhrase: String,
+) {
+    GOLDEN_HOUR("Golden Hour", "warm golden hour diagonal sunlight and crisp long shadows"),
+    STUDIO_RIM("Studio Rim", "dramatic studio rim lighting highlighting edges and textures"),
+    SOFT_MIST("Soft Mist", "diffused atmospheric morning fog and gentle pearlescent glow"),
+    MIDNIGHT_OLED("OLED Glow", "high-contrast deep pure shadows with luminous accent glow"),
+    BLUE_HOUR("Twilight", "serene blue hour twilight atmosphere with delicate horizon light"),
+    CAUSTIC_RAYS("Caustic Rays", "crisp refracted caustic light beams and specular highlights"),
+}
+
+enum class BuilderComposition(
+    val label: String,
+    val promptPhrase: String,
+) {
+    CLEAN_SPACE("Clock Friendly", "generous clean calm negative space in the upper half for lock screen clock readability"),
+    CENTERED("Centered", "balanced centered sculptural focal point with airy dark-to-soft borders"),
+    MACRO("Macro Detail", "intimate ultra-detailed macro close-up with shallow cinematic depth of field"),
+    WIDE_HORIZON("Wide Horizon", "expansive layered wide-angle horizon with strong depth and scale"),
+    GEOMETRIC("Geometric", "razor-sharp symmetrical minimalist framing and crisp diagonal lines"),
+}
+
+data class BuilderState(
+    val subject: BuilderSubject = BuilderSubject.LIQUID_GLASS,
+    val palette: BuilderPalette = BuilderPalette.OBSIDIAN_VIOLET,
+    val lighting: BuilderLighting = BuilderLighting.STUDIO_RIM,
+    val composition: BuilderComposition = BuilderComposition.CLEAN_SPACE,
+    val customDetail: String = "",
+) {
+    fun buildPrompt(): String = buildString {
+        append(subject.promptPhrase.replaceFirstChar { it.uppercase() })
+        append(", color palette of ")
+        append(palette.promptPhrase)
+        append(", ")
+        append(lighting.promptPhrase)
+        append(", ")
+        append(composition.promptPhrase)
+        val extra = customDetail.trim()
+        if (extra.isNotEmpty()) {
+            append(", ")
+            append(extra)
+        }
+    }
+
+    fun deriveTitle(): String = "${palette.label} ${subject.label.split(" ").last()}"
+}
+
+enum class WallpaperStyle(
+    val displayName: String,
+    val promptSuffix: String,
+) {
+    ALL("All", ""),
+    ABSTRACT_3D(
+        "Abstract 3D",
+        "minimalist sculpted 3D abstract render, translucent glass and matte ceramic textures, dramatic studio rim lighting, clean composition, zero text",
+    ),
+    EDITORIAL_PHOTO(
+        "Photography",
+        "fine-art medium format photography, crisp optical detail, natural atmospheric light, balanced minimalist framing, zero text",
+    ),
+    ARCHITECTURE(
+        "Architecture",
+        "minimalist brutalist and modernist architecture, sculpted concrete and travertine shadows, serene geometric lines, golden hour light, zero text",
+    ),
+    BOTANICAL(
+        "Botanical",
+        "serene architectural botanical macro, soft frosted depth of field, delicate natural texture, calm editorial light, zero text",
+    ),
+    OLED_DARK(
+        "OLED Dark",
+        "deep pure obsidian shadows, high-contrast luminous accent glow, rich midnight tones designed for OLED displays, zero text",
+    ),
+    COSMIC(
+        "Cosmic",
+        "celestial nebula and planetary minimalism, fine astrophotography textures, luminous atmospheric horizon, zero text",
+    ),
+}
+
+enum class WallpaperAspect(
+    val label: String,
+    val apiRatio: String,
+    val previewRatio: Float,
+) {
+    PORTRAIT_9_16("9:16", "9:16", 9f / 16f),
+    PORTRAIT_3_4("3:4", "3:4", 3f / 4f),
+    SQUARE_1_1("1:1", "1:1", 1f),
+    LANDSCAPE_16_9("16:9", "16:9", 16f / 9f),
+}
+
+enum class WallpaperResolution(
+    val label: String,
+    val detail: String,
+) {
+    RES_1K("1K", "Fast"),
+    RES_2K("2K", "HD+"),
+    RES_4K("4K", "Ultra"),
+}
+
+enum class WallpaperTarget(val label: String, val subtitle: String) {
+    HOME("Home Screen", "Apply behind your app icons"),
+    LOCK("Lock Screen", "Apply behind your clock and widgets"),
+    BOTH("Home & Lock", "Set as your unified background"),
+}
+
+data class WallpaperItem(
+    val id: String,
+    val title: String,
+    val prompt: String,
+    val style: String,
+    val aspectRatio: String,
+    val resolution: String,
+    val localPath: String? = null,
+    @DrawableRes val drawableRes: Int? = null,
+    val isFavorite: Boolean = false,
+    val isUserGenerated: Boolean = false,
+    val width: Int = 0,
+    val height: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+object CuratedCatalog {
+    val starterWallpapers: List<WallpaperItem> = listOf(
+        WallpaperItem(
+            id = "curated_prism",
+            title = "Refracted Obsidian",
+            prompt = "Sculpted translucent crystal ribbon catching luminous electric violet, warm amber, and icy cyan caustic beams against deep obsidian.",
+            style = WallpaperStyle.OLED_DARK.displayName,
+            aspectRatio = "9:16",
+            resolution = "2K",
+            drawableRes = R.drawable.img_wall_prism_1797787690141,
+            width = 1080,
+            height = 1920,
+        ),
+        WallpaperItem(
+            id = "curated_dune",
+            title = "Twilight Crescent",
+            prompt = "Sweeping golden-amber desert sand dunes at blue hour twilight beneath a crisp sliver crescent moon and velvety indigo sky.",
+            style = WallpaperStyle.EDITORIAL_PHOTO.displayName,
+            aspectRatio = "9:16",
+            resolution = "2K",
+            drawableRes = R.drawable.img_wall_dune_1797787690449,
+            width = 1080,
+            height = 1920,
+        ),
+        WallpaperItem(
+            id = "curated_liquid",
+            title = "Chromatic Mercury",
+            prompt = "Minimalist 3D liquid chrome waves catching iridescent peach, electric indigo, and cyan studio rim reflections over matte charcoal.",
+            style = WallpaperStyle.ABSTRACT_3D.displayName,
+            aspectRatio = "9:16",
+            resolution = "4K",
+            drawableRes = R.drawable.img_wall_liquid_1797788971270,
+            width = 1080,
+            height = 1920,
+        ),
+        WallpaperItem(
+            id = "curated_nebula",
+            title = "Velvet Nebula",
+            prompt = "Swirling violet and dusty rose interstellar nebula clouds fading into rich obsidian starfield with delicate amber dust pillars.",
+            style = WallpaperStyle.COSMIC.displayName,
+            aspectRatio = "9:16",
+            resolution = "4K",
+            drawableRes = R.drawable.img_wall_nebula_1797788971219,
+            width = 1080,
+            height = 1920,
+        ),
+        WallpaperItem(
+            id = "curated_botanical",
+            title = "Frosted Monstera",
+            prompt = "Translucent frosted glass monstera leaves glowing softly with diffused jade and pearl sunlight against misty pale sage.",
+            style = WallpaperStyle.BOTANICAL.displayName,
+            aspectRatio = "9:16",
+            resolution = "2K",
+            drawableRes = R.drawable.img_wall_botanical_1797787690612,
+            width = 1080,
+            height = 1920,
+        ),
+        WallpaperItem(
+            id = "curated_arch",
+            title = "Travertine Arch",
+            prompt = "Curved travertine and dark slate brutalist archway framing a clear azure sky with razor sharp golden hour diagonal shadows.",
+            style = WallpaperStyle.ARCHITECTURE.displayName,
+            aspectRatio = "9:16",
+            resolution = "2K",
+            drawableRes = R.drawable.img_wall_arch_1797787704748,
+            width = 1080,
+            height = 1920,
+        ),
+        WallpaperItem(
+            id = "curated_aurora",
+            title = "Arctic Mirror",
+            prompt = "Glowing emerald and turquoise aurora borealis ribbons sweeping across a starry midnight sky reflected over black volcanic sand.",
+            style = WallpaperStyle.OLED_DARK.displayName,
+            aspectRatio = "9:16",
+            resolution = "4K",
+            drawableRes = R.drawable.img_wall_aurora_1797788971969,
+            width = 1080,
+            height = 1920,
+        ),
+        WallpaperItem(
+            id = "curated_peaks",
+            title = "Alpenglow Ridge",
+            prompt = "Jagged snow-dusted dolomite peaks emerging above soft pearl valley fog with warm coral sunrise alpenglow.",
+            style = WallpaperStyle.EDITORIAL_PHOTO.displayName,
+            aspectRatio = "9:16",
+            resolution = "2K",
+            drawableRes = R.drawable.img_wall_peaks_1797788973247,
+            width = 1080,
+            height = 1920,
+        ),
+        WallpaperItem(
+            id = "curated_silk",
+            title = "Pleated Indigo",
+            prompt = "Sculptural pleated silk drapery in deep midnight indigo transitioning smoothly to warm champagne gold specular highlights.",
+            style = WallpaperStyle.ABSTRACT_3D.displayName,
+            aspectRatio = "9:16",
+            resolution = "2K",
+            drawableRes = R.drawable.img_wall_silk_1797788971482,
+            width = 1080,
+            height = 1920,
+        ),
+        WallpaperItem(
+            id = "curated_courtyard",
+            title = "Azure Courtyard",
+            prompt = "Stark ivory limewash geometric arches casting cobalt diagonal shadows beside a tranquil turquoise reflection pool.",
+            style = WallpaperStyle.ARCHITECTURE.displayName,
+            aspectRatio = "9:16",
+            resolution = "2K",
+            drawableRes = R.drawable.img_wall_courtyard_1797788972486,
+            width = 1080,
+            height = 1920,
+        ),
+        WallpaperItem(
+            id = "curated_cedar",
+            title = "Kyoto Dawn",
+            prompt = "Tall misty Kyoto cedar forest trunks fading into silver dawn fog above delicate moss-covered stones and subtle sunbeams.",
+            style = WallpaperStyle.BOTANICAL.displayName,
+            aspectRatio = "9:16",
+            resolution = "2K",
+            drawableRes = R.drawable.img_wall_cedar_1797788988005,
+            width = 1080,
+            height = 1920,
+        ),
+        WallpaperItem(
+            id = "curated_eclipse",
+            title = "Golden Eclipse",
+            prompt = "Minimalist golden-amber diamond ring solar corona emerging behind a matte obsidian sphere in a velvety pitch-black starfield.",
+            style = WallpaperStyle.COSMIC.displayName,
+            aspectRatio = "9:16",
+            resolution = "4K",
+            drawableRes = R.drawable.img_wall_eclipse_1797788985221,
+            width = 1080,
+            height = 1920,
+        ),
+    )
+
+    val inspirationPrompts: List<String> = listOf(
+        "Liquid chrome waves floating over matte obsidian with subtle peach rim light",
+        "Misty Kyoto cedar forest bathed in quiet silver dawn sunlight",
+        "Minimalist coral ceramic spheres casting long geometric sunset shadows",
+        "Bioluminescent arctic aurora ribbons over mirror-still black volcanic sand",
+        "Abstract pleated silk drapery in deep midnight indigo and warm champagne",
+        "Serene sunlit courtyard pool reflecting stark ivory minimalist arches",
+    )
+
+    fun drawableResForId(id: String): Int? =
+        starterWallpapers.firstOrNull { it.id == id }?.drawableRes
+}
