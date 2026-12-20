@@ -9,6 +9,25 @@ enum class ThemeMode(val label: String) {
     DARK("Dark"),
 }
 
+enum class AccentPalette(
+    val label: String,
+    val previewPrimary: Long,
+    val previewSecondary: Long,
+    val previewTertiary: Long,
+) {
+    IRIS("Iris", 0xFF5642E6, 0xFFD96448, 0xFF0E7D78),
+    CORAL("Coral", 0xFFC84B31, 0xFF7B57C2, 0xFF2E7D6F),
+    JADE("Jade", 0xFF0E7A5F, 0xFFD47B3E, 0xFF3E63B8),
+    OCEAN("Ocean", 0xFF1A64B8, 0xFFCF5C78, 0xFF0E8080),
+}
+
+data class ThemeSettings(
+    val mode: ThemeMode = ThemeMode.DARK,
+    val accentPalette: AccentPalette = AccentPalette.IRIS,
+    val useDynamicColor: Boolean = true,
+    val useAmoledBlack: Boolean = false,
+)
+
 enum class PromptMode(val label: String) {
     BUILDER("Builder"),
     CUSTOM("Prompt"),

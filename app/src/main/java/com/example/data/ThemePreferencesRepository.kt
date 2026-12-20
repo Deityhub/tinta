@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -13,16 +14,52 @@ private val Context.themeDataStore: DataStore<Preferences> by preferencesDataSto
 
 class ThemePreferencesRepository(private val context: Context) {
     private val themeModeKey = stringPreferencesKey("theme_mode")
+    private val accentPaletteKey = stringPreferencesKey("accent_palette")
+    private val useDynamicColorKey = booleanPreferencesKey("use_dynamic_color")
+    private val useAmoledBlackKey = booleanPreferencesKey("use_amoled_black")
 
-    val themeMode: Flow<ThemeMode> = context.themeDataStore.data.map { prefs ->
-        val raw = prefs[themeModeKey]
-        runCatching { ThemeMode.valueOf(raw ?: ThemeMode.DARK.name) }
-            .getOrDefault(ThemeMode.DARK)
+    val themeSettings: Flow<ThemeSettings> = context.themeDataStore.data.map { prefs ->
+        val mode = runCatching {
+            ThemeMode.valueOf(prefs[themeModeKey] ?: ThemeMode.DARK.name)
+        }.getOrDefault(ThemeMode.DARK)
+
+        val palette = runCatching {
+            AccentPalette.valueOf(prefs[accentPaletteKey] ?: AccentPalette.IRIS.name)
+        }.getOrDefault(AccentPalette.IRIS)
+
+        val dynamicColor = prefs[useDynamicColorKey] ?: true
+        val amoledBlack = prefs[useAmoledBlackKey] ?: false
+
+        ThemeSettings(
+            mode = mode,
+            accentPalette = palette,
+            useDynamicColor = dynamicColor,
+            useAmoledBlack = amoledBlack,
+        )
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.themeDataStore.edit { prefs ->
             prefs[themeModeKey] = mode.name
+        }
+    }
+
+    suspend fun setAccentPalette(palette: AccentPalette) {
+        context.themeDataStore.edit { prefs ->
+            prefs[accentPaletteKey] = palette.name
+            prefs[useDynamicColorKey] = false
+        }
+    }
+
+    suspend fun setUseDynamicColor(enabled: Boolean) {
+        context.themeDataStore.edit { prefs ->
+            prefs[useDynamicColorKey] = enabled
+        }
+    }
+
+    suspend fun setUseAmoledBlack(enabled: Boolean) {
+        context.themeDataStore.edit { prefs ->
+            prefs[useAmoledBlackKey] = enabled
         }
     }
 }

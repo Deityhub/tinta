@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.Log
+import androidx.core.graphics.scale
 import com.example.data.AiProviderConfig
 import com.example.data.AiProviderType
 import com.example.data.WallpaperAspect
@@ -353,7 +354,7 @@ class ByokImageClient {
         val ratio = maxDim.toFloat() / maxSide.toFloat()
         val targetW = (bitmap.width * ratio).toInt().coerceAtLeast(1)
         val targetH = (bitmap.height * ratio).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+        return bitmap.scale(targetW, targetH)
     }
 
     private fun extractApiErrorMessage(rawBody: String): String = runCatching {

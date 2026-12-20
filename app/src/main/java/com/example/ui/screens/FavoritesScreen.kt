@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,10 +27,14 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,6 +59,7 @@ private enum class LibraryFilter(val label: String) {
     CREATIONS("My Creations"),
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FavoritesScreen(
     favorites: List<WallpaperItem>,
@@ -81,10 +85,16 @@ fun FavoritesScreen(
             maxWidth >= 600.dp -> 3
             else -> 2
         }
+        val bottomDockClearance = if (maxWidth >= 600.dp) 24.dp else 104.dp
 
         LazyVerticalGrid(
             columns = GridCells.Fixed(columnCount),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                top = 8.dp,
+                bottom = bottomDockClearance,
+            ),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.fillMaxSize(),
@@ -103,51 +113,29 @@ fun FavoritesScreen(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Clean segmented switch
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            LibraryFilter.entries.forEach { tab ->
-                                val selected = tab == activeFilter
-                                val count = if (tab == LibraryFilter.FAVORITES) favorites.size else creations.size
-                                Surface(
-                                    onClick = { activeFilter = tab },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.surface
-                                    } else {
-                                        Color.Transparent
-                                    },
-                                    tonalElevation = if (selected) 2.dp else 0.dp,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("library_tab_${tab.name.lowercase()}"),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = "${tab.label} ($count)",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = if (selected) {
-                                                MaterialTheme.colorScheme.onSurface
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                        )
-                                    }
-                                }
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        LibraryFilter.entries.forEachIndexed { index, tab ->
+                            val selected = tab == activeFilter
+                            val count = if (tab == LibraryFilter.FAVORITES) favorites.size else creations.size
+                            SegmentedButton(
+                                selected = selected,
+                                onClick = { activeFilter = tab },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = LibraryFilter.entries.size,
+                                ),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("library_tab_${tab.name.lowercase()}"),
+                            ) {
+                                Text(
+                                    text = "${tab.label} ($count)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                 }
             }
 
@@ -194,16 +182,14 @@ fun FavoritesScreen(
                     }
                 }
             }
-
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Spacer(modifier = Modifier.height(16.dp))
-            }
         }
     }
 
     pendingDelete?.let { item ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(28.dp),
             title = { Text("Delete wallpaper?") },
             text = { Text("This removes \"${item.title}\" from your local device storage.") },
             confirmButton = {
@@ -233,9 +219,8 @@ private fun FavoritesEmptyState(
     onNavigateToExplore: () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 24.dp),
@@ -243,13 +228,13 @@ private fun FavoritesEmptyState(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 36.dp),
+                .padding(horizontal = 24.dp, vertical = 38.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(64.dp),
+                modifier = Modifier.size(72.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -259,12 +244,12 @@ private fun FavoritesEmptyState(
                             Icons.Outlined.FavoriteBorder
                         },
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(28.dp),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(30.dp),
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(18.dp))
             Text(
                 text = if (isCreationsTab) {
                     "No studio creations yet"
@@ -288,9 +273,9 @@ private fun FavoritesEmptyState(
             )
             Spacer(modifier = Modifier.height(22.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onNavigateToExplore,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = CircleShape,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Icon(
@@ -303,7 +288,7 @@ private fun FavoritesEmptyState(
                 }
                 Button(
                     onClick = onNavigateToCreate,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = CircleShape,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Icon(

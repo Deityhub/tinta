@@ -6,9 +6,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,12 +23,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DarkMode
@@ -40,9 +47,6 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -58,6 +62,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -67,10 +73,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ai.WallpaperAiRepository
 import com.example.ai.configureAppCheck
+import com.example.data.AiProviderConfig
 import com.example.data.AiProviderPreferencesRepository
+import com.example.data.AiProviderType
 import com.example.data.PrismWallDatabase
 import com.example.data.ThemeMode
 import com.example.data.ThemePreferencesRepository
+import com.example.data.ThemeSettings
 import com.example.data.WallpaperDeviceHelper
 import com.example.data.WallpaperRepository
 import com.example.ui.AppTab
@@ -111,10 +120,10 @@ class MainActivity : ComponentActivity() {
                     aiProviderPreferences = aiProviderPreferences,
                 ),
             )
-            val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+            val themeSettings by viewModel.themeSettings.collectAsStateWithLifecycle()
 
-            PrismWallTheme(themeMode = themeMode) {
-                PrismWallApp(viewModel = viewModel, themeMode = themeMode)
+            PrismWallTheme(settings = themeSettings) {
+                KromellApp(viewModel = viewModel, themeSettings = themeSettings)
             }
         }
     }
@@ -153,9 +162,9 @@ private val Destinations = listOf(
 )
 
 @Composable
-private fun PrismWallApp(
+private fun KromellApp(
     viewModel: PrismWallViewModel,
-    themeMode: ThemeMode,
+    themeSettings: ThemeSettings,
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -191,139 +200,125 @@ private fun PrismWallApp(
 
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                snackbarHost = {
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier.padding(bottom = if (useNavRail) 12.dp else 86.dp),
+                    )
+                },
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 topBar = {
-                    PrismTopBar(
-                        themeMode = themeMode,
+                    KromellTopBar(
+                        themeSettings = themeSettings,
+                        aiProviderConfig = aiProviderConfig,
                         onOpenThemeSheet = { showThemeSheet = true },
                         onOpenAiSettings = { showAiSettingsSheet = true },
                     )
                 },
-                bottomBar = {
-                    if (!useNavRail) {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 2.dp,
-                        ) {
-                            Destinations.forEach { dest ->
-                                val selected = dest.tab == selectedTab
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { viewModel.selectTab(dest.tab) },
-                                    icon = {
-                                        DestinationIcon(
-                                            dest = dest,
-                                            selected = selected,
-                                            favoritesCount = favorites.size,
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = stringResource(dest.labelRes),
-                                            style = MaterialTheme.typography.labelMedium,
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    ),
-                                    modifier = Modifier.testTag(dest.testTag),
-                                )
-                            }
-                        }
-                    }
-                },
             ) { innerPadding ->
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),
                 ) {
-                    if (useNavRail) {
-                        NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.fillMaxHeight(),
-                        ) {
-                            Destinations.forEach { dest ->
-                                val selected = dest.tab == selectedTab
-                                NavigationRailItem(
-                                    selected = selected,
-                                    onClick = { viewModel.selectTab(dest.tab) },
-                                    icon = {
-                                        DestinationIcon(
-                                            dest = dest,
-                                            selected = selected,
-                                            favoritesCount = favorites.size,
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = stringResource(dest.labelRes),
-                                            style = MaterialTheme.typography.labelMedium,
-                                        )
-                                    },
-                                    modifier = Modifier.testTag(dest.testTag),
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        if (useNavRail) {
+                            NavigationRail(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.fillMaxHeight(),
+                            ) {
+                                Destinations.forEach { dest ->
+                                    val selected = dest.tab == selectedTab
+                                    NavigationRailItem(
+                                        selected = selected,
+                                        onClick = { viewModel.selectTab(dest.tab) },
+                                        icon = {
+                                            DestinationIcon(
+                                                dest = dest,
+                                                selected = selected,
+                                                favoritesCount = favorites.size,
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = stringResource(dest.labelRes),
+                                                style = MaterialTheme.typography.labelMedium,
+                                            )
+                                        },
+                                        modifier = Modifier.testTag(dest.testTag),
+                                    )
+                                }
+                            }
+                        }
+
+                        AnimatedContent(
+                            targetState = selectedTab,
+                            transitionSpec = { fadeIn() togetherWith fadeOut() },
+                            label = "tab_content",
+                            modifier = Modifier.weight(1f),
+                        ) { tab ->
+                            when (tab) {
+                                AppTab.CREATE -> CreateScreen(
+                                    state = studioState,
+                                    aiProviderConfig = aiProviderConfig,
+                                    isDownloading = isDownloading,
+                                    isApplying = isApplying,
+                                    onOpenAiSettings = { showAiSettingsSheet = true },
+                                    onSetPromptMode = viewModel::setPromptMode,
+                                    onSelectSubject = viewModel::selectBuilderSubject,
+                                    onSelectPalette = viewModel::selectBuilderPalette,
+                                    onSelectLighting = viewModel::selectBuilderLighting,
+                                    onSelectComposition = viewModel::selectBuilderComposition,
+                                    onBuilderCustomDetailChange = viewModel::updateBuilderCustomDetail,
+                                    onSelectRemixPreset = viewModel::selectRemixPreset,
+                                    onRemixCustomInstructionChange = viewModel::updateRemixCustomInstruction,
+                                    onImportPhotoForRemix = viewModel::importPhotoForRemix,
+                                    onClearRemixSource = viewModel::clearRemixSource,
+                                    onRandomizeBuilder = viewModel::randomizeBuilder,
+                                    onEditBuilderAsCustomPrompt = viewModel::editBuilderAsCustomPrompt,
+                                    onPromptChange = viewModel::updatePrompt,
+                                    onEnhancePrompt = viewModel::enhancePrompt,
+                                    onSelectStyle = viewModel::selectStyle,
+                                    onSelectAspect = viewModel::selectAspect,
+                                    onSelectResolution = viewModel::selectResolution,
+                                    onGenerate = viewModel::generateWallpaper,
+                                    onOpenPreview = viewModel::openPreview,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onDownload = viewModel::downloadWallpaper,
+                                    onApplyWallpaper = viewModel::applyWallpaper,
+                                )
+                                AppTab.EXPLORE -> ExploreScreen(
+                                    items = exploreCatalog,
+                                    selectedFilter = exploreFilter,
+                                    onSelectFilter = viewModel::setExploreFilter,
+                                    onOpenPreview = viewModel::openPreview,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onNavigateToStudio = { viewModel.selectTab(AppTab.CREATE) },
+                                )
+                                AppTab.FAVORITES -> FavoritesScreen(
+                                    favorites = favorites,
+                                    creations = creations,
+                                    onOpenPreview = viewModel::openPreview,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onDeleteWallpaper = viewModel::deleteWallpaper,
+                                    onNavigateToCreate = { viewModel.selectTab(AppTab.CREATE) },
+                                    onNavigateToExplore = { viewModel.selectTab(AppTab.EXPLORE) },
                                 )
                             }
                         }
                     }
 
-                    AnimatedContent(
-                        targetState = selectedTab,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        label = "tab_content",
-                        modifier = Modifier.weight(1f),
-                    ) { tab ->
-                        when (tab) {
-                            AppTab.CREATE -> CreateScreen(
-                                state = studioState,
-                                aiProviderConfig = aiProviderConfig,
-                                isDownloading = isDownloading,
-                                isApplying = isApplying,
-                                onOpenAiSettings = { showAiSettingsSheet = true },
-                                onSetPromptMode = viewModel::setPromptMode,
-                                onSelectSubject = viewModel::selectBuilderSubject,
-                                onSelectPalette = viewModel::selectBuilderPalette,
-                                onSelectLighting = viewModel::selectBuilderLighting,
-                                onSelectComposition = viewModel::selectBuilderComposition,
-                                onBuilderCustomDetailChange = viewModel::updateBuilderCustomDetail,
-                                onSelectRemixPreset = viewModel::selectRemixPreset,
-                                onRemixCustomInstructionChange = viewModel::updateRemixCustomInstruction,
-                                onImportPhotoForRemix = viewModel::importPhotoForRemix,
-                                onClearRemixSource = viewModel::clearRemixSource,
-                                onRandomizeBuilder = viewModel::randomizeBuilder,
-                                onEditBuilderAsCustomPrompt = viewModel::editBuilderAsCustomPrompt,
-                                onPromptChange = viewModel::updatePrompt,
-                                onEnhancePrompt = viewModel::enhancePrompt,
-                                onSelectStyle = viewModel::selectStyle,
-                                onSelectAspect = viewModel::selectAspect,
-                                onSelectResolution = viewModel::selectResolution,
-                                onGenerate = viewModel::generateWallpaper,
-                                onOpenPreview = viewModel::openPreview,
-                                onToggleFavorite = viewModel::toggleFavorite,
-                                onDownload = viewModel::downloadWallpaper,
-                                onApplyWallpaper = viewModel::applyWallpaper,
-                            )
-                            AppTab.EXPLORE -> ExploreScreen(
-                                items = exploreCatalog,
-                                selectedFilter = exploreFilter,
-                                onSelectFilter = viewModel::setExploreFilter,
-                                onOpenPreview = viewModel::openPreview,
-                                onToggleFavorite = viewModel::toggleFavorite,
-                                onNavigateToStudio = { viewModel.selectTab(AppTab.CREATE) },
-                            )
-                            AppTab.FAVORITES -> FavoritesScreen(
-                                favorites = favorites,
-                                creations = creations,
-                                onOpenPreview = viewModel::openPreview,
-                                onToggleFavorite = viewModel::toggleFavorite,
-                                onDeleteWallpaper = viewModel::deleteWallpaper,
-                                onNavigateToCreate = { viewModel.selectTab(AppTab.CREATE) },
-                                onNavigateToExplore = { viewModel.selectTab(AppTab.EXPLORE) },
-                            )
-                        }
+                    // Expressive Material 3 Floating Pill Navigation Dock on handheld screens
+                    if (!useNavRail) {
+                        FloatingNavDock(
+                            selectedTab = selectedTab,
+                            favoritesCount = favorites.size,
+                            onSelectTab = viewModel::selectTab,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(bottom = 14.dp, start = 24.dp, end = 24.dp),
+                        )
                     }
                 }
             }
@@ -343,7 +338,6 @@ private fun PrismWallApp(
                 onUsePrompt = { viewModel.usePromptInStudio(item) },
                 onRemixImage = { viewModel.loadWallpaperForRemix(item) },
             )
-            // Keep snackbar visible above preview overlay
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
@@ -356,8 +350,11 @@ private fun PrismWallApp(
 
     if (showThemeSheet) {
         ThemePickerSheet(
-            currentMode = themeMode,
+            settings = themeSettings,
             onSelectMode = viewModel::setThemeMode,
+            onSelectPalette = viewModel::setAccentPalette,
+            onToggleDynamicColor = viewModel::setUseDynamicColor,
+            onToggleAmoledBlack = viewModel::setUseAmoledBlack,
             onDismiss = { showThemeSheet = false },
         )
     }
@@ -373,11 +370,98 @@ private fun PrismWallApp(
 }
 
 @Composable
-private fun PrismTopBar(
-    themeMode: ThemeMode,
+private fun FloatingNavDock(
+    selectedTab: AppTab,
+    favoritesCount: Int,
+    onSelectTab: (AppTab) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 10.dp,
+        tonalElevation = 4.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Destinations.forEach { dest ->
+                val selected = dest.tab == selectedTab
+                val containerColor by animateColorAsState(
+                    targetValue = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0f)
+                    },
+                    label = "dock_item_bg",
+                )
+                val contentColor by animateColorAsState(
+                    targetValue = if (selected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    label = "dock_item_fg",
+                )
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.08f else 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                    label = "dock_icon_scale",
+                )
+
+                Surface(
+                    onClick = { onSelectTab(dest.tab) },
+                    shape = CircleShape,
+                    color = containerColor,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                        .testTag(dest.testTag),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    ) {
+                        Box(modifier = Modifier.scale(iconScale)) {
+                            DestinationIcon(
+                                dest = dest,
+                                selected = selected,
+                                favoritesCount = favoritesCount,
+                                tint = contentColor,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(dest.labelRes),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = contentColor,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KromellTopBar(
+    themeSettings: ThemeSettings,
+    aiProviderConfig: AiProviderConfig,
     onOpenThemeSheet: () -> Unit,
     onOpenAiSettings: () -> Unit,
 ) {
+    val usingCustomProvider = aiProviderConfig.activeProvider != AiProviderType.FIREBASE_AI_LOGIC
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -401,34 +485,46 @@ private fun PrismTopBar(
                 onClick = onOpenAiSettings,
                 modifier = Modifier.testTag("ai_settings_button"),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Filled.Key,
-                            contentDescription = "AI provider and API key settings",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
+                Box {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.size(42.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.Key,
+                                contentDescription = "AI provider and API key settings",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
+                    if (usingCustomProvider) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .align(Alignment.TopEnd)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.tertiary),
                         )
                     }
                 }
             }
+
             Surface(
                 onClick = onOpenThemeSheet,
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("theme_toggle_button"),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
-                    val icon = when (themeMode) {
+                    val icon = when (themeSettings.mode) {
                         ThemeMode.DARK -> Icons.Filled.DarkMode
                         ThemeMode.LIGHT -> Icons.Filled.LightMode
                         ThemeMode.SYSTEM -> Icons.Outlined.BrightnessAuto
@@ -441,8 +537,12 @@ private fun PrismTopBar(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = themeMode.label,
-                        style = MaterialTheme.typography.labelMedium,
+                        text = if (themeSettings.useAmoledBlack && themeSettings.mode == ThemeMode.DARK) {
+                            "OLED"
+                        } else {
+                            themeSettings.mode.label
+                        },
+                        style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
@@ -456,8 +556,10 @@ private fun DestinationIcon(
     dest: NavDestination,
     selected: Boolean,
     favoritesCount: Int,
+    tint: androidx.compose.ui.graphics.Color? = null,
 ) {
     val icon = if (selected) dest.selectedIcon else dest.unselectedIcon
+    val iconModifier = Modifier.size(20.dp)
     if (dest.tab == AppTab.FAVORITES && favoritesCount > 0) {
         BadgedBox(
             badge = {
@@ -469,9 +571,17 @@ private fun DestinationIcon(
                 }
             },
         ) {
-            Icon(imageVector = icon, contentDescription = null)
+            if (tint != null) {
+                Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = iconModifier)
+            } else {
+                Icon(imageVector = icon, contentDescription = null, modifier = iconModifier)
+            }
         }
     } else {
-        Icon(imageVector = icon, contentDescription = null)
+        if (tint != null) {
+            Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = iconModifier)
+        } else {
+            Icon(imageVector = icon, contentDescription = null, modifier = iconModifier)
+        }
     }
 }

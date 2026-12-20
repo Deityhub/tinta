@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -23,12 +22,12 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -66,13 +65,19 @@ fun ExploreScreen(
             maxWidth >= 600.dp -> 3
             else -> 2
         }
+        val bottomDockClearance = if (maxWidth >= 600.dp) 24.dp else 104.dp
 
         val spotlight = CuratedCatalog.starterWallpapers.getOrNull(1)
             ?: CuratedCatalog.starterWallpapers.first()
 
         LazyVerticalGrid(
             columns = GridCells.Fixed(columnCount),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                top = 8.dp,
+                bottom = bottomDockClearance,
+            ),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.fillMaxSize(),
@@ -91,14 +96,13 @@ fun ExploreScreen(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Editorial Spotlight Hero Banner
                     Surface(
-                        shape = RoundedCornerShape(26.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = RoundedCornerShape(30.dp),
+                        tonalElevation = 2.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(210.dp)
-                            .clip(RoundedCornerShape(26.dp))
+                            .height(220.dp)
+                            .clip(RoundedCornerShape(30.dp))
                             .clickable { onOpenPreview(spotlight) }
                             .testTag("explore_hero_banner"),
                     ) {
@@ -116,7 +120,7 @@ fun ExploreScreen(
                                         Brush.verticalGradient(
                                             colors = listOf(
                                                 Color.Transparent,
-                                                Color(0xFF09090D).copy(alpha = 0.85f),
+                                                Color(0xFF09090D).copy(alpha = 0.86f),
                                             ),
                                         ),
                                     ),
@@ -124,17 +128,17 @@ fun ExploreScreen(
                             Column(
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
-                                    .padding(20.dp),
+                                    .padding(22.dp),
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = Color.White.copy(alpha = 0.18f),
+                                    shape = CircleShape,
+                                    color = Color.White.copy(alpha = 0.20f),
                                 ) {
                                     Text(
                                         text = "FEATURED · ${spotlight.resolution}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -146,7 +150,7 @@ fun ExploreScreen(
                                 Text(
                                     text = "${spotlight.style} · Tap to preview & set",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White.copy(alpha = 0.82f),
+                                    color = Color.White.copy(alpha = 0.84f),
                                 )
                             }
                         }
@@ -154,7 +158,6 @@ fun ExploreScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Style Filter Bar
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -172,15 +175,13 @@ fun ExploreScreen(
                                         style = MaterialTheme.typography.labelMedium,
                                     )
                                 },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = CircleShape,
+                                border = null,
                                 colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    labelColor = MaterialTheme.colorScheme.onSurface,
                                     selectedContainerColor = MaterialTheme.colorScheme.primary,
                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = selected,
-                                    borderColor = MaterialTheme.colorScheme.outline,
                                 ),
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
@@ -188,16 +189,15 @@ fun ExploreScreen(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                 }
             }
 
             if (items.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 24.dp),
@@ -208,13 +208,21 @@ fun ExploreScreen(
                                 .padding(28.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Explore,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(36.dp),
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(64.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Explore,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(28.dp),
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(14.dp))
                             Text(
                                 text = "No ${selectedFilter.displayName} pieces yet",
                                 style = MaterialTheme.typography.titleLarge,
@@ -226,13 +234,10 @@ fun ExploreScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(18.dp))
                             Button(
                                 onClick = onNavigateToStudio,
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                ),
+                                shape = CircleShape,
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Icon(
@@ -254,10 +259,6 @@ fun ExploreScreen(
                         onToggleFavorite = { onToggleFavorite(wallpaper) },
                     )
                 }
-            }
-
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }

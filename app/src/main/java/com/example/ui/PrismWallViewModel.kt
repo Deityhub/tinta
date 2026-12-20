@@ -11,6 +11,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.ai.ImageGenerationResult
 import com.example.ai.PromptEnhanceResult
 import com.example.ai.WallpaperAiRepository
+import com.example.data.AccentPalette
 import com.example.data.AiProviderConfig
 import com.example.data.AiProviderPreferencesRepository
 import com.example.data.AiProviderType
@@ -24,6 +25,7 @@ import com.example.data.PromptMode
 import com.example.data.RemixPreset
 import com.example.data.ThemeMode
 import com.example.data.ThemePreferencesRepository
+import com.example.data.ThemeSettings
 import com.example.data.WallpaperAspect
 import com.example.data.WallpaperDeviceHelper
 import com.example.data.WallpaperItem
@@ -100,10 +102,10 @@ class PrismWallViewModel(
     private val aiProviderPreferences: AiProviderPreferencesRepository,
 ) : ViewModel() {
 
-    val themeMode: StateFlow<ThemeMode> = themePreferences.themeMode.stateIn(
+    val themeSettings: StateFlow<ThemeSettings> = themePreferences.themeSettings.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = ThemeMode.DARK,
+        initialValue = ThemeSettings(),
     )
 
     val aiProviderConfig: StateFlow<AiProviderConfig> = aiProviderPreferences.configFlow.stateIn(
@@ -201,6 +203,24 @@ class PrismWallViewModel(
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch {
             themePreferences.setThemeMode(mode)
+        }
+    }
+
+    fun setAccentPalette(palette: AccentPalette) {
+        viewModelScope.launch {
+            themePreferences.setAccentPalette(palette)
+        }
+    }
+
+    fun setUseDynamicColor(enabled: Boolean) {
+        viewModelScope.launch {
+            themePreferences.setUseDynamicColor(enabled)
+        }
+    }
+
+    fun setUseAmoledBlack(enabled: Boolean) {
+        viewModelScope.launch {
+            themePreferences.setUseAmoledBlack(enabled)
         }
     }
 

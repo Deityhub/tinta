@@ -12,6 +12,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import androidx.core.content.FileProvider
+import androidx.core.graphics.scale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -160,16 +161,12 @@ class WallpaperDeviceHelper(private val context: Context) {
             val screenH = metrics.heightPixels.coerceAtLeast(1920)
             val scaledBitmap = centerCropBitmap(sourceBitmap, screenW, screenH)
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                val flags = when (target) {
-                    WallpaperTarget.HOME -> WallpaperManager.FLAG_SYSTEM
-                    WallpaperTarget.LOCK -> WallpaperManager.FLAG_LOCK
-                    WallpaperTarget.BOTH -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
-                }
-                wallpaperManager.setBitmap(scaledBitmap, null, true, flags)
-            } else {
-                wallpaperManager.setBitmap(scaledBitmap)
+            val flags = when (target) {
+                WallpaperTarget.HOME -> WallpaperManager.FLAG_SYSTEM
+                WallpaperTarget.LOCK -> WallpaperManager.FLAG_LOCK
+                WallpaperTarget.BOTH -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
             }
+            wallpaperManager.setBitmap(scaledBitmap, null, true, flags)
 
             if (scaledBitmap !== sourceBitmap) {
                 scaledBitmap.recycle()
@@ -225,7 +222,7 @@ class WallpaperDeviceHelper(private val context: Context) {
         }
 
         val cropped = Bitmap.createBitmap(source, offsetX, offsetY, cropW, cropH)
-        val scaled = Bitmap.createScaledBitmap(cropped, targetW, targetH, true)
+        val scaled = cropped.scale(targetW, targetH)
         if (cropped !== scaled && cropped !== source) {
             cropped.recycle()
         }
