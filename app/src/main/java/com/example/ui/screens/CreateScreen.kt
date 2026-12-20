@@ -58,6 +58,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -102,6 +103,7 @@ import com.example.data.WallpaperStyle
 import com.example.data.WallpaperTarget
 import com.example.ui.GenerationUiState
 import com.example.ui.StudioUiState
+import com.example.ui.components.InlineErrorBanner
 import com.example.ui.components.SetWallpaperSheet
 import com.example.ui.components.StudioShimmerCanvas
 import com.example.ui.components.WallpaperImage
@@ -132,6 +134,10 @@ fun CreateScreen(
     onSelectAspect: (WallpaperAspect) -> Unit,
     onSelectResolution: (WallpaperResolution) -> Unit,
     onGenerate: () -> Unit,
+    onCancelGeneration: () -> Unit,
+    onDismissGenerationError: () -> Unit,
+    onDismissEnhanceError: () -> Unit,
+    onDismissRemixError: () -> Unit,
     onOpenPreview: (WallpaperItem) -> Unit,
     onToggleFavorite: (WallpaperItem) -> Unit,
     onDownload: (WallpaperItem) -> Unit,
@@ -227,9 +233,10 @@ fun CreateScreen(
                     is GenerationUiState.Loading -> {
                         StudioShimmerCanvas(
                             elapsedSeconds = genState.elapsedSeconds,
+                            onCancel = onCancelGeneration,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(310.dp),
+                                .height(336.dp),
                         )
                     }
                     is GenerationUiState.Success -> {
@@ -248,6 +255,7 @@ fun CreateScreen(
                             message = genState.message,
                             onRetry = onGenerate,
                             onOpenAiSettings = onOpenAiSettings,
+                            onDismiss = onDismissGenerationError,
                         )
                     }
                 }
@@ -301,6 +309,8 @@ fun CreateScreen(
                         BuilderControlsSection(
                             builder = state.builder,
                             isEnhancing = state.isEnhancingPrompt,
+                            enhanceError = state.enhanceError,
+                            onDismissEnhanceError = onDismissEnhanceError,
                             onSelectSubject = onSelectSubject,
                             onSelectPalette = onSelectPalette,
                             onSelectLighting = onSelectLighting,
@@ -314,6 +324,8 @@ fun CreateScreen(
                         CustomPromptSection(
                             prompt = state.prompt,
                             isEnhancing = state.isEnhancingPrompt,
+                            enhanceError = state.enhanceError,
+                            onDismissEnhanceError = onDismissEnhanceError,
                             onPromptChange = onPromptChange,
                             onEnhancePrompt = onEnhancePrompt,
                         )
@@ -322,6 +334,9 @@ fun CreateScreen(
                         RemixControlsSection(
                             sourceBitmap = state.remixSourceBitmap,
                             sourceLabel = state.remixSourceLabel,
+                            isImportingImage = state.isImportingRemixImage,
+                            remixError = state.remixError,
+                            onDismissRemixError = onDismissRemixError,
                             selectedPreset = state.remixPreset,
                             customInstruction = state.remixCustomInstruction,
                             onPickPhoto = {
@@ -556,6 +571,9 @@ private fun SectionLabel(text: String) {
 private fun RemixControlsSection(
     sourceBitmap: Bitmap?,
     sourceLabel: String,
+    isImportingImage: Boolean,
+    remixError: String?,
+    onDismissRemixError: () -> Unit,
     selectedPreset: RemixPreset,
     customInstruction: String,
     onPickPhoto: () -> Unit,
@@ -564,10 +582,52 @@ private fun RemixControlsSection(
     onCustomInstructionChange: (String) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
+        if (!remixError.isNullOrBlank()) {
+            InlineErrorBanner(
+                message = remixError,
+                onDismiss = onDismissRemixError,
+                testTag = "remix_error_banner",
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
         SectionLabel("SOURCE IMAGE")
         Spacer(modifier = Modifier.height(8.dp))
 
-        if (sourceBitmap == null) {
+        if (isImportingImage) {
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(172.dp)
+                    .testTag("remix_importing_card"),
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(20.dp),
+                ) {
+                    CircularProgressIndicator(
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(36.dp),
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Preparing photo…",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Optimizing resolution for AI remixing",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else if (sourceBitmap == null) {
             Surface(
                 onClick = onPickPhoto,
                 shape = RoundedCornerShape(26.dp),
@@ -718,6 +778,8 @@ private fun RemixControlsSection(
 private fun BuilderControlsSection(
     builder: BuilderState,
     isEnhancing: Boolean,
+    enhanceError: String?,
+    onDismissEnhanceError: () -> Unit,
     onSelectSubject: (BuilderSubject) -> Unit,
     onSelectPalette: (BuilderPalette) -> Unit,
     onSelectLighting: (BuilderLighting) -> Unit,
@@ -727,6 +789,14 @@ private fun BuilderControlsSection(
     onEnhance: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
+        if (!enhanceError.isNullOrBlank()) {
+            InlineErrorBanner(
+                message = enhanceError,
+                onDismiss = onDismissEnhanceError,
+                testTag = "builder_enhance_error_banner",
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
         SectionLabel("SUBJECT")
         Spacer(modifier = Modifier.height(8.dp))
         Row(
@@ -931,14 +1001,32 @@ private fun BuilderControlsSection(
                         enabled = !isEnhancing,
                         modifier = Modifier.testTag("enhance_builder_button"),
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.AutoAwesome,
-                            contentDescription = stringResource(R.string.cd_enhance_prompt),
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        if (isEnhancing) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.AutoAwesome,
+                                contentDescription = stringResource(R.string.cd_enhance_prompt),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(if (isEnhancing) "Refining…" else "Enhance")
                     }
+                }
+                if (isEnhancing) {
+                    LinearProgressIndicator(
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp)
+                            .clip(CircleShape),
+                    )
                 }
                 Text(
                     text = builder.buildPrompt(),
@@ -956,10 +1044,20 @@ private fun BuilderControlsSection(
 private fun CustomPromptSection(
     prompt: String,
     isEnhancing: Boolean,
+    enhanceError: String?,
+    onDismissEnhanceError: () -> Unit,
     onPromptChange: (String) -> Unit,
     onEnhancePrompt: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
+        if (!enhanceError.isNullOrBlank()) {
+            InlineErrorBanner(
+                message = enhanceError,
+                onDismiss = onDismissEnhanceError,
+                testTag = "prompt_enhance_error_banner",
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -1058,6 +1156,16 @@ private fun CustomPromptSection(
                             style = MaterialTheme.typography.labelMedium,
                         )
                     }
+                }
+                if (isEnhancing) {
+                    LinearProgressIndicator(
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                            .clip(CircleShape),
+                    )
                 }
             }
         }
@@ -1260,11 +1368,19 @@ private fun StudioResultCard(
                         .height(50.dp)
                         .testTag("studio_download_button"),
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Download,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    if (isDownloading) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(text = if (isDownloading) "Saving…" else "Save")
                 }
@@ -1282,11 +1398,19 @@ private fun StudioResultCard(
                         .height(50.dp)
                         .testTag("studio_apply_button"),
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Wallpaper,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    if (isApplying) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Wallpaper,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(text = if (isApplying) "Applying…" else "Set Wallpaper")
                 }
@@ -1300,6 +1424,7 @@ private fun StudioErrorCard(
     message: String,
     onRetry: () -> Unit,
     onOpenAiSettings: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(28.dp),
@@ -1308,62 +1433,92 @@ private fun StudioErrorCard(
             .fillMaxWidth()
             .testTag("studio_error_card"),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.ErrorOutline,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.size(34.dp),
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "Generation could not finish",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.88f),
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FilledTonalButton(
-                    onClick = onOpenAiSettings,
-                    shape = CircleShape,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Key,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = "Use Own Key")
+        Box(modifier = Modifier.fillMaxWidth()) {
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .testTag("close_generation_error_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.cd_dismiss_error),
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ErrorOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(34.dp),
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Generation could not finish",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.88f),
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FilledTonalButton(
+                        onClick = onOpenAiSettings,
+                        shape = CircleShape,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Key,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(text = "Use Own Key")
+                    }
+                    Button(
+                        onClick = onRetry,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(text = "Try Again")
+                    }
                 }
-                Button(
-                    onClick = onRetry,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                    modifier = Modifier.heightIn(min = 48.dp),
+                Spacer(modifier = Modifier.height(4.dp))
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("dismiss_generation_error_button"),
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                    Text(
+                        text = "Dismiss & Reset",
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.labelLarge,
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = "Try Again")
                 }
             }
         }

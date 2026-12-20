@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -64,6 +65,7 @@ private enum class LibraryFilter(val label: String) {
 fun FavoritesScreen(
     favorites: List<WallpaperItem>,
     creations: List<WallpaperItem>,
+    deletingItemId: String?,
     onOpenPreview: (WallpaperItem) -> Unit,
     onToggleFavorite: (WallpaperItem) -> Unit,
     onDeleteWallpaper: (WallpaperItem) -> Unit,
@@ -156,8 +158,10 @@ fun FavoritesScreen(
                             onToggleFavorite = { onToggleFavorite(wallpaper) },
                         )
                         if (wallpaper.isUserGenerated && activeFilter == LibraryFilter.CREATIONS) {
+                            val isDeletingThis = deletingItemId == wallpaper.id
                             IconButton(
-                                onClick = { pendingDelete = wallpaper },
+                                onClick = { if (!isDeletingThis) pendingDelete = wallpaper },
+                                enabled = deletingItemId == null,
                                 modifier = Modifier
                                     .align(Alignment.TopStart)
                                     .padding(top = 34.dp)
@@ -169,12 +173,20 @@ fun FavoritesScreen(
                                     modifier = Modifier.size(32.dp),
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Filled.DeleteOutline,
-                                            contentDescription = stringResource(R.string.cd_delete_wallpaper),
-                                            tint = Color.White,
-                                            modifier = Modifier.size(16.dp),
-                                        )
+                                        if (isDeletingThis) {
+                                            CircularProgressIndicator(
+                                                color = Color.White,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Filled.DeleteOutline,
+                                                contentDescription = stringResource(R.string.cd_delete_wallpaper),
+                                                tint = Color.White,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }

@@ -80,6 +80,8 @@ fun WallpaperPreviewScreen(
     item: WallpaperItem,
     isDownloading: Boolean,
     isApplying: Boolean,
+    isSharing: Boolean,
+    isPreparingRemix: Boolean,
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDownload: () -> Unit,
@@ -220,16 +222,24 @@ fun WallpaperPreviewScreen(
                 }
 
                 PreviewCircleIconButton(
-                    onClick = onShare,
+                    onClick = { if (!isSharing) onShare() },
                     contentDescription = stringResource(R.string.cd_share),
                     tag = "preview_share_button",
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Share,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    if (isSharing) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.Share,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }
@@ -425,20 +435,29 @@ fun WallpaperPreviewScreen(
                         showInfoSheet = false
                         onRemixImage()
                     },
+                    enabled = !isPreparingRemix,
                     shape = CircleShape,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
                         .testTag("remix_image_button"),
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.AutoFixHigh,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    if (isPreparingRemix) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.AutoFixHigh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Remix This Image",
+                        text = if (isPreparingRemix) "Preparing Image…" else "Remix This Image",
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }

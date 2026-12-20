@@ -12,4 +12,6 @@
     <string name="cd_enhance_prompt">Enhance prompt with AI</string>
     <string name="cd_toggle_lock_preview">Toggle lock screen preview</string>
     <string name="cd_delete_wallpaper">Delete saved wallpaper</string>
+    <string name="cd_dismiss_error">Dismiss error</string>
+    <string name="cd_cancel_generation">Cancel generation</string>
 </resources>

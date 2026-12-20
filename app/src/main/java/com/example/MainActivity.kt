@@ -50,7 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -86,6 +86,7 @@ import com.example.ui.AppTab
 import com.example.ui.PrismWallViewModel
 import com.example.ui.UiEvent
 import com.example.ui.components.AiProviderSettingsSheet
+import com.example.ui.components.KromellSnackbarHost
 import com.example.ui.components.PrismLogoMark
 import com.example.ui.components.ThemePickerSheet
 import com.example.ui.screens.CreateScreen
@@ -168,6 +169,7 @@ private fun KromellApp(
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var snackbarIsError by remember { mutableStateOf(false) }
     var showThemeSheet by remember { mutableStateOf(false) }
     var showAiSettingsSheet by remember { mutableStateOf(false) }
 
@@ -181,11 +183,21 @@ private fun KromellApp(
     val previewItem by viewModel.previewItem.collectAsStateWithLifecycle()
     val isDownloading by viewModel.isDownloading.collectAsStateWithLifecycle()
     val isApplying by viewModel.isApplying.collectAsStateWithLifecycle()
+    val isSharing by viewModel.isSharing.collectAsStateWithLifecycle()
+    val deletingItemId by viewModel.deletingItemId.collectAsStateWithLifecycle()
+    val isSavingAiConfig by viewModel.isSavingAiConfig.collectAsStateWithLifecycle()
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is UiEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
+                is UiEvent.ShowMessage -> {
+                    snackbarIsError = event.isError
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(
+                        message = event.message,
+                        duration = if (event.isError) SnackbarDuration.Long else SnackbarDuration.Short,
+                    )
+                }
                 is UiEvent.ShareWallpaper -> {
                     val chooser = Intent.createChooser(event.intent, "Share wallpaper")
                     runCatching { context.startActivity(chooser) }
@@ -201,8 +213,9 @@ private fun KromellApp(
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = {
-                    SnackbarHost(
+                    KromellSnackbarHost(
                         hostState = snackbarHostState,
+                        isError = snackbarIsError,
                         modifier = Modifier.padding(bottom = if (useNavRail) 12.dp else 86.dp),
                     )
                 },
@@ -282,6 +295,10 @@ private fun KromellApp(
                                     onSelectAspect = viewModel::selectAspect,
                                     onSelectResolution = viewModel::selectResolution,
                                     onGenerate = viewModel::generateWallpaper,
+                                    onCancelGeneration = viewModel::cancelGeneration,
+                                    onDismissGenerationError = viewModel::clearGenerationError,
+                                    onDismissEnhanceError = viewModel::clearEnhanceError,
+                                    onDismissRemixError = viewModel::clearRemixError,
                                     onOpenPreview = viewModel::openPreview,
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onDownload = viewModel::downloadWallpaper,
@@ -298,6 +315,7 @@ private fun KromellApp(
                                 AppTab.FAVORITES -> FavoritesScreen(
                                     favorites = favorites,
                                     creations = creations,
+                                    deletingItemId = deletingItemId,
                                     onOpenPreview = viewModel::openPreview,
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onDeleteWallpaper = viewModel::deleteWallpaper,
@@ -330,6 +348,8 @@ private fun KromellApp(
                 item = item,
                 isDownloading = isDownloading,
                 isApplying = isApplying,
+                isSharing = isSharing,
+                isPreparingRemix = studioState.isImportingRemixImage,
                 onBack = viewModel::closePreview,
                 onToggleFavorite = { viewModel.toggleFavorite(item) },
                 onDownload = { viewModel.downloadWallpaper(item) },
@@ -338,12 +358,13 @@ private fun KromellApp(
                 onUsePrompt = { viewModel.usePromptInStudio(item) },
                 onRemixImage = { viewModel.loadWallpaperForRemix(item) },
             )
-            SnackbarHost(
+            KromellSnackbarHost(
                 hostState = snackbarHostState,
+                isError = snackbarIsError,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = 60.dp, start = 16.dp, end = 16.dp),
+                    .padding(top = 60.dp),
             )
         }
     }
@@ -362,6 +383,7 @@ private fun KromellApp(
     if (showAiSettingsSheet) {
         AiProviderSettingsSheet(
             currentConfig = aiProviderConfig,
+            isSaving = isSavingAiConfig,
             onSaveConfig = viewModel::saveAiProviderConfig,
             onClearKey = viewModel::clearAiProviderKey,
             onDismiss = { showAiSettingsSheet = false },

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -58,6 +59,7 @@ import com.example.data.AiProviderType
 @Composable
 fun AiProviderSettingsSheet(
     currentConfig: AiProviderConfig,
+    isSaving: Boolean,
     onSaveConfig: (AiProviderConfig) -> Unit,
     onClearKey: (AiProviderType) -> Unit,
     onDismiss: () -> Unit,
@@ -254,6 +256,7 @@ fun AiProviderSettingsSheet(
                     if (geminiKey.isNotBlank()) {
                         Spacer(modifier = Modifier.height(8.dp))
                         ClearKeyRow(
+                            isSaving = isSaving,
                             onClear = {
                                 geminiKey = ""
                                 onClearKey(AiProviderType.GEMINI_BYOK)
@@ -289,6 +292,7 @@ fun AiProviderSettingsSheet(
                     if (openAiKey.isNotBlank()) {
                         Spacer(modifier = Modifier.height(8.dp))
                         ClearKeyRow(
+                            isSaving = isSaving,
                             onClear = {
                                 openAiKey = ""
                                 onClearKey(AiProviderType.OPENAI_BYOK)
@@ -337,6 +341,7 @@ fun AiProviderSettingsSheet(
                     if (customKey.isNotBlank()) {
                         Spacer(modifier = Modifier.height(8.dp))
                         ClearKeyRow(
+                            isSaving = isSaving,
                             onClear = {
                                 customKey = ""
                                 onClearKey(AiProviderType.CUSTOM_BYOK)
@@ -374,6 +379,7 @@ fun AiProviderSettingsSheet(
             ) {
                 FilledTonalButton(
                     onClick = onDismiss,
+                    enabled = !isSaving,
                     shape = CircleShape,
                     modifier = Modifier
                         .weight(1f)
@@ -397,13 +403,24 @@ fun AiProviderSettingsSheet(
                         )
                         onDismiss()
                     },
+                    enabled = !isSaving,
                     shape = CircleShape,
                     modifier = Modifier
                         .weight(1.3f)
                         .height(52.dp)
                         .testTag("save_ai_provider_button"),
                 ) {
-                    Text("Save Engine")
+                    if (isSaving) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Saving…")
+                    } else {
+                        Text("Save Engine")
+                    }
                 }
             }
         }
@@ -472,19 +489,34 @@ private fun ModelPresetChips(
 }
 
 @Composable
-private fun ClearKeyRow(onClear: () -> Unit) {
+private fun ClearKeyRow(
+    isSaving: Boolean,
+    onClear: () -> Unit,
+) {
     OutlinedButton(
         onClick = onClear,
+        enabled = !isSaving,
         shape = CircleShape,
         modifier = Modifier.heightIn(min = 48.dp),
     ) {
-        Icon(
-            imageVector = Icons.Filled.DeleteOutline,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.error,
-            modifier = Modifier.size(18.dp),
-        )
+        if (isSaving) {
+            CircularProgressIndicator(
+                color = MaterialTheme.colorScheme.error,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(16.dp),
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Filled.DeleteOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(18.dp),
+            )
+        }
         Spacer(modifier = Modifier.width(6.dp))
-        Text("Remove saved key", color = MaterialTheme.colorScheme.error)
+        Text(
+            text = if (isSaving) "Removing…" else "Remove saved key",
+            color = MaterialTheme.colorScheme.error,
+        )
     }
 }

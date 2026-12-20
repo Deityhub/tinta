@@ -33,6 +33,7 @@ import com.example.data.WallpaperRepository
 import com.example.data.WallpaperResolution
 import com.example.data.WallpaperStyle
 import com.example.data.WallpaperTarget
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -72,6 +73,9 @@ data class StudioUiState(
     val selectedAspect: WallpaperAspect = WallpaperAspect.PORTRAIT_9_16,
     val selectedResolution: WallpaperResolution = WallpaperResolution.RES_2K,
     val isEnhancingPrompt: Boolean = false,
+    val isImportingRemixImage: Boolean = false,
+    val enhanceError: String? = null,
+    val remixError: String? = null,
     val generationState: GenerationUiState = GenerationUiState.Idle,
 ) {
     val effectivePrompt: String
@@ -90,7 +94,7 @@ data class StudioUiState(
 }
 
 sealed interface UiEvent {
-    data class ShowMessage(val message: String) : UiEvent
+    data class ShowMessage(val message: String, val isError: Boolean = false) : UiEvent
     data class ShareWallpaper(val intent: Intent) : UiEvent
 }
 
@@ -132,10 +136,20 @@ class PrismWallViewModel(
     private val _isApplying = MutableStateFlow(false)
     val isApplying: StateFlow<Boolean> = _isApplying.asStateFlow()
 
+    private val _isSharing = MutableStateFlow(false)
+    val isSharing: StateFlow<Boolean> = _isSharing.asStateFlow()
+
+    private val _deletingItemId = MutableStateFlow<String?>(null)
+    val deletingItemId: StateFlow<String?> = _deletingItemId.asStateFlow()
+
+    private val _isSavingAiConfig = MutableStateFlow(false)
+    val isSavingAiConfig: StateFlow<Boolean> = _isSavingAiConfig.asStateFlow()
+
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
 
     private var timerJob: Job? = null
+    private var generationJob: Job? = null
 
     val savedWallpapers: StateFlow<List<WallpaperItem>> = wallpaperRepository.allSavedFlow.stateIn(
         scope = viewModelScope,
@@ -226,26 +240,92 @@ class PrismWallViewModel(
 
     fun saveAiProviderConfig(config: AiProviderConfig) {
         viewModelScope.launch {
-            aiProviderPreferences.saveConfig(config)
-            _events.tryEmit(
-                UiEvent.ShowMessage("Active AI provider: ${config.activeProvider.displayName}"),
-            )
+            _isSavingAiConfig.value = true
+            runCatching {
+                aiProviderPreferences.saveConfig(config)
+            }.onSuccess {
+                _events.tryEmit(
+                    UiEvent.ShowMessage("Active AI provider: ${config.activeProvider.displayName}"),
+                )
+            }.onFailure { err ->
+                _events.tryEmit(
+                    UiEvent.ShowMessage(
+                        err.localizedMessage ?: "Failed to save AI provider settings.",
+                        isError = true,
+                    ),
+                )
+            }
+            _isSavingAiConfig.value = false
         }
     }
 
     fun clearAiProviderKey(provider: AiProviderType) {
         viewModelScope.launch {
-            aiProviderPreferences.clearKeyFor(provider)
-            _events.tryEmit(UiEvent.ShowMessage("Removed saved key for ${provider.displayName}"))
+            _isSavingAiConfig.value = true
+            runCatching {
+                aiProviderPreferences.clearKeyFor(provider)
+            }.onSuccess {
+                _events.tryEmit(UiEvent.ShowMessage("Removed saved key for ${provider.displayName}"))
+            }.onFailure { err ->
+                _events.tryEmit(
+                    UiEvent.ShowMessage(
+                        err.localizedMessage ?: "Failed to remove saved API key.",
+                        isError = true,
+                    ),
+                )
+            }
+            _isSavingAiConfig.value = false
         }
+    }
+
+    fun clearGenerationError() {
+        _studioState.update { state ->
+            if (state.generationState is GenerationUiState.Error) {
+                state.copy(generationState = GenerationUiState.Idle)
+            } else {
+                state
+            }
+        }
+    }
+
+    fun clearEnhanceError() {
+        _studioState.update { it.copy(enhanceError = null) }
+    }
+
+    fun clearRemixError() {
+        _studioState.update { it.copy(remixError = null) }
+    }
+
+    fun cancelGeneration() {
+        timerJob?.cancel()
+        timerJob = null
+        generationJob?.cancel()
+        generationJob = null
+        _studioState.update { state ->
+            if (state.generationState is GenerationUiState.Loading) {
+                state.copy(generationState = GenerationUiState.Idle)
+            } else {
+                state
+            }
+        }
+        _events.tryEmit(UiEvent.ShowMessage("Generation cancelled"))
     }
 
     fun setPromptMode(mode: PromptMode) {
         _studioState.update { state ->
             if (mode == PromptMode.CUSTOM && state.prompt.isBlank()) {
-                state.copy(promptMode = mode, prompt = state.builder.buildPrompt())
+                state.copy(
+                    promptMode = mode,
+                    prompt = state.builder.buildPrompt(),
+                    enhanceError = null,
+                    remixError = null,
+                )
             } else {
-                state.copy(promptMode = mode)
+                state.copy(
+                    promptMode = mode,
+                    enhanceError = null,
+                    remixError = null,
+                )
             }
         }
     }
@@ -284,7 +364,15 @@ class PrismWallViewModel(
     }
 
     fun importPhotoForRemix(uri: Uri) {
+        if (_studioState.value.isImportingRemixImage) return
         viewModelScope.launch {
+            _studioState.update {
+                it.copy(
+                    promptMode = PromptMode.REMIX,
+                    isImportingRemixImage = true,
+                    remixError = null,
+                )
+            }
             deviceHelper.loadBitmapFromUri(uri).fold(
                 onSuccess = { bitmap ->
                     _studioState.update {
@@ -292,21 +380,35 @@ class PrismWallViewModel(
                             promptMode = PromptMode.REMIX,
                             remixSourceBitmap = bitmap,
                             remixSourceLabel = "Selected photo (${bitmap.width}×${bitmap.height})",
+                            isImportingRemixImage = false,
+                            remixError = null,
                         )
                     }
                     _selectedTab.value = AppTab.CREATE
                 },
                 onFailure = { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(err.localizedMessage ?: "Could not load selected photo."),
-                    )
+                    val message = err.localizedMessage ?: "Could not load selected photo."
+                    _studioState.update {
+                        it.copy(
+                            isImportingRemixImage = false,
+                            remixError = message,
+                        )
+                    }
+                    _events.tryEmit(UiEvent.ShowMessage(message, isError = true))
                 },
             )
         }
     }
 
     fun loadWallpaperForRemix(item: WallpaperItem) {
+        if (_studioState.value.isImportingRemixImage) return
         viewModelScope.launch {
+            _studioState.update {
+                it.copy(
+                    isImportingRemixImage = true,
+                    remixError = null,
+                )
+            }
             runCatching { deviceHelper.loadBitmap(item) }.fold(
                 onSuccess = { bitmap ->
                     _studioState.update {
@@ -314,6 +416,8 @@ class PrismWallViewModel(
                             promptMode = PromptMode.REMIX,
                             remixSourceBitmap = bitmap,
                             remixSourceLabel = item.title,
+                            isImportingRemixImage = false,
+                            remixError = null,
                         )
                     }
                     closePreview()
@@ -321,9 +425,14 @@ class PrismWallViewModel(
                     _events.tryEmit(UiEvent.ShowMessage("Loaded \"${item.title}\" in Remix mode"))
                 },
                 onFailure = { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(err.localizedMessage ?: "Could not load image for remix."),
-                    )
+                    val message = err.localizedMessage ?: "Could not load image for remix."
+                    _studioState.update {
+                        it.copy(
+                            isImportingRemixImage = false,
+                            remixError = message,
+                        )
+                    }
+                    _events.tryEmit(UiEvent.ShowMessage(message, isError = true))
                 },
             )
         }
@@ -331,7 +440,7 @@ class PrismWallViewModel(
 
     fun clearRemixSource() {
         _studioState.update {
-            it.copy(remixSourceBitmap = null, remixSourceLabel = "")
+            it.copy(remixSourceBitmap = null, remixSourceLabel = "", remixError = null)
         }
     }
 
@@ -351,6 +460,7 @@ class PrismWallViewModel(
                     customDetail = "",
                 ),
                 selectedStyle = nextSubject.suggestedStyle,
+                enhanceError = null,
             )
         }
         _events.tryEmit(UiEvent.ShowMessage("Picked a fresh preset combo"))
@@ -361,12 +471,13 @@ class PrismWallViewModel(
             state.copy(
                 promptMode = PromptMode.CUSTOM,
                 prompt = state.builder.buildPrompt(),
+                enhanceError = null,
             )
         }
     }
 
     fun updatePrompt(prompt: String) {
-        _studioState.update { it.copy(prompt = prompt) }
+        _studioState.update { it.copy(prompt = prompt, enhanceError = null) }
     }
 
     fun selectStyle(style: WallpaperStyle) {
@@ -403,6 +514,7 @@ class PrismWallViewModel(
                 promptMode = PromptMode.CUSTOM,
                 prompt = item.prompt,
                 selectedStyle = matchedStyle,
+                enhanceError = null,
             )
         }
         closePreview()
@@ -421,6 +533,7 @@ class PrismWallViewModel(
                     promptMode = PromptMode.CUSTOM,
                     prompt = baseDraft,
                     isEnhancingPrompt = true,
+                    enhanceError = null,
                 )
             }
             val result = aiRepository.enhancePrompt(
@@ -434,13 +547,21 @@ class PrismWallViewModel(
             when (result) {
                 is PromptEnhanceResult.Success -> {
                     _studioState.update {
-                        it.copy(prompt = result.enhancedPrompt, isEnhancingPrompt = false)
+                        it.copy(
+                            prompt = result.enhancedPrompt,
+                            isEnhancingPrompt = false,
+                            enhanceError = null,
+                        )
                     }
                     _events.tryEmit(UiEvent.ShowMessage("Prompt refined"))
                 }
                 is PromptEnhanceResult.Error -> {
-                    _studioState.update { it.copy(isEnhancingPrompt = false) }
-                    _events.tryEmit(UiEvent.ShowMessage(result.message))
+                    _studioState.update {
+                        it.copy(
+                            isEnhancingPrompt = false,
+                            enhanceError = result.message,
+                        )
+                    }
                 }
             }
         }
@@ -451,20 +572,29 @@ class PrismWallViewModel(
         if (current.generationState is GenerationUiState.Loading) return
 
         if (current.promptMode == PromptMode.REMIX && current.remixSourceBitmap == null) {
-            _events.tryEmit(UiEvent.ShowMessage("Pick a photo or tap Remix on any wallpaper first."))
+            _studioState.update {
+                it.copy(remixError = "Pick a photo or tap Remix on any wallpaper first.")
+            }
             return
         }
 
         val promptText = current.effectivePrompt
         if (promptText.isEmpty()) {
-            _events.tryEmit(
-                UiEvent.ShowMessage("Write a description or switch to Builder for prebuilt options."),
-            )
+            _studioState.update {
+                it.copy(enhanceError = "Write a description or switch to Builder for prebuilt options.")
+            }
             return
         }
 
         timerJob?.cancel()
-        _studioState.update { it.copy(generationState = GenerationUiState.Loading(elapsedSeconds = 0)) }
+        generationJob?.cancel()
+        _studioState.update {
+            it.copy(
+                enhanceError = null,
+                remixError = null,
+                generationState = GenerationUiState.Loading(elapsedSeconds = 0),
+            )
+        }
         timerJob = viewModelScope.launch {
             var seconds = 0
             while (true) {
@@ -480,7 +610,7 @@ class PrismWallViewModel(
             }
         }
 
-        viewModelScope.launch {
+        generationJob = viewModelScope.launch {
             try {
                 val activeConfig = aiProviderPreferences.getConfig()
                 val result = if (current.promptMode == PromptMode.REMIX && current.remixSourceBitmap != null) {
@@ -520,6 +650,9 @@ class PrismWallViewModel(
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                timerJob?.cancel()
+                throw e
             } catch (e: Exception) {
                 timerJob?.cancel()
                 _studioState.update {
@@ -529,6 +662,10 @@ class PrismWallViewModel(
                         ),
                     )
                 }
+            } finally {
+                timerJob?.cancel()
+                timerJob = null
+                generationJob = null
             }
         }
     }
@@ -557,24 +694,37 @@ class PrismWallViewModel(
     }
 
     fun deleteWallpaper(item: WallpaperItem) {
+        if (_deletingItemId.value != null) return
         viewModelScope.launch {
-            wallpaperRepository.deleteGenerated(item)
-            if (_previewItemId.value == item.id) {
-                closePreview()
-            }
-            _studioState.update { state ->
-                val currentGen = state.generationState
-                if (currentGen is GenerationUiState.Success && currentGen.wallpaper.id == item.id) {
-                    state.copy(generationState = GenerationUiState.Idle)
-                } else {
-                    state
+            _deletingItemId.value = item.id
+            runCatching {
+                wallpaperRepository.deleteGenerated(item)
+            }.onSuccess {
+                if (_previewItemId.value == item.id) {
+                    closePreview()
                 }
+                _studioState.update { state ->
+                    val currentGen = state.generationState
+                    if (currentGen is GenerationUiState.Success && currentGen.wallpaper.id == item.id) {
+                        state.copy(generationState = GenerationUiState.Idle)
+                    } else {
+                        state
+                    }
+                }
+                _events.tryEmit(
+                    UiEvent.ShowMessage(
+                        if (item.isUserGenerated) "Deleted from device" else "Removed from Favorites",
+                    ),
+                )
+            }.onFailure { err ->
+                _events.tryEmit(
+                    UiEvent.ShowMessage(
+                        err.localizedMessage ?: "Failed to delete wallpaper.",
+                        isError = true,
+                    ),
+                )
             }
-            _events.tryEmit(
-                UiEvent.ShowMessage(
-                    if (item.isUserGenerated) "Deleted from device" else "Removed from Favorites",
-                ),
-            )
+            _deletingItemId.value = null
         }
     }
 
@@ -588,7 +738,10 @@ class PrismWallViewModel(
                 onSuccess = { msg -> _events.tryEmit(UiEvent.ShowMessage(msg)) },
                 onFailure = { err ->
                     _events.tryEmit(
-                        UiEvent.ShowMessage(err.localizedMessage ?: "Failed to download wallpaper."),
+                        UiEvent.ShowMessage(
+                            err.localizedMessage ?: "Failed to download wallpaper.",
+                            isError = true,
+                        ),
                     )
                 },
             )
@@ -605,7 +758,10 @@ class PrismWallViewModel(
                 onSuccess = { msg -> _events.tryEmit(UiEvent.ShowMessage(msg)) },
                 onFailure = { err ->
                     _events.tryEmit(
-                        UiEvent.ShowMessage(err.localizedMessage ?: "Could not set wallpaper."),
+                        UiEvent.ShowMessage(
+                            err.localizedMessage ?: "Could not set wallpaper.",
+                            isError = true,
+                        ),
                     )
                 },
             )
@@ -613,13 +769,19 @@ class PrismWallViewModel(
     }
 
     fun shareWallpaper(item: WallpaperItem) {
+        if (_isSharing.value) return
         viewModelScope.launch {
+            _isSharing.value = true
             val result = deviceHelper.buildShareIntent(item)
+            _isSharing.value = false
             result.fold(
                 onSuccess = { intent -> _events.tryEmit(UiEvent.ShareWallpaper(intent)) },
                 onFailure = { err ->
                     _events.tryEmit(
-                        UiEvent.ShowMessage(err.localizedMessage ?: "Could not share wallpaper."),
+                        UiEvent.ShowMessage(
+                            err.localizedMessage ?: "Could not share wallpaper.",
+                            isError = true,
+                        ),
                     )
                 },
             )
