@@ -426,6 +426,7 @@ fun WallpaperGridCard(
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
+    activeBadge: String? = null,
 ) {
     val heartScale by animateFloatAsState(
         targetValue = if (item.isFavorite) 1.15f else 1f,
@@ -468,19 +469,38 @@ fun WallpaperGridCard(
                     ),
             )
 
-            Surface(
+            Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(10.dp),
-                shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.44f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = item.resolution,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                )
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.44f),
+                ) {
+                    Text(
+                        text = item.resolution,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    )
+                }
+                if (activeBadge != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
+                        modifier = Modifier.testTag("active_badge_${item.id}"),
+                    ) {
+                        Text(
+                            text = activeBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
             }
 
             IconButton(

@@ -228,6 +228,58 @@ data class WallpaperItem(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
+data class AppliedHistoryItem(
+    val id: Long,
+    val wallpaper: WallpaperItem,
+    val target: WallpaperTarget,
+    val appliedAt: Long,
+)
+
+data class ActiveWallpapersState(
+    val homeWallpaperId: String? = null,
+    val lockWallpaperId: String? = null,
+    val homeTitle: String? = null,
+    val lockTitle: String? = null,
+) {
+    fun badgeFor(wallpaperId: String): String? = when {
+        homeWallpaperId == wallpaperId && lockWallpaperId == wallpaperId -> "Active"
+        homeWallpaperId == wallpaperId -> "Home"
+        lockWallpaperId == wallpaperId -> "Lock"
+        else -> null
+    }
+}
+
+data class WallpaperEditParams(
+    val scale: Float = 1f,
+    val offsetXFraction: Float = 0f,
+    val offsetYFraction: Float = 0f,
+    val dimAlpha: Float = 0f,
+    val blurRadius: Int = 0,
+) {
+    val isModified: Boolean
+        get() = scale > 1.01f ||
+            kotlin.math.abs(offsetXFraction) > 0.005f ||
+            kotlin.math.abs(offsetYFraction) > 0.005f ||
+            dimAlpha > 0.005f ||
+            blurRadius > 0
+}
+
+enum class WallpaperSortOrder(val label: String) {
+    NEWEST("Newest"),
+    TITLE_AZ("Title A–Z"),
+    RESOLUTION("Resolution"),
+}
+
+data class CollectionSummary(
+    val id: String,
+    val name: String,
+    val createdAt: Long,
+    val wallpaperIds: Set<String>,
+    val coverItem: WallpaperItem?,
+) {
+    val itemCount: Int get() = wallpaperIds.size
+}
+
 object CuratedCatalog {
     val starterWallpapers: List<WallpaperItem> = listOf(
         WallpaperItem(

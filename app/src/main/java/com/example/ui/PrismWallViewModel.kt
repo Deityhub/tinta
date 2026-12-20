@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -12,14 +13,19 @@ import com.example.ai.ImageGenerationResult
 import com.example.ai.PromptEnhanceResult
 import com.example.ai.WallpaperAiRepository
 import com.example.data.AccentPalette
+import com.example.data.ActiveWallpapersState
 import com.example.data.AiProviderConfig
 import com.example.data.AiProviderPreferencesRepository
 import com.example.data.AiProviderType
+import com.example.data.AppliedHistoryItem
+import com.example.data.AutoRotateConfig
+import com.example.data.AutoRotatePreferencesRepository
 import com.example.data.BuilderComposition
 import com.example.data.BuilderLighting
 import com.example.data.BuilderPalette
 import com.example.data.BuilderState
 import com.example.data.BuilderSubject
+import com.example.data.CollectionSummary
 import com.example.data.CuratedCatalog
 import com.example.data.PromptMode
 import com.example.data.RemixPreset
@@ -28,11 +34,14 @@ import com.example.data.ThemePreferencesRepository
 import com.example.data.ThemeSettings
 import com.example.data.WallpaperAspect
 import com.example.data.WallpaperDeviceHelper
+import com.example.data.WallpaperEditParams
 import com.example.data.WallpaperItem
 import com.example.data.WallpaperRepository
 import com.example.data.WallpaperResolution
+import com.example.data.WallpaperSortOrder
 import com.example.data.WallpaperStyle
 import com.example.data.WallpaperTarget
+import com.example.work.WallpaperRotationScheduler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -44,6 +53,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -99,11 +109,13 @@ sealed interface UiEvent {
 }
 
 class PrismWallViewModel(
+    private val appContext: Context,
     private val aiRepository: WallpaperAiRepository,
     private val wallpaperRepository: WallpaperRepository,
     private val deviceHelper: WallpaperDeviceHelper,
     private val themePreferences: ThemePreferencesRepository,
     private val aiProviderPreferences: AiProviderPreferencesRepository,
+    private val autoRotatePreferences: AutoRotatePreferencesRepository,
 ) : ViewModel() {
 
     val themeSettings: StateFlow<ThemeSettings> = themePreferences.themeSettings.stateIn(
@@ -118,6 +130,15 @@ class PrismWallViewModel(
         initialValue = AiProviderConfig(),
     )
 
+    val autoRotateConfig: StateFlow<AutoRotateConfig> = autoRotatePreferences.configFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = AutoRotateConfig(),
+    )
+
+    private val _isRotatingNow = MutableStateFlow(false)
+    val isRotatingNow: StateFlow<Boolean> = _isRotatingNow.asStateFlow()
+
     private val _selectedTab = MutableStateFlow(AppTab.CREATE)
     val selectedTab: StateFlow<AppTab> = _selectedTab.asStateFlow()
 
@@ -126,6 +147,21 @@ class PrismWallViewModel(
 
     private val _exploreFilter = MutableStateFlow(WallpaperStyle.ALL)
     val exploreFilter: StateFlow<WallpaperStyle> = _exploreFilter.asStateFlow()
+
+    private val _exploreSearchQuery = MutableStateFlow("")
+    val exploreSearchQuery: StateFlow<String> = _exploreSearchQuery.asStateFlow()
+
+    private val _exploreSortOrder = MutableStateFlow(WallpaperSortOrder.NEWEST)
+    val exploreSortOrder: StateFlow<WallpaperSortOrder> = _exploreSortOrder.asStateFlow()
+
+    private val _favoritesSearchQuery = MutableStateFlow("")
+    val favoritesSearchQuery: StateFlow<String> = _favoritesSearchQuery.asStateFlow()
+
+    private val _favoritesSortOrder = MutableStateFlow(WallpaperSortOrder.NEWEST)
+    val favoritesSortOrder: StateFlow<WallpaperSortOrder> = _favoritesSortOrder.asStateFlow()
+
+    private val _selectedCollectionId = MutableStateFlow<String?>(null)
+    val selectedCollectionId: StateFlow<String?> = _selectedCollectionId.asStateFlow()
 
     private val _previewItemId = MutableStateFlow<String?>(null)
     private val _previewFallbackItem = MutableStateFlow<WallpaperItem?>(null)
@@ -169,10 +205,76 @@ class PrismWallViewModel(
         initialValue = emptyList(),
     )
 
+    val appliedHistory: StateFlow<List<AppliedHistoryItem>> = wallpaperRepository.appliedHistoryFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList(),
+    )
+
+    val activeWallpapers: StateFlow<ActiveWallpapersState> = appliedHistory.map { history ->
+        val latestHome = history.firstOrNull {
+            it.target == WallpaperTarget.HOME || it.target == WallpaperTarget.BOTH
+        }
+        val latestLock = history.firstOrNull {
+            it.target == WallpaperTarget.LOCK || it.target == WallpaperTarget.BOTH
+        }
+        ActiveWallpapersState(
+            homeWallpaperId = latestHome?.wallpaper?.id,
+            lockWallpaperId = latestLock?.wallpaper?.id,
+            homeTitle = latestHome?.wallpaper?.title,
+            lockTitle = latestLock?.wallpaper?.title,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = ActiveWallpapersState(),
+    )
+
+    val previousAppliedEntry: StateFlow<AppliedHistoryItem?> = appliedHistory.map { history ->
+        val latestId = history.firstOrNull()?.wallpaper?.id ?: return@map null
+        history.firstOrNull { it.wallpaper.id != latestId }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = null,
+    )
+
+    val collections: StateFlow<List<CollectionSummary>> = wallpaperRepository.collectionsSummaryFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList(),
+    )
+
+    val filteredFavorites: StateFlow<List<WallpaperItem>> = combine(
+        favorites,
+        _favoritesSearchQuery,
+        _favoritesSortOrder,
+    ) { items, query, sort ->
+        applySearchAndSort(items, query, sort)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList(),
+    )
+
+    val filteredCreations: StateFlow<List<WallpaperItem>> = combine(
+        creations,
+        _favoritesSearchQuery,
+        _favoritesSortOrder,
+    ) { items, query, sort ->
+        applySearchAndSort(items, query, sort)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList(),
+    )
+
     val exploreCatalog: StateFlow<List<WallpaperItem>> = combine(
         savedWallpapers,
         _exploreFilter,
-    ) { saved, filter ->
+        _exploreSearchQuery,
+        _exploreSortOrder,
+    ) { saved, filter, query, sort ->
         val savedById = saved.associateBy { it.id }
         val curatedMerged = CuratedCatalog.starterWallpapers.map { starter ->
             val match = savedById[starter.id]
@@ -180,15 +282,39 @@ class PrismWallViewModel(
         }
         val userGenerated = saved.filter { it.isUserGenerated }
         val combined = userGenerated + curatedMerged
-        if (filter == WallpaperStyle.ALL) {
+        val styleFiltered = if (filter == WallpaperStyle.ALL) {
             combined
         } else {
             combined.filter { it.style == filter.displayName }
         }
+        applySearchAndSort(styleFiltered, query, sort)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = CuratedCatalog.starterWallpapers,
+    )
+
+    val selectedCollectionItems: StateFlow<List<WallpaperItem>> = combine(
+        _selectedCollectionId,
+        collections,
+        savedWallpapers,
+        _favoritesSearchQuery,
+        _favoritesSortOrder,
+    ) { colId, cols, saved, query, sort ->
+        if (colId == null) return@combine emptyList()
+        val col = cols.firstOrNull { it.id == colId } ?: return@combine emptyList()
+        val savedById = saved.associateBy { it.id }
+        val curatedMerged = CuratedCatalog.starterWallpapers.map { starter ->
+            val match = savedById[starter.id]
+            if (match != null) starter.copy(isFavorite = match.isFavorite) else starter
+        }
+        val allItems = (saved.filter { it.isUserGenerated } + curatedMerged).associateBy { it.id }
+        val members = col.wallpaperIds.mapNotNull { allItems[it] ?: savedById[it] }
+        applySearchAndSort(members, query, sort)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList(),
     )
 
     val previewItem: StateFlow<WallpaperItem?> = combine(
@@ -496,6 +622,141 @@ class PrismWallViewModel(
         _exploreFilter.value = style
     }
 
+    fun setExploreSearchQuery(query: String) {
+        _exploreSearchQuery.value = query
+    }
+
+    fun setExploreSortOrder(order: WallpaperSortOrder) {
+        _exploreSortOrder.value = order
+    }
+
+    fun setFavoritesSearchQuery(query: String) {
+        _favoritesSearchQuery.value = query
+    }
+
+    fun setFavoritesSortOrder(order: WallpaperSortOrder) {
+        _favoritesSortOrder.value = order
+    }
+
+    fun selectCollection(id: String?) {
+        _selectedCollectionId.value = id
+    }
+
+    fun createCollection(name: String, addItem: WallpaperItem? = null) {
+        if (name.trim().isEmpty()) return
+        viewModelScope.launch {
+            runCatching {
+                val id = wallpaperRepository.createCollection(name)
+                if (addItem != null) {
+                    wallpaperRepository.toggleItemInCollection(id, addItem)
+                }
+                id
+            }.onSuccess {
+                val msg = if (addItem != null) {
+                    "Created \"${name.trim()}\" & added wallpaper"
+                } else {
+                    "Created collection \"${name.trim()}\""
+                }
+                _events.tryEmit(UiEvent.ShowMessage(msg))
+            }.onFailure { err ->
+                _events.tryEmit(
+                    UiEvent.ShowMessage(
+                        err.localizedMessage ?: "Failed to create collection.",
+                        isError = true,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun renameCollection(id: String, newName: String) {
+        if (newName.trim().isEmpty()) return
+        viewModelScope.launch {
+            runCatching { wallpaperRepository.renameCollection(id, newName) }
+                .onSuccess { _events.tryEmit(UiEvent.ShowMessage("Renamed collection")) }
+                .onFailure { err ->
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            err.localizedMessage ?: "Failed to rename collection.",
+                            isError = true,
+                        ),
+                    )
+                }
+        }
+    }
+
+    fun deleteCollection(id: String) {
+        viewModelScope.launch {
+            runCatching { wallpaperRepository.deleteCollection(id) }
+                .onSuccess {
+                    if (_selectedCollectionId.value == id) {
+                        _selectedCollectionId.value = null
+                    }
+                    _events.tryEmit(UiEvent.ShowMessage("Collection deleted"))
+                }
+                .onFailure { err ->
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            err.localizedMessage ?: "Failed to delete collection.",
+                            isError = true,
+                        ),
+                    )
+                }
+        }
+    }
+
+    fun toggleItemInCollection(collectionId: String, item: WallpaperItem) {
+        viewModelScope.launch {
+            runCatching { wallpaperRepository.toggleItemInCollection(collectionId, item) }
+                .onSuccess { added ->
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            if (added) "Saved to collection" else "Removed from collection",
+                        ),
+                    )
+                }
+                .onFailure { err ->
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            err.localizedMessage ?: "Could not update collection.",
+                            isError = true,
+                        ),
+                    )
+                }
+        }
+    }
+
+    private fun applySearchAndSort(
+        items: List<WallpaperItem>,
+        query: String,
+        sort: WallpaperSortOrder,
+    ): List<WallpaperItem> {
+        val q = query.trim().lowercase()
+        val searched = if (q.isEmpty()) {
+            items
+        } else {
+            items.filter { item ->
+                item.title.lowercase().contains(q) ||
+                    item.prompt.lowercase().contains(q) ||
+                    item.style.lowercase().contains(q)
+            }
+        }
+        return when (sort) {
+            WallpaperSortOrder.NEWEST -> searched
+            WallpaperSortOrder.TITLE_AZ -> searched.sortedBy { it.title.lowercase() }
+            WallpaperSortOrder.RESOLUTION -> searched.sortedWith(
+                compareByDescending<WallpaperItem> { resolutionRank(it.resolution) }
+                    .thenBy { it.title.lowercase() },
+            )
+        }
+    }
+
+    private fun resolutionRank(label: String): Int = when {
+        label.contains("4K", ignoreCase = true) -> 4
+        label.contains("2K", ignoreCase = true) -> 2
+        else -> 1
+    }
+
     fun openPreview(item: WallpaperItem) {
         _previewFallbackItem.value = item
         _previewItemId.value = item.id
@@ -748,14 +1009,21 @@ class PrismWallViewModel(
         }
     }
 
-    fun applyWallpaper(item: WallpaperItem, target: WallpaperTarget) {
+    fun applyWallpaper(
+        item: WallpaperItem,
+        target: WallpaperTarget,
+        editParams: WallpaperEditParams = WallpaperEditParams(),
+    ) {
         if (_isApplying.value) return
         viewModelScope.launch {
             _isApplying.value = true
-            val result = deviceHelper.setDeviceWallpaper(item, target)
+            val result = deviceHelper.setDeviceWallpaper(item, target, editParams)
             _isApplying.value = false
             result.fold(
-                onSuccess = { msg -> _events.tryEmit(UiEvent.ShowMessage(msg)) },
+                onSuccess = { msg ->
+                    runCatching { wallpaperRepository.recordAppliedWallpaper(item, target) }
+                    _events.tryEmit(UiEvent.ShowMessage(msg))
+                },
                 onFailure = { err ->
                     _events.tryEmit(
                         UiEvent.ShowMessage(
@@ -765,6 +1033,28 @@ class PrismWallViewModel(
                     )
                 },
             )
+        }
+    }
+
+    fun restorePreviousWallpaper() {
+        val entry = previousAppliedEntry.value ?: return
+        applyWallpaper(entry.wallpaper, entry.target)
+    }
+
+    fun clearAppliedHistory() {
+        viewModelScope.launch {
+            runCatching {
+                wallpaperRepository.clearAppliedHistory()
+            }.onSuccess {
+                _events.tryEmit(UiEvent.ShowMessage("Applied history cleared"))
+            }.onFailure { err ->
+                _events.tryEmit(
+                    UiEvent.ShowMessage(
+                        err.localizedMessage ?: "Could not clear history.",
+                        isError = true,
+                    ),
+                )
+            }
         }
     }
 
@@ -788,21 +1078,70 @@ class PrismWallViewModel(
         }
     }
 
+    fun saveAutoRotateConfig(config: AutoRotateConfig) {
+        viewModelScope.launch {
+            runCatching {
+                autoRotatePreferences.saveConfig(config)
+                WallpaperRotationScheduler.syncSchedule(appContext, config)
+            }.onSuccess {
+                val msg = if (config.enabled) {
+                    "Auto-rotate enabled (every ${config.intervalHours}h)"
+                } else {
+                    "Auto-rotate paused"
+                }
+                _events.tryEmit(UiEvent.ShowMessage(msg))
+            }.onFailure { err ->
+                _events.tryEmit(
+                    UiEvent.ShowMessage(
+                        err.localizedMessage ?: "Failed to update rotation schedule.",
+                        isError = true,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun rotateWallpaperNow(configOverride: AutoRotateConfig? = null) {
+        if (_isRotatingNow.value) return
+        viewModelScope.launch {
+            _isRotatingNow.value = true
+            val result = WallpaperRotationScheduler.rotateNow(appContext, configOverride)
+            _isRotatingNow.value = false
+            result.fold(
+                onSuccess = { item ->
+                    _events.tryEmit(UiEvent.ShowMessage("Rotated to \"${item.title}\""))
+                },
+                onFailure = { err ->
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            err.localizedMessage ?: "Could not rotate wallpaper.",
+                            isError = true,
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
     companion object {
         fun provideFactory(
+            appContext: Context,
             aiRepository: WallpaperAiRepository,
             wallpaperRepository: WallpaperRepository,
             deviceHelper: WallpaperDeviceHelper,
             themePreferences: ThemePreferencesRepository,
             aiProviderPreferences: AiProviderPreferencesRepository,
+            autoRotatePreferences: AutoRotatePreferencesRepository,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 PrismWallViewModel(
+                    appContext = appContext,
                     aiRepository = aiRepository,
                     wallpaperRepository = wallpaperRepository,
                     deviceHelper = deviceHelper,
                     themePreferences = themePreferences,
                     aiProviderPreferences = aiProviderPreferences,
+                    autoRotatePreferences = autoRotatePreferences,
                 )
             }
         }

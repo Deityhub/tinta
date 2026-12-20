@@ -14,4 +14,11 @@
     <string name="cd_delete_wallpaper">Delete saved wallpaper</string>
     <string name="cd_dismiss_error">Dismiss error</string>
     <string name="cd_cancel_generation">Cancel generation</string>
+    <string name="cd_applied_history">Applied wallpaper history</string>
+    <string name="cd_toggle_home_preview">Toggle home screen icons preview</string>
+    <string name="cd_adjust_wallpaper">Adjust dim and blur</string>
+    <string name="cd_clear_search">Clear search query</string>
+    <string name="cd_sort_wallpapers">Sort wallpapers</string>
+    <string name="cd_add_to_collection">Save to collection</string>
+    <string name="cd_auto_rotate">Auto-rotate wallpaper schedule</string>
 </resources>

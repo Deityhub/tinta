@@ -2,15 +2,46 @@ package com.example.data
 
 import android.graphics.Bitmap
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 
 class WallpaperRepository(
     private val dao: WallpaperDao,
+    private val appliedDao: AppliedWallpaperDao,
+    private val collectionDao: CollectionDao,
     private val deviceHelper: WallpaperDeviceHelper,
 ) {
     val allSavedFlow: Flow<List<WallpaperItem>> = dao.observeAll().map { entities ->
         entities.map { it.toDomain() }
+    }
+
+    val appliedHistoryFlow: Flow<List<AppliedHistoryItem>> = appliedDao.observeHistory().map { list ->
+        list.map { it.toHistoryItem() }
+    }
+
+    val collectionsSummaryFlow: Flow<List<CollectionSummary>> = combine(
+        collectionDao.observeCollections(),
+        collectionDao.observeAllCrossRefs(),
+        allSavedFlow,
+    ) { collections, crossRefs, saved ->
+        val itemsById = buildMap<String, WallpaperItem> {
+            CuratedCatalog.starterWallpapers.forEach { put(it.id, it) }
+            saved.forEach { put(it.id, it) }
+        }
+        val refsByCollection = crossRefs.groupBy { it.collectionId }
+        collections.map { col ->
+            val refs = refsByCollection[col.id].orEmpty()
+            val ids = refs.map { it.wallpaperId }.toSet()
+            val cover = refs.firstNotNullOfOrNull { itemsById[it.wallpaperId] }
+            CollectionSummary(
+                id = col.id,
+                name = col.name,
+                createdAt = col.createdAt,
+                wallpaperIds = ids,
+                coverItem = cover,
+            )
+        }
     }
 
     val favoritesFlow: Flow<List<WallpaperItem>> = dao.observeFavorites().map { entities ->
@@ -67,6 +98,73 @@ class WallpaperRepository(
         }
         dao.deleteById(item.id)
         deviceHelper.deleteInternalFile(item.localPath)
+    }
+
+    suspend fun recordAppliedWallpaper(item: WallpaperItem, target: WallpaperTarget) {
+        appliedDao.insert(
+            AppliedWallpaperEntity(
+                wallpaperId = item.id,
+                target = target.name,
+                appliedAt = System.currentTimeMillis(),
+                title = item.title,
+                prompt = item.prompt,
+                style = item.style,
+                aspectRatio = item.aspectRatio,
+                resolution = item.resolution,
+                localPath = item.localPath,
+                width = item.width,
+                height = item.height,
+                isUserGenerated = item.isUserGenerated,
+            ),
+        )
+    }
+
+    suspend fun clearAppliedHistory() {
+        appliedDao.clearAll()
+    }
+
+    suspend fun createCollection(name: String): String {
+        val trimmed = name.trim()
+        val id = "col_${UUID.randomUUID().toString().take(10)}"
+        collectionDao.insertCollection(
+            CollectionEntity(
+                id = id,
+                name = trimmed,
+                createdAt = System.currentTimeMillis(),
+            ),
+        )
+        return id
+    }
+
+    suspend fun renameCollection(id: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isNotEmpty()) {
+            collectionDao.renameCollection(id, trimmed)
+        }
+    }
+
+    suspend fun deleteCollection(id: String) {
+        collectionDao.deleteCollection(id)
+    }
+
+    suspend fun toggleItemInCollection(collectionId: String, item: WallpaperItem): Boolean {
+        val alreadyIn = collectionDao.contains(collectionId, item.id) > 0
+        return if (alreadyIn) {
+            collectionDao.deleteCrossRef(collectionId, item.id)
+            false
+        } else {
+            if (dao.getById(item.id) == null) {
+                dao.upsert(item.toEntity())
+            }
+            collectionDao.insertCrossRef(
+                WallpaperCollectionCrossRef(
+                    collectionId = collectionId,
+                    wallpaperId = item.id,
+                    addedAt = System.currentTimeMillis(),
+                ),
+            )
+            true
+        }
     }
 
     private fun deriveTitle(prompt: String): String {

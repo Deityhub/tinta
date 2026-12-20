@@ -43,9 +43,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.ActiveWallpapersState
 import com.example.data.CuratedCatalog
 import com.example.data.WallpaperItem
+import com.example.data.WallpaperSortOrder
 import com.example.data.WallpaperStyle
+import com.example.ui.components.SearchAndSortBar
 import com.example.ui.components.WallpaperGridCard
 import com.example.ui.components.WallpaperImage
 
@@ -53,7 +56,12 @@ import com.example.ui.components.WallpaperImage
 fun ExploreScreen(
     items: List<WallpaperItem>,
     selectedFilter: WallpaperStyle,
+    searchQuery: String,
+    sortOrder: WallpaperSortOrder,
+    activeWallpapers: ActiveWallpapersState,
     onSelectFilter: (WallpaperStyle) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onSortOrderChange: (WallpaperSortOrder) -> Unit,
     onOpenPreview: (WallpaperItem) -> Unit,
     onToggleFavorite: (WallpaperItem) -> Unit,
     onNavigateToStudio: () -> Unit,
@@ -156,7 +164,18 @@ fun ExploreScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    SearchAndSortBar(
+                        query = searchQuery,
+                        onQueryChange = onSearchQueryChange,
+                        sortOrder = sortOrder,
+                        onSortChange = onSortOrderChange,
+                        placeholder = "Search titles, styles, prompts…",
+                        testTagPrefix = "explore",
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Row(
                         modifier = Modifier
@@ -224,13 +243,21 @@ fun ExploreScreen(
                             }
                             Spacer(modifier = Modifier.height(14.dp))
                             Text(
-                                text = "No ${selectedFilter.displayName} pieces yet",
+                                text = if (searchQuery.isNotBlank()) {
+                                    "No matches for \"$searchQuery\""
+                                } else {
+                                    "No ${selectedFilter.displayName} pieces yet"
+                                },
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Create one in the Studio to add it here automatically.",
+                                text = if (searchQuery.isNotBlank()) {
+                                    "Try a different keyword or clear the style filter."
+                                } else {
+                                    "Create one in the Studio to add it here automatically."
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -255,6 +282,7 @@ fun ExploreScreen(
                 items(items = items, key = { it.id }) { wallpaper ->
                     WallpaperGridCard(
                         item = wallpaper,
+                        activeBadge = activeWallpapers.badgeFor(wallpaper.id),
                         onClick = { onOpenPreview(wallpaper) },
                         onToggleFavorite = { onToggleFavorite(wallpaper) },
                     )

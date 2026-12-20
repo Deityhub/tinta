@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,11 +31,25 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LockClock
+import androidx.compose.material.icons.outlined.MailOutline
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,41 +59,63 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.CollectionSummary
+import com.example.data.WallpaperEditParams
 import com.example.data.WallpaperItem
 import com.example.data.WallpaperTarget
+import com.example.ui.components.CollectionPickerSheet
 import com.example.ui.components.SetWallpaperSheet
 import com.example.ui.components.WallpaperImage
 import com.example.ui.theme.OutfitFontFamily
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
+
+private enum class PreviewOverlayMode {
+    NONE,
+    LOCK,
+    HOME,
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WallpaperPreviewScreen(
     item: WallpaperItem,
+    collections: List<CollectionSummary>,
     isDownloading: Boolean,
     isApplying: Boolean,
     isSharing: Boolean,
@@ -85,17 +123,48 @@ fun WallpaperPreviewScreen(
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDownload: () -> Unit,
-    onApplyWallpaper: (WallpaperTarget) -> Unit,
+    onApplyWallpaper: (WallpaperTarget, WallpaperEditParams) -> Unit,
+    onToggleInCollection: (String) -> Unit,
+    onCreateCollectionWithItem: (String) -> Unit,
     onShare: () -> Unit,
     onUsePrompt: () -> Unit,
     onRemixImage: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
 
-    var showLockOverlay by remember { mutableStateOf(false) }
+    var overlayMode by remember { mutableStateOf(PreviewOverlayMode.NONE) }
+    var showAdjustPanel by remember { mutableStateOf(false) }
     var showApplySheet by remember { mutableStateOf(false) }
     var showInfoSheet by remember { mutableStateOf(false) }
+    var showCollectionPicker by remember { mutableStateOf(false) }
     var chromeVisible by remember { mutableStateOf(true) }
+
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    var zoomScale by remember(item.id) { mutableFloatStateOf(1f) }
+    var offsetX by remember(item.id) { mutableFloatStateOf(0f) }
+    var offsetY by remember(item.id) { mutableFloatStateOf(0f) }
+    var dimAlpha by remember(item.id) { mutableFloatStateOf(0f) }
+    var blurRadius by remember(item.id) { mutableIntStateOf(0) }
+
+    val editParams = remember(zoomScale, offsetX, offsetY, dimAlpha, blurRadius, containerSize) {
+        val normX = if (containerSize.width > 0) offsetX / containerSize.width.toFloat() else 0f
+        val normY = if (containerSize.height > 0) offsetY / containerSize.height.toFloat() else 0f
+        WallpaperEditParams(
+            scale = zoomScale,
+            offsetXFraction = normX,
+            offsetYFraction = normY,
+            dimAlpha = dimAlpha,
+            blurRadius = blurRadius,
+        )
+    }
+
+    fun resetEdits() {
+        zoomScale = 1f
+        offsetX = 0f
+        offsetY = 0f
+        dimAlpha = 0f
+        blurRadius = 0
+    }
 
     val timeLabel = remember { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()) }
     val dateLabel = remember { SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(Date()) }
@@ -106,20 +175,52 @@ fun WallpaperPreviewScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .onSizeChanged { containerSize = it }
+            .pointerInput(containerSize) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    val newScale = (zoomScale * zoom).coerceIn(1f, 3f)
+                    val maxX = ((containerSize.width * (newScale - 1f)) / 2f).coerceAtLeast(0f)
+                    val maxY = ((containerSize.height * (newScale - 1f)) / 2f).coerceAtLeast(0f)
+                    zoomScale = newScale
+                    offsetX = (offsetX + pan.x).coerceIn(-maxX, maxX)
+                    offsetY = (offsetY + pan.y).coerceIn(-maxY, maxY)
+                }
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
             ) { chromeVisible = !chromeVisible },
     ) {
+        // Wallpaper image with live pinch-to-zoom, pan, and blur preview
         WallpaperImage(
             item = item,
             contentDescription = item.title,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = zoomScale
+                    scaleY = zoomScale
+                    translationX = offsetX
+                    translationY = offsetY
+                }
+                .then(
+                    if (blurRadius > 0) Modifier.blur(blurRadius.dp) else Modifier,
+                ),
         )
 
+        // Live Dim overlay
+        if (dimAlpha > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = dimAlpha)),
+            )
+        }
+
+        // Lock Screen Clock Preview
         AnimatedVisibility(
-            visible = showLockOverlay,
+            visible = overlayMode == PreviewOverlayMode.LOCK,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize(),
@@ -161,6 +262,17 @@ fun WallpaperPreviewScreen(
             }
         }
 
+        // Home Screen Launcher Icon Grid Preview
+        AnimatedVisibility(
+            visible = overlayMode == PreviewOverlayMode.HOME,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            HomeScreenPreviewOverlay()
+        }
+
+        // Top Bar Chrome
         AnimatedVisibility(
             visible = chromeVisible,
             enter = fadeIn(),
@@ -172,7 +284,7 @@ fun WallpaperPreviewScreen(
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color.Black.copy(alpha = 0.62f), Color.Transparent),
+                            colors = listOf(Color.Black.copy(alpha = 0.64f), Color.Transparent),
                         ),
                     )
                     .statusBarsPadding()
@@ -195,15 +307,55 @@ fun WallpaperPreviewScreen(
                 Spacer(modifier = Modifier.weight(1f))
 
                 PreviewCircleIconButton(
-                    onClick = { showLockOverlay = !showLockOverlay },
+                    onClick = {
+                        overlayMode = if (overlayMode == PreviewOverlayMode.LOCK) {
+                            PreviewOverlayMode.NONE
+                        } else {
+                            PreviewOverlayMode.LOCK
+                        }
+                    },
                     contentDescription = stringResource(R.string.cd_toggle_lock_preview),
                     tag = "toggle_lock_preview_button",
-                    highlighted = showLockOverlay,
+                    highlighted = overlayMode == PreviewOverlayMode.LOCK,
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.LockClock,
                         contentDescription = null,
-                        tint = if (showLockOverlay) Color(0xFF13121A) else Color.White,
+                        tint = if (overlayMode == PreviewOverlayMode.LOCK) Color(0xFF13121A) else Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+
+                PreviewCircleIconButton(
+                    onClick = {
+                        overlayMode = if (overlayMode == PreviewOverlayMode.HOME) {
+                            PreviewOverlayMode.NONE
+                        } else {
+                            PreviewOverlayMode.HOME
+                        }
+                    },
+                    contentDescription = stringResource(R.string.cd_toggle_home_preview),
+                    tag = "toggle_home_preview_button",
+                    highlighted = overlayMode == PreviewOverlayMode.HOME,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Apps,
+                        contentDescription = null,
+                        tint = if (overlayMode == PreviewOverlayMode.HOME) Color(0xFF13121A) else Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+
+                PreviewCircleIconButton(
+                    onClick = { showAdjustPanel = !showAdjustPanel },
+                    contentDescription = stringResource(R.string.cd_adjust_wallpaper),
+                    tag = "toggle_adjust_button",
+                    highlighted = showAdjustPanel || editParams.isModified,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Tune,
+                        contentDescription = null,
+                        tint = if (showAdjustPanel || editParams.isModified) Color(0xFF13121A) else Color.White,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -244,6 +396,7 @@ fun WallpaperPreviewScreen(
             }
         }
 
+        // Bottom Controls + Optional Dim/Blur Sliders Panel
         AnimatedVisibility(
             visible = chromeVisible,
             enter = fadeIn(),
@@ -255,12 +408,137 @@ fun WallpaperPreviewScreen(
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.80f)),
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.86f)),
                         ),
                     )
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 18.dp),
             ) {
+                AnimatedVisibility(visible = showAdjustPanel) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = Color.Black.copy(alpha = 0.68f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 14.dp)
+                            .testTag("adjust_panel"),
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Pinch & drag to frame",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (editParams.isModified) {
+                                    TextButton(
+                                        onClick = { resetEdits() },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("reset_edits_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Refresh,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Reset", color = Color.White)
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "Zoom: ${"%.1f".format(zoomScale)}× · Dim: ${(dimAlpha * 100).roundToInt()}% · Blur: $blurRadius",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.72f),
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Dim",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    modifier = Modifier.width(42.dp),
+                                )
+                                Slider(
+                                    value = dimAlpha,
+                                    onValueChange = { dimAlpha = it },
+                                    valueRange = 0f..0.6f,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = Color.White,
+                                        activeTrackColor = Color.White,
+                                        inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("dim_slider"),
+                                )
+                            }
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Blur",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    modifier = Modifier.width(42.dp),
+                                )
+                                Slider(
+                                    value = blurRadius.toFloat(),
+                                    onValueChange = { blurRadius = it.roundToInt() },
+                                    valueRange = 0f..25f,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = Color.White,
+                                        activeTrackColor = Color.White,
+                                        inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("blur_slider"),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (!showAdjustPanel && editParams.isModified) {
+                    Surface(
+                        onClick = { resetEdits() },
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                        modifier = Modifier
+                            .align(Alignment.Start)
+                            .padding(bottom = 10.dp)
+                            .heightIn(min = 48.dp)
+                            .testTag("reset_edits_pill"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Reset framing & edits",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                            )
+                        }
+                    }
+                }
+
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -378,7 +656,7 @@ fun WallpaperPreviewScreen(
     if (showApplySheet) {
         SetWallpaperSheet(
             isApplying = isApplying,
-            onSelectTarget = onApplyWallpaper,
+            onSelectTarget = { target -> onApplyWallpaper(target, editParams) },
             onDismiss = { showApplySheet = false },
         )
     }
@@ -484,8 +762,179 @@ fun WallpaperPreviewScreen(
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
+                Spacer(modifier = Modifier.height(10.dp))
+                FilledTonalButton(
+                    onClick = {
+                        showInfoSheet = false
+                        showCollectionPicker = true
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("save_to_collection_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CreateNewFolder,
+                        contentDescription = stringResource(R.string.cd_add_to_collection),
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Save to Collection",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
             }
         }
+    }
+
+    if (showCollectionPicker) {
+        CollectionPickerSheet(
+            item = item,
+            collections = collections,
+            onToggleInCollection = onToggleInCollection,
+            onCreateCollection = onCreateCollectionWithItem,
+            onDismiss = { showCollectionPicker = false },
+        )
+    }
+}
+
+@Composable
+private fun HomeScreenPreviewOverlay() {
+    val gridApps = listOf(
+        listOf(
+            "Photos" to Icons.Outlined.PhotoLibrary,
+            "Music" to Icons.Outlined.MusicNote,
+            "Mail" to Icons.Outlined.MailOutline,
+            "Clock" to Icons.Outlined.Schedule,
+        ),
+        listOf(
+            "Browser" to Icons.Outlined.Public,
+            "Settings" to Icons.Outlined.Settings,
+            "Apps" to Icons.Outlined.Apps,
+            "Camera" to Icons.Outlined.CameraAlt,
+        ),
+    )
+    val dockApps = listOf(
+        Icons.Outlined.Phone,
+        Icons.Outlined.ChatBubbleOutline,
+        Icons.Outlined.Public,
+        Icons.Outlined.CameraAlt,
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 72.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // Launcher Search Pill
+        Surface(
+            shape = CircleShape,
+            color = Color.White.copy(alpha = 0.24f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Search,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = "Search apps…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.8f),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(34.dp))
+
+        // App Grid Rows
+        gridApps.forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                row.forEach { (label, icon) ->
+                    LauncherAppMock(label = label, icon = icon)
+                }
+            }
+            Spacer(modifier = Modifier.height(22.dp))
+        }
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        // Dock Row positioned above bottom preview buttons
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 110.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            dockApps.forEach { icon ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.White.copy(alpha = 0.24f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                    modifier = Modifier.size(54.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LauncherAppMock(
+    label: String,
+    icon: ImageVector,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.width(64.dp),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color.White.copy(alpha = 0.22f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+            modifier = Modifier.size(54.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.92f),
+            maxLines = 1,
+        )
     }
 }
 

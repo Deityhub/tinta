@@ -39,9 +39,11 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -76,6 +78,7 @@ import com.example.ai.configureAppCheck
 import com.example.data.AiProviderConfig
 import com.example.data.AiProviderPreferencesRepository
 import com.example.data.AiProviderType
+import com.example.data.AutoRotatePreferencesRepository
 import com.example.data.PrismWallDatabase
 import com.example.data.ThemeMode
 import com.example.data.ThemePreferencesRepository
@@ -86,6 +89,8 @@ import com.example.ui.AppTab
 import com.example.ui.PrismWallViewModel
 import com.example.ui.UiEvent
 import com.example.ui.components.AiProviderSettingsSheet
+import com.example.ui.components.AppliedHistorySheet
+import com.example.ui.components.AutoRotateSettingsSheet
 import com.example.ui.components.KromellSnackbarHost
 import com.example.ui.components.PrismLogoMark
 import com.example.ui.components.ThemePickerSheet
@@ -106,19 +111,27 @@ class MainActivity : ComponentActivity() {
 
         val db = PrismWallDatabase.getInstance(applicationContext)
         val deviceHelper = WallpaperDeviceHelper(applicationContext)
-        val wallpaperRepository = WallpaperRepository(db.wallpaperDao(), deviceHelper)
+        val wallpaperRepository = WallpaperRepository(
+            dao = db.wallpaperDao(),
+            appliedDao = db.appliedWallpaperDao(),
+            collectionDao = db.collectionDao(),
+            deviceHelper = deviceHelper,
+        )
         val themePreferences = ThemePreferencesRepository(applicationContext)
         val aiProviderPreferences = AiProviderPreferencesRepository(applicationContext)
+        val autoRotatePreferences = AutoRotatePreferencesRepository(applicationContext)
         val aiRepository = WallpaperAiRepository()
 
         setContent {
             val viewModel: PrismWallViewModel = viewModel(
                 factory = PrismWallViewModel.provideFactory(
+                    appContext = applicationContext,
                     aiRepository = aiRepository,
                     wallpaperRepository = wallpaperRepository,
                     deviceHelper = deviceHelper,
                     themePreferences = themePreferences,
                     aiProviderPreferences = aiProviderPreferences,
+                    autoRotatePreferences = autoRotatePreferences,
                 ),
             )
             val themeSettings by viewModel.themeSettings.collectAsStateWithLifecycle()
@@ -172,14 +185,30 @@ private fun KromellApp(
     var snackbarIsError by remember { mutableStateOf(false) }
     var showThemeSheet by remember { mutableStateOf(false) }
     var showAiSettingsSheet by remember { mutableStateOf(false) }
+    var showHistorySheet by remember { mutableStateOf(false) }
+    var showAutoRotateSheet by remember { mutableStateOf(false) }
 
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val studioState by viewModel.studioState.collectAsStateWithLifecycle()
     val aiProviderConfig by viewModel.aiProviderConfig.collectAsStateWithLifecycle()
+    val autoRotateConfig by viewModel.autoRotateConfig.collectAsStateWithLifecycle()
+    val isRotatingNow by viewModel.isRotatingNow.collectAsStateWithLifecycle()
     val exploreCatalog by viewModel.exploreCatalog.collectAsStateWithLifecycle()
     val exploreFilter by viewModel.exploreFilter.collectAsStateWithLifecycle()
+    val exploreSearchQuery by viewModel.exploreSearchQuery.collectAsStateWithLifecycle()
+    val exploreSortOrder by viewModel.exploreSortOrder.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val creations by viewModel.creations.collectAsStateWithLifecycle()
+    val filteredFavorites by viewModel.filteredFavorites.collectAsStateWithLifecycle()
+    val filteredCreations by viewModel.filteredCreations.collectAsStateWithLifecycle()
+    val collections by viewModel.collections.collectAsStateWithLifecycle()
+    val selectedCollectionId by viewModel.selectedCollectionId.collectAsStateWithLifecycle()
+    val selectedCollectionItems by viewModel.selectedCollectionItems.collectAsStateWithLifecycle()
+    val favoritesSearchQuery by viewModel.favoritesSearchQuery.collectAsStateWithLifecycle()
+    val favoritesSortOrder by viewModel.favoritesSortOrder.collectAsStateWithLifecycle()
+    val appliedHistory by viewModel.appliedHistory.collectAsStateWithLifecycle()
+    val activeWallpapers by viewModel.activeWallpapers.collectAsStateWithLifecycle()
+    val previousAppliedEntry by viewModel.previousAppliedEntry.collectAsStateWithLifecycle()
     val previewItem by viewModel.previewItem.collectAsStateWithLifecycle()
     val isDownloading by viewModel.isDownloading.collectAsStateWithLifecycle()
     val isApplying by viewModel.isApplying.collectAsStateWithLifecycle()
@@ -224,6 +253,10 @@ private fun KromellApp(
                     KromellTopBar(
                         themeSettings = themeSettings,
                         aiProviderConfig = aiProviderConfig,
+                        hasAppliedHistory = appliedHistory.isNotEmpty(),
+                        isAutoRotateEnabled = autoRotateConfig.enabled,
+                        onOpenAutoRotate = { showAutoRotateSheet = true },
+                        onOpenHistory = { showHistorySheet = true },
                         onOpenThemeSheet = { showThemeSheet = true },
                         onOpenAiSettings = { showAiSettingsSheet = true },
                     )
@@ -307,15 +340,34 @@ private fun KromellApp(
                                 AppTab.EXPLORE -> ExploreScreen(
                                     items = exploreCatalog,
                                     selectedFilter = exploreFilter,
+                                    searchQuery = exploreSearchQuery,
+                                    sortOrder = exploreSortOrder,
+                                    activeWallpapers = activeWallpapers,
                                     onSelectFilter = viewModel::setExploreFilter,
+                                    onSearchQueryChange = viewModel::setExploreSearchQuery,
+                                    onSortOrderChange = viewModel::setExploreSortOrder,
                                     onOpenPreview = viewModel::openPreview,
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onNavigateToStudio = { viewModel.selectTab(AppTab.CREATE) },
                                 )
                                 AppTab.FAVORITES -> FavoritesScreen(
-                                    favorites = favorites,
-                                    creations = creations,
+                                    favorites = filteredFavorites,
+                                    creations = filteredCreations,
+                                    totalFavoritesCount = favorites.size,
+                                    totalCreationsCount = creations.size,
+                                    collections = collections,
+                                    selectedCollectionId = selectedCollectionId,
+                                    selectedCollectionItems = selectedCollectionItems,
+                                    searchQuery = favoritesSearchQuery,
+                                    sortOrder = favoritesSortOrder,
+                                    activeWallpapers = activeWallpapers,
                                     deletingItemId = deletingItemId,
+                                    onSearchQueryChange = viewModel::setFavoritesSearchQuery,
+                                    onSortOrderChange = viewModel::setFavoritesSortOrder,
+                                    onSelectCollection = viewModel::selectCollection,
+                                    onCreateCollection = { name -> viewModel.createCollection(name) },
+                                    onRenameCollection = viewModel::renameCollection,
+                                    onDeleteCollection = viewModel::deleteCollection,
                                     onOpenPreview = viewModel::openPreview,
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onDeleteWallpaper = viewModel::deleteWallpaper,
@@ -346,6 +398,7 @@ private fun KromellApp(
         previewItem?.let { item ->
             WallpaperPreviewScreen(
                 item = item,
+                collections = collections,
                 isDownloading = isDownloading,
                 isApplying = isApplying,
                 isSharing = isSharing,
@@ -353,7 +406,11 @@ private fun KromellApp(
                 onBack = viewModel::closePreview,
                 onToggleFavorite = { viewModel.toggleFavorite(item) },
                 onDownload = { viewModel.downloadWallpaper(item) },
-                onApplyWallpaper = { target -> viewModel.applyWallpaper(item, target) },
+                onApplyWallpaper = { target, editParams ->
+                    viewModel.applyWallpaper(item, target, editParams)
+                },
+                onToggleInCollection = { colId -> viewModel.toggleItemInCollection(colId, item) },
+                onCreateCollectionWithItem = { name -> viewModel.createCollection(name, addItem = item) },
                 onShare = { viewModel.shareWallpaper(item) },
                 onUsePrompt = { viewModel.usePromptInStudio(item) },
                 onRemixImage = { viewModel.loadWallpaperForRemix(item) },
@@ -387,6 +444,31 @@ private fun KromellApp(
             onSaveConfig = viewModel::saveAiProviderConfig,
             onClearKey = viewModel::clearAiProviderKey,
             onDismiss = { showAiSettingsSheet = false },
+        )
+    }
+
+    if (showHistorySheet) {
+        AppliedHistorySheet(
+            history = appliedHistory,
+            activeWallpapers = activeWallpapers,
+            previousItem = previousAppliedEntry?.wallpaper,
+            isApplying = isApplying,
+            onRestorePrevious = viewModel::restorePreviousWallpaper,
+            onApplyEntry = viewModel::applyWallpaper,
+            onOpenPreview = viewModel::openPreview,
+            onClearHistory = viewModel::clearAppliedHistory,
+            onDismiss = { showHistorySheet = false },
+        )
+    }
+
+    if (showAutoRotateSheet) {
+        AutoRotateSettingsSheet(
+            currentConfig = autoRotateConfig,
+            collections = collections,
+            isRotatingNow = isRotatingNow,
+            onSaveConfig = viewModel::saveAutoRotateConfig,
+            onRotateNow = viewModel::rotateWallpaperNow,
+            onDismiss = { showAutoRotateSheet = false },
         )
     }
 }
@@ -479,6 +561,10 @@ private fun FloatingNavDock(
 private fun KromellTopBar(
     themeSettings: ThemeSettings,
     aiProviderConfig: AiProviderConfig,
+    hasAppliedHistory: Boolean,
+    isAutoRotateEnabled: Boolean,
+    onOpenAutoRotate: () -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenThemeSheet: () -> Unit,
     onOpenAiSettings: () -> Unit,
 ) {
@@ -488,11 +574,11 @@ private fun KromellTopBar(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PrismLogoMark(size = 26.dp)
-        Spacer(modifier = Modifier.width(10.dp))
+        PrismLogoMark(size = 24.dp)
+        Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = stringResource(R.string.app_name),
             style = MaterialTheme.typography.titleLarge,
@@ -501,8 +587,74 @@ private fun KromellTopBar(
         Spacer(modifier = Modifier.weight(1f))
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(0.dp),
         ) {
+            IconButton(
+                onClick = onOpenAutoRotate,
+                modifier = Modifier.testTag("auto_rotate_button"),
+            ) {
+                Box {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.Autorenew,
+                                contentDescription = stringResource(R.string.cd_auto_rotate),
+                                tint = if (isAutoRotateEnabled) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    if (isAutoRotateEnabled) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .align(Alignment.TopEnd)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.tertiary),
+                        )
+                    }
+                }
+            }
+
+            IconButton(
+                onClick = onOpenHistory,
+                modifier = Modifier.testTag("applied_history_button"),
+            ) {
+                Box {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.History,
+                                contentDescription = stringResource(R.string.cd_applied_history),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
+                    if (hasAppliedHistory) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .align(Alignment.TopEnd)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                        )
+                    }
+                }
+            }
+
             IconButton(
                 onClick = onOpenAiSettings,
                 modifier = Modifier.testTag("ai_settings_button"),
@@ -511,7 +663,7 @@ private fun KromellTopBar(
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.size(42.dp),
+                        modifier = Modifier.size(40.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
