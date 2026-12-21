@@ -117,17 +117,22 @@ object ProceduralWallpaperEngine {
 
     suspend fun generatePreview(
         config: ProceduralConfig,
-        width: Int = 520,
-        height: Int = 300,
+        aspect: WallpaperAspect = WallpaperAspect.PORTRAIT_9_16,
+        calmHomeVariant: Boolean = false,
         sourcePhoto: Bitmap? = null,
     ): Bitmap = withContext(Dispatchers.Default) {
-        val w = width.coerceIn(120, 960)
-        val h = height.coerceIn(120, 960)
+        val longEdge = 560
+        val (w, h) = when (aspect) {
+            WallpaperAspect.PORTRAIT_9_16 -> ((longEdge * 9f / 16f).toInt()) to longEdge
+            WallpaperAspect.PORTRAIT_3_4 -> ((longEdge * 3f / 4f).toInt()) to longEdge
+            WallpaperAspect.SQUARE_1_1 -> 480 to 480
+            WallpaperAspect.LANDSCAPE_16_9 -> longEdge to ((longEdge * 9f / 16f).toInt())
+        }
         renderProcedural(
             config = config,
             w = w,
             h = h,
-            calmHomeVariant = false,
+            calmHomeVariant = calmHomeVariant,
             sourcePhoto = sourcePhoto,
             grainScale = 0.7f,
         )

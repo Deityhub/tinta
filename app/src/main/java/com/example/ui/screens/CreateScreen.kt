@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -74,6 +75,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -81,6 +83,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -145,6 +148,7 @@ fun CreateScreen(
     onSelectProceduralPalettePreset: (ProceduralPalettePreset) -> Unit,
     onProceduralHexStopChange: (Int, String) -> Unit,
     onRandomizeProceduralSeed: () -> Unit,
+    onResetProceduralDesign: () -> Unit,
     onProceduralGrainChange: (Float) -> Unit,
     onProceduralScaleChange: (Float) -> Unit,
     onImportPhotoForDesign: (Uri) -> Unit,
@@ -153,6 +157,10 @@ fun CreateScreen(
     onProceduralPhotoOverlayChange: (Float) -> Unit,
     onProceduralPhotoBlurChange: (Float) -> Unit,
     onProceduralPhotoDimChange: (Float) -> Unit,
+    onPreviewLiveDesign: (Boolean) -> Unit,
+    onDownloadLiveDesign: () -> Unit,
+    onApplyLiveDesign: (WallpaperTarget) -> Unit,
+    onApplyLiveDesignPair: () -> Unit,
     onToggleNegativePreset: (NegativePromptPreset) -> Unit,
     onCustomNegativeChange: (String) -> Unit,
     onToggleGeneratePairMode: () -> Unit,
@@ -179,6 +187,7 @@ fun CreateScreen(
     modifier: Modifier = Modifier,
 ) {
     var pendingApplyItem by remember { mutableStateOf<WallpaperItem?>(null) }
+    var pendingLiveDesignApply by remember { mutableStateOf(false) }
     var showRecipeBookSheet by remember { mutableStateOf(false) }
     var showSaveRecipeDialog by remember { mutableStateOf(false) }
 
@@ -311,41 +320,60 @@ fun CreateScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            AnimatedContent(
-                targetState = state.generationState,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                label = "studio_stage",
-            ) { genState ->
-                when (genState) {
-                    is GenerationUiState.Idle -> {
-                        StudioIdleStage(
-                            titlePreview = when (state.promptMode) {
-                                PromptMode.BUILDER -> state.builder.deriveTitle()
-                                PromptMode.CUSTOM -> "Custom Study"
-                                PromptMode.REMIX -> state.remixPreset.label
-                                PromptMode.PROCEDURAL -> state.procedural.deriveTitle()
-                            },
-                            aspect = state.selectedAspect,
-                            resolution = state.selectedResolution,
-                            style = state.selectedStyle,
-                            activePalette = if (state.promptMode == PromptMode.BUILDER) state.builder.palette else null,
-                            proceduralConfig = if (state.promptMode == PromptMode.PROCEDURAL) state.procedural else null,
-                            proceduralSourcePhoto = if (state.promptMode == PromptMode.PROCEDURAL) state.proceduralSourceBitmap else null,
-                            onSampleClick = {
-                                onOpenPreview(CuratedCatalog.starterWallpapers.first())
-                            },
-                        )
-                    }
-                    is GenerationUiState.Loading -> {
-                        StudioShimmerCanvas(
-                            elapsedSeconds = genState.elapsedSeconds,
-                            onCancel = onCancelGeneration,
-                            isProcedural = state.promptMode == PromptMode.PROCEDURAL,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(336.dp),
-                        )
-                    }
+            if (state.promptMode == PromptMode.PROCEDURAL) {
+                DesignLiveStage(
+                    config = state.procedural,
+                    aspect = state.selectedAspect,
+                    resolution = state.selectedResolution,
+                    sourcePhoto = state.proceduralSourceBitmap,
+                    pairMode = state.generatePairMode,
+                    isPreparingPreview = state.isPreparingLivePreview,
+                    isDownloading = isDownloading,
+                    isApplying = isApplying,
+                    onOpenPreview = onPreviewLiveDesign,
+                    onDownload = onDownloadLiveDesign,
+                    onSetWallpaper = {
+                        if (state.generatePairMode) {
+                            onApplyLiveDesignPair()
+                        } else {
+                            pendingLiveDesignApply = true
+                        }
+                    },
+                )
+            } else {
+                AnimatedContent(
+                    targetState = state.generationState,
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "studio_stage",
+                ) { genState ->
+                    when (genState) {
+                        is GenerationUiState.Idle -> {
+                            StudioIdleStage(
+                                titlePreview = when (state.promptMode) {
+                                    PromptMode.BUILDER -> state.builder.deriveTitle()
+                                    PromptMode.CUSTOM -> "Custom Study"
+                                    PromptMode.REMIX -> state.remixPreset.label
+                                    PromptMode.PROCEDURAL -> state.procedural.deriveTitle()
+                                },
+                                aspect = state.selectedAspect,
+                                resolution = state.selectedResolution,
+                                style = state.selectedStyle,
+                                activePalette = if (state.promptMode == PromptMode.BUILDER) state.builder.palette else null,
+                                onSampleClick = {
+                                    onOpenPreview(CuratedCatalog.starterWallpapers.first())
+                                },
+                            )
+                        }
+                        is GenerationUiState.Loading -> {
+                            StudioShimmerCanvas(
+                                elapsedSeconds = genState.elapsedSeconds,
+                                onCancel = onCancelGeneration,
+                                isProcedural = false,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(336.dp),
+                            )
+                        }
                     is GenerationUiState.Success -> {
                         StudioResultCard(
                             item = genState.wallpaper,
@@ -364,13 +392,14 @@ fun CreateScreen(
                             },
                         )
                     }
-                    is GenerationUiState.Error -> {
-                        StudioErrorCard(
-                            message = genState.message,
-                            onRetry = onGenerate,
-                            onOpenAiSettings = onOpenAiSettings,
-                            onDismiss = onDismissGenerationError,
-                        )
+                        is GenerationUiState.Error -> {
+                            StudioErrorCard(
+                                message = genState.message,
+                                onRetry = onGenerate,
+                                onOpenAiSettings = onOpenAiSettings,
+                                onDismiss = onDismissGenerationError,
+                            )
+                        }
                     }
                 }
             }
@@ -472,7 +501,7 @@ fun CreateScreen(
                             onSelectPattern = onSelectProceduralPattern,
                             onSelectPalettePreset = onSelectProceduralPalettePreset,
                             onHexStopChange = onProceduralHexStopChange,
-                            onRandomizeSeed = onRandomizeProceduralSeed,
+                            onResetDesign = onResetProceduralDesign,
                             onGrainChange = onProceduralGrainChange,
                             onScaleChange = onProceduralScaleChange,
                         )
@@ -720,54 +749,114 @@ fun CreateScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            val isGenerating = state.generationState is GenerationUiState.Loading
-            val ctaLabel = when {
-                isGenerating && state.promptMode == PromptMode.PROCEDURAL && state.generatePairMode ->
-                    "Crafting Instant Pair…"
-                isGenerating && state.promptMode == PromptMode.PROCEDURAL ->
-                    "Crafting Design…"
-                isGenerating && state.promptMode == PromptMode.REMIX -> "Remixing Wallpaper…"
-                isGenerating && state.generatePairMode -> "Generating Lock + Home Pair…"
-                isGenerating -> "Generating Wallpaper…"
-                state.promptMode == PromptMode.PROCEDURAL && state.generatePairMode ->
-                    "Craft Instant Pair (${state.selectedResolution.label})"
-                state.promptMode == PromptMode.PROCEDURAL ->
-                    "Craft Instant ${state.selectedResolution.label} Design"
-                state.promptMode == PromptMode.REMIX -> "Remix into ${state.selectedResolution.label} Wallpaper"
-                state.generatePairMode -> "Generate Lock + Home Pair"
-                else -> "Generate ${state.selectedResolution.label} Wallpaper"
-            }
-            Button(
-                onClick = onGenerate,
-                enabled = !isGenerating,
-                shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("generate_button"),
-            ) {
-                if (isGenerating) {
-                    CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.5.dp,
-                        modifier = Modifier.size(20.dp),
-                    )
-                } else {
-                    Icon(
-                        imageVector = when (state.promptMode) {
-                            PromptMode.REMIX -> Icons.Filled.AutoFixHigh
-                            PromptMode.PROCEDURAL -> Icons.Filled.Gradient
-                            else -> Icons.Filled.AutoAwesome
+            if (state.promptMode == PromptMode.PROCEDURAL) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    FilledTonalButton(
+                        onClick = onDownloadLiveDesign,
+                        enabled = !isDownloading,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("design_bottom_download_button"),
+                    ) {
+                        if (isDownloading) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(text = if (isDownloading) "Saving…" else "Save ${state.selectedResolution.label}")
+                    }
+                    Button(
+                        onClick = {
+                            if (state.generatePairMode) {
+                                onApplyLiveDesignPair()
+                            } else {
+                                pendingLiveDesignApply = true
+                            }
                         },
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
+                        enabled = !isApplying,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .testTag("generate_button"),
+                    ) {
+                        if (isApplying) {
+                            CircularProgressIndicator(
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Wallpaper,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = when {
+                                isApplying -> "Applying…"
+                                state.generatePairMode -> "Set Lock + Home"
+                                else -> "Set Wallpaper"
+                            },
+                        )
+                    }
+                }
+            } else {
+                val isGenerating = state.generationState is GenerationUiState.Loading
+                val ctaLabel = when {
+                    isGenerating && state.promptMode == PromptMode.REMIX -> "Remixing Wallpaper…"
+                    isGenerating && state.generatePairMode -> "Generating Lock + Home Pair…"
+                    isGenerating -> "Generating Wallpaper…"
+                    state.promptMode == PromptMode.REMIX -> "Remix into ${state.selectedResolution.label} Wallpaper"
+                    state.generatePairMode -> "Generate Lock + Home Pair"
+                    else -> "Generate ${state.selectedResolution.label} Wallpaper"
+                }
+                Button(
+                    onClick = onGenerate,
+                    enabled = !isGenerating,
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("generate_button"),
+                ) {
+                    if (isGenerating) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (state.promptMode == PromptMode.REMIX) {
+                                Icons.Filled.AutoFixHigh
+                            } else {
+                                Icons.Filled.AutoAwesome
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = ctaLabel,
+                        style = MaterialTheme.typography.titleMedium,
                     )
                 }
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = ctaLabel,
-                    style = MaterialTheme.typography.titleMedium,
-                )
             }
         }
     }
@@ -777,6 +866,14 @@ fun CreateScreen(
             isApplying = isApplying,
             onSelectTarget = { target -> onApplyWallpaper(item, target) },
             onDismiss = { pendingApplyItem = null },
+        )
+    }
+
+    if (pendingLiveDesignApply) {
+        SetWallpaperSheet(
+            isApplying = isApplying,
+            onSelectTarget = { target -> onApplyLiveDesign(target) },
+            onDismiss = { pendingLiveDesignApply = false },
         )
     }
 
@@ -1439,34 +1536,316 @@ private fun CustomPromptSection(
 }
 
 @Composable
+private fun DesignLiveStage(
+    config: ProceduralConfig,
+    aspect: WallpaperAspect,
+    resolution: WallpaperResolution,
+    sourcePhoto: Bitmap?,
+    pairMode: Boolean,
+    isPreparingPreview: Boolean,
+    isDownloading: Boolean,
+    isApplying: Boolean,
+    onOpenPreview: (Boolean) -> Unit,
+    onDownload: () -> Unit,
+    onSetWallpaper: () -> Unit,
+) {
+    val heroBitmap by produceState<ImageBitmap?>(
+        initialValue = null,
+        key1 = config,
+        key2 = aspect,
+        key3 = sourcePhoto,
+    ) {
+        value = com.example.data.ProceduralWallpaperEngine
+            .generatePreview(
+                config = config,
+                aspect = aspect,
+                calmHomeVariant = false,
+                sourcePhoto = sourcePhoto,
+            )
+            .asImageBitmap()
+    }
+
+    val homeBitmap by produceState<ImageBitmap?>(
+        initialValue = null,
+        key1 = config,
+        key2 = aspect,
+        key3 = Pair(sourcePhoto, pairMode),
+    ) {
+        value = if (pairMode) {
+            com.example.data.ProceduralWallpaperEngine
+                .generatePreview(
+                    config = config,
+                    aspect = aspect,
+                    calmHomeVariant = true,
+                    sourcePhoto = sourcePhoto,
+                )
+                .asImageBitmap()
+        } else {
+            null
+        }
+    }
+
+    val aspectFloat = when (aspect) {
+        WallpaperAspect.PORTRAIT_9_16 -> 9f / 16f
+        WallpaperAspect.PORTRAIT_3_4 -> 3f / 4f
+        WallpaperAspect.SQUARE_1_1 -> 1f
+        WallpaperAspect.LANDSCAPE_16_9 -> 16f / 9f
+    }
+
+    Surface(
+        shape = RoundedCornerShape(30.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 1.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("studio_idle_stage"),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            if (pairMode) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(310.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                            .clickable { onOpenPreview(false) }
+                            .testTag("design_live_lock_preview"),
+                    ) {
+                        heroBitmap?.let { bmp ->
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = "Live Lock Screen design preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.56f),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(10.dp),
+                        ) {
+                            Text(
+                                text = "Lock Hero",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                            .clickable { onOpenPreview(true) }
+                            .testTag("design_live_home_preview"),
+                    ) {
+                        homeBitmap?.let { bmp ->
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = "Live Home Screen design preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.56f),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(10.dp),
+                        ) {
+                            Text(
+                                text = "Calm Home",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp, horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val matchHeight = aspect == WallpaperAspect.PORTRAIT_9_16 || aspect == WallpaperAspect.PORTRAIT_3_4
+                        val canvasModifier = if (matchHeight) {
+                            Modifier
+                                .heightIn(max = if (aspect == WallpaperAspect.PORTRAIT_9_16) 390.dp else 340.dp)
+                                .aspectRatio(aspectFloat, matchHeightConstraintsFirst = true)
+                        } else {
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 310.dp)
+                                .aspectRatio(aspectFloat, matchHeightConstraintsFirst = false)
+                        }
+
+                        Box(
+                            modifier = canvasModifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                    RoundedCornerShape(20.dp),
+                                )
+                                .clickable { onOpenPreview(false) }
+                                .testTag("design_live_canvas"),
+                        ) {
+                            heroBitmap?.let { bmp ->
+                                Image(
+                                    bitmap = bmp,
+                                    contentDescription = "Live Design Preview",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.52f),
+                            modifier = Modifier.align(Alignment.TopStart),
+                        ) {
+                            Text(
+                                text = "Live · ${aspect.label} · ${resolution.label}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { onOpenPreview(false) },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .testTag("design_expand_preview_button"),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.52f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (isPreparingPreview) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        color = Color.White,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Filled.OpenInFull,
+                                        contentDescription = "Open full preview",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = onDownload,
+                    enabled = !isDownloading,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("studio_download_button"),
+                ) {
+                    if (isDownloading) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = if (isDownloading) "Saving…" else "Save")
+                }
+
+                Button(
+                    onClick = onSetWallpaper,
+                    enabled = !isApplying,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        contentColor = MaterialTheme.colorScheme.onSecondary,
+                    ),
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .testTag("studio_apply_button"),
+                ) {
+                    if (isApplying) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Wallpaper,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = when {
+                            isApplying -> "Applying…"
+                            pairMode -> "Set Lock + Home"
+                            else -> "Set Wallpaper"
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun StudioIdleStage(
     titlePreview: String,
     aspect: WallpaperAspect,
     resolution: WallpaperResolution,
     style: WallpaperStyle,
     activePalette: BuilderPalette?,
-    proceduralConfig: ProceduralConfig? = null,
-    proceduralSourcePhoto: Bitmap? = null,
     onSampleClick: () -> Unit,
 ) {
     val heroSample = CuratedCatalog.starterWallpapers.first()
-    val procColors = proceduralConfig?.parsedColors().orEmpty()
-    val liveProceduralBitmap by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
-        initialValue = null,
-        key1 = proceduralConfig,
-        key2 = proceduralSourcePhoto,
-    ) {
-        value = if (proceduralConfig != null) {
-            com.example.data.ProceduralWallpaperEngine
-                .generatePreview(proceduralConfig, sourcePhoto = proceduralSourcePhoto)
-                .asImageBitmap()
-        } else {
-            null
-        }
-    }
     val tintPrimary by animateColorAsState(
         targetValue = when {
-            procColors.isNotEmpty() -> Color(procColors.first()).copy(alpha = 0.92f)
             activePalette != null -> Color(activePalette.swatchPrimary).copy(alpha = 0.85f)
             else -> Color(0xFF0A0912).copy(alpha = 0.88f)
         },
@@ -1475,7 +1854,6 @@ private fun StudioIdleStage(
     )
     val tintSecondary by animateColorAsState(
         targetValue = when {
-            procColors.size >= 2 -> Color(procColors[1]).copy(alpha = 0.72f)
             activePalette != null -> Color(activePalette.swatchSecondary).copy(alpha = 0.36f)
             else -> Color(0xFF0A0912).copy(alpha = 0.28f)
         },
@@ -1493,31 +1871,21 @@ private fun StudioIdleStage(
             .testTag("studio_idle_stage"),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            val previewBmp = liveProceduralBitmap
-            if (proceduralConfig != null && previewBmp != null) {
-                Image(
-                    bitmap = previewBmp,
-                    contentDescription = "Live procedural preview",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                WallpaperImage(
-                    item = heroSample,
-                    contentDescription = "Featured preview",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(tintPrimary, tintSecondary),
-                            ),
+            WallpaperImage(
+                item = heroSample,
+                contentDescription = "Featured preview",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(tintPrimary, tintSecondary),
                         ),
-                )
-            }
+                    ),
+            )
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1525,7 +1893,7 @@ private fun StudioIdleStage(
                         Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                Color(0xFF09080F).copy(alpha = if (proceduralConfig != null) 0.58f else 0.72f),
+                                Color(0xFF09080F).copy(alpha = 0.72f),
                             ),
                         ),
                     ),
@@ -1540,11 +1908,7 @@ private fun StudioIdleStage(
                     color = Color.White.copy(alpha = 0.18f),
                 ) {
                     Text(
-                        text = if (proceduralConfig != null) {
-                            "${aspect.label} · ${resolution.label} · Layout #${proceduralConfig.seed % 10_000L}"
-                        } else {
-                            "${aspect.label} · ${resolution.label} · ${style.displayName}"
-                        },
+                        text = "${aspect.label} · ${resolution.label} · ${style.displayName}",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
                         modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
@@ -1558,14 +1922,7 @@ private fun StudioIdleStage(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = when {
-                        proceduralConfig != null && proceduralSourcePhoto != null ->
-                            "Live photo blend · Tap Craft Instant to save full resolution"
-                        proceduralConfig != null ->
-                            "Live preview · Tap Craft Instant to save full resolution"
-                        else ->
-                            "Customize options below and tap Generate"
-                    },
+                    text = "Customize options below and tap Generate",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.84f),
                 )

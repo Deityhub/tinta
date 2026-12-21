@@ -36,6 +36,7 @@ import com.example.data.PrismWallDatabase
 import com.example.data.ProceduralConfig
 import com.example.data.ProceduralPalettePreset
 import com.example.data.ProceduralPattern
+import com.example.data.ProceduralPresets
 import com.example.data.ProceduralWallpaperEngine
 import com.example.data.PromptMode
 import com.example.data.PromptRecipe
@@ -101,6 +102,7 @@ data class StudioUiState(
     val proceduralSourceBitmap: Bitmap? = null,
     val proceduralSourceLabel: String = "",
     val isImportingProceduralImage: Boolean = false,
+    val isPreparingLivePreview: Boolean = false,
     val selectedNegatives: Set<NegativePromptPreset> = setOf(
         NegativePromptPreset.NO_TEXT,
         NegativePromptPreset.NO_BLUR,
@@ -754,8 +756,16 @@ class PrismWallViewModel(
 
     fun randomizeProceduralSeed() {
         _studioState.update { state ->
+            val currentColors = state.procedural.hexStops.map { it.uppercase() }
+            val nextPalette = ProceduralPresets.palettes
+                .filter { it.hexColors.map(String::uppercase) != currentColors }
+                .randomOrNull()
+                ?: ProceduralPresets.palettes.random()
+            val nextPattern = ProceduralPattern.entries.random()
             state.copy(
                 procedural = state.procedural.copy(
+                    pattern = nextPattern,
+                    hexStops = nextPalette.hexColors,
                     seed = Random.nextLong(10_000L, 999_999L),
                 ),
                 generationState = if (state.generationState is GenerationUiState.Success) {
@@ -765,6 +775,22 @@ class PrismWallViewModel(
                 },
             )
         }
+    }
+
+    fun resetProceduralDesign() {
+        _studioState.update { state ->
+            state.copy(
+                procedural = ProceduralConfig(),
+                proceduralSourceBitmap = null,
+                proceduralSourceLabel = "",
+                generationState = if (state.generationState is GenerationUiState.Success) {
+                    GenerationUiState.Idle
+                } else {
+                    state.generationState
+                },
+            )
+        }
+        _events.tryEmit(UiEvent.ShowMessage("Design settings reset"))
     }
 
     fun updateProceduralGrain(grain: Float) {
@@ -1237,92 +1263,9 @@ class PrismWallViewModel(
         val current = _studioState.value
         if (current.generationState is GenerationUiState.Loading) return
 
-        // Fast offline Instant Procedural Studio path
+        // Live Design direct export helpers handle Design tab actions; keep procedural fallback if invoked directly.
         if (current.promptMode == PromptMode.PROCEDURAL) {
-            timerJob?.cancel()
-            generationJob?.cancel()
-            _studioState.update {
-                it.copy(
-                    enhanceError = null,
-                    remixError = null,
-                    generationState = GenerationUiState.Loading(elapsedSeconds = 0),
-                )
-            }
-            generationJob = viewModelScope.launch {
-                runCatching {
-                    val heroBitmap = ProceduralWallpaperEngine.generate(
-                        config = current.procedural,
-                        aspect = current.selectedAspect,
-                        resolution = current.selectedResolution,
-                        calmHomeVariant = false,
-                        sourcePhoto = current.proceduralSourceBitmap,
-                    )
-                    val styleTag = if (current.procedural.pattern == ProceduralPattern.AMOLED_DOT_GRID) {
-                        WallpaperStyle.OLED_DARK
-                    } else {
-                        WallpaperStyle.ABSTRACT_3D
-                    }
-                    val heroItem = wallpaperRepository.saveGeneratedWallpaper(
-                        bitmap = heroBitmap,
-                        prompt = current.procedural.describePrompt(),
-                        style = styleTag,
-                        aspect = current.selectedAspect,
-                        resolution = current.selectedResolution,
-                        titleOverride = current.procedural.deriveTitle(),
-                    )
-                    heroBitmap.recycle()
-
-                    val companionItem = if (current.generatePairMode) {
-                        val homeBitmap = ProceduralWallpaperEngine.generate(
-                            config = current.procedural,
-                            aspect = current.selectedAspect,
-                            resolution = current.selectedResolution,
-                            calmHomeVariant = true,
-                            sourcePhoto = current.proceduralSourceBitmap,
-                        )
-                        val homeSaved = wallpaperRepository.saveGeneratedWallpaper(
-                            bitmap = homeBitmap,
-                            prompt = "${current.procedural.describePrompt()} (Calm Home companion)",
-                            style = styleTag,
-                            aspect = current.selectedAspect,
-                            resolution = current.selectedResolution,
-                            titleOverride = "${current.procedural.deriveTitle()} (Home)",
-                        )
-                        homeBitmap.recycle()
-                        homeSaved
-                    } else {
-                        null
-                    }
-
-                    heroItem to companionItem
-                }.onSuccess { (hero, companion) ->
-                    _studioState.update {
-                        it.copy(
-                            generationState = GenerationUiState.Success(
-                                wallpaper = hero,
-                                companionHomeWallpaper = companion,
-                            ),
-                        )
-                    }
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            if (companion != null) {
-                                "Crafted Lock + Home pair in Design Studio"
-                            } else {
-                                "Crafted \"${hero.title}\" instantly"
-                            },
-                        ),
-                    )
-                }.onFailure { err ->
-                    _studioState.update {
-                        it.copy(
-                            generationState = GenerationUiState.Error(
-                                err.localizedMessage ?: "Failed to render procedural wallpaper.",
-                            ),
-                        )
-                    }
-                }
-            }
+            previewLiveDesign()
             return
         }
 
@@ -1621,6 +1564,154 @@ class PrismWallViewModel(
                     )
                 },
             )
+        }
+    }
+
+    fun previewLiveDesign(calmHomeVariant: Boolean = false) {
+        val current = _studioState.value
+        if (current.isPreparingLivePreview) return
+        viewModelScope.launch {
+            _studioState.update { it.copy(isPreparingLivePreview = true) }
+            runCatching {
+                renderAndSaveLiveDesign(current, calmHomeVariant = calmHomeVariant)
+            }.onSuccess { item ->
+                _studioState.update { it.copy(isPreparingLivePreview = false) }
+                openPreview(item)
+            }.onFailure { err ->
+                _studioState.update { it.copy(isPreparingLivePreview = false) }
+                _events.tryEmit(
+                    UiEvent.ShowMessage(
+                        err.localizedMessage ?: "Could not open design preview.",
+                        isError = true,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun downloadLiveDesign() {
+        if (_isDownloading.value) return
+        val current = _studioState.value
+        viewModelScope.launch {
+            _isDownloading.value = true
+            val result = runCatching {
+                val hero = renderAndSaveLiveDesign(current, calmHomeVariant = false)
+                deviceHelper.downloadToGallery(hero, editParams = null).getOrThrow()
+            }
+            _isDownloading.value = false
+            result.fold(
+                onSuccess = { msg -> _events.tryEmit(UiEvent.ShowMessage(msg)) },
+                onFailure = { err ->
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            err.localizedMessage ?: "Failed to save design.",
+                            isError = true,
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    fun applyLiveDesign(target: WallpaperTarget) {
+        if (_isApplying.value) return
+        val current = _studioState.value
+        viewModelScope.launch {
+            _isApplying.value = true
+            val result = runCatching {
+                val hero = renderAndSaveLiveDesign(current, calmHomeVariant = false)
+                val msg = deviceHelper.setDeviceWallpaper(hero, target, WallpaperEditParams()).getOrThrow()
+                hero to msg
+            }
+            _isApplying.value = false
+            result.fold(
+                onSuccess = { (hero, msg) ->
+                    runCatching {
+                        wallpaperRepository.recordAppliedWallpaper(hero, target)
+                        KromellWidgetProvider.refreshAllWidgets(appContext)
+                    }
+                    _events.tryEmit(UiEvent.ShowMessage(msg))
+                },
+                onFailure = { err ->
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            err.localizedMessage ?: "Could not set wallpaper.",
+                            isError = true,
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    fun applyLiveDesignPair() {
+        if (_isApplying.value) return
+        val current = _studioState.value
+        viewModelScope.launch {
+            _isApplying.value = true
+            val result = runCatching {
+                val lockItem = renderAndSaveLiveDesign(current, calmHomeVariant = false)
+                val homeItem = renderAndSaveLiveDesign(current, calmHomeVariant = true)
+                val msg = deviceHelper.setPairedWallpapers(lockItem, homeItem).getOrThrow()
+                Triple(lockItem, homeItem, msg)
+            }
+            _isApplying.value = false
+            result.fold(
+                onSuccess = { (lockItem, homeItem, msg) ->
+                    runCatching {
+                        wallpaperRepository.recordAppliedWallpaper(lockItem, WallpaperTarget.LOCK)
+                        wallpaperRepository.recordAppliedWallpaper(homeItem, WallpaperTarget.HOME)
+                        KromellWidgetProvider.refreshAllWidgets(appContext)
+                    }
+                    _events.tryEmit(UiEvent.ShowMessage(msg))
+                },
+                onFailure = { err ->
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            err.localizedMessage ?: "Could not apply Lock + Home pair.",
+                            isError = true,
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    private suspend fun renderAndSaveLiveDesign(
+        current: StudioUiState,
+        calmHomeVariant: Boolean,
+    ): WallpaperItem {
+        val bitmap = ProceduralWallpaperEngine.generate(
+            config = current.procedural,
+            aspect = current.selectedAspect,
+            resolution = current.selectedResolution,
+            calmHomeVariant = calmHomeVariant,
+            sourcePhoto = current.proceduralSourceBitmap,
+        )
+        return try {
+            val styleTag = if (current.procedural.pattern == ProceduralPattern.AMOLED_DOT_GRID) {
+                WallpaperStyle.OLED_DARK
+            } else {
+                WallpaperStyle.ABSTRACT_3D
+            }
+            wallpaperRepository.saveGeneratedWallpaper(
+                bitmap = bitmap,
+                prompt = if (calmHomeVariant) {
+                    "${current.procedural.describePrompt()} (Calm Home companion)"
+                } else {
+                    current.procedural.describePrompt()
+                },
+                style = styleTag,
+                aspect = current.selectedAspect,
+                resolution = current.selectedResolution,
+                titleOverride = if (calmHomeVariant) {
+                    "${current.procedural.deriveTitle()} (Home)"
+                } else {
+                    current.procedural.deriveTitle()
+                },
+            )
+        } finally {
+            bitmap.recycle()
         }
     }
 

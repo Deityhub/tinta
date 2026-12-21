@@ -90,7 +90,7 @@ fun ProceduralControlsSection(
     onSelectPattern: (ProceduralPattern) -> Unit,
     onSelectPalettePreset: (ProceduralPalettePreset) -> Unit,
     onHexStopChange: (Int, String) -> Unit,
-    onRandomizeSeed: () -> Unit,
+    onResetDesign: () -> Unit,
     onGrainChange: (Float) -> Unit,
     onScaleChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
@@ -257,16 +257,16 @@ fun ProceduralControlsSection(
                 ) {
                     Text(
                         text = if (sourcePhoto != null) {
-                            "OVERLAY PATTERN (OFFLINE · INSTANT)"
+                            "OVERLAY PATTERN"
                         } else {
-                            "PATTERN ENGINE (OFFLINE · INSTANT)"
+                            "PATTERN ENGINE"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(
-                        onClick = onRandomizeSeed,
+                        onClick = onResetDesign,
                         modifier = Modifier.testTag("procedural_shuffle_seed"),
                     ) {
                         Icon(
@@ -275,7 +275,7 @@ fun ProceduralControlsSection(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("New Layout")
+                        Text("Reset")
                     }
                 }
 
@@ -341,7 +341,7 @@ fun ProceduralControlsSection(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "CUSTOM COLOR STOPS (TAP HEX TO EDIT)",
+                        text = "CUSTOM COLOR STOPS",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
@@ -473,30 +473,116 @@ fun ProceduralControlsSection(
     }
 
     editingStopIndex?.let { stopIdx ->
-        var draftHex by remember(stopIdx) {
-            mutableStateOf(config.hexStops.getOrElse(stopIdx) { "#5642E6" })
+        val initialHex = config.hexStops.getOrElse(stopIdx) { "#5642E6" }
+        val initialArgb = ProceduralConfig.parseHexOrNull(initialHex) ?: 0xFF5642E6.toInt()
+        val initialHsv = remember(stopIdx) {
+            FloatArray(3).also { android.graphics.Color.colorToHSV(initialArgb, it) }
         }
+        var hue by remember(stopIdx) { mutableStateOf(initialHsv[0]) }
+        var sat by remember(stopIdx) { mutableStateOf(initialHsv[1]) }
+        var brightness by remember(stopIdx) { mutableStateOf(initialHsv[2]) }
+        var draftHex by remember(stopIdx) { mutableStateOf(initialHex.uppercase()) }
+
+        fun syncFromHsv(nextHue: Float, nextSat: Float, nextVal: Float) {
+            hue = nextHue.coerceIn(0f, 360f)
+            sat = nextSat.coerceIn(0f, 1f)
+            brightness = nextVal.coerceIn(0f, 1f)
+            val argb = android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, brightness))
+            draftHex = String.format("#%06X", 0xFFFFFF and argb)
+        }
+
+        val previewArgb = ProceduralConfig.parseHexOrNull(draftHex)
+            ?: android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, brightness))
+        val previewColor = Color(previewArgb)
+        val pureHueColor = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, brightness.coerceAtLeast(0.25f))))
+        val saturatedEndColor = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, 1f)))
         val isValid = ProceduralConfig.parseHexOrNull(draftHex) != null
+
         AlertDialog(
             onDismissRequest = { editingStopIndex = null },
-            title = { Text("Edit Color Stop ${stopIdx + 1}") },
+            title = { Text("Color Stop ${stopIdx + 1}") },
             text = {
-                Column {
-                    Text(
-                        text = "Enter a 6-digit hex color code (e.g. #5642E6) or paste one copied from Preview.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = previewColor,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .border(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant,
+                                RoundedCornerShape(16.dp),
+                            ),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            val luminance = (0.299f * previewColor.red + 0.587f * previewColor.green + 0.114f * previewColor.blue)
+                            Text(
+                                text = draftHex.uppercase().ifBlank { "#5642E6" },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (luminance > 0.55f) Color(0xFF13121A) else Color.White,
+                            )
+                        }
+                    }
+
+                    ColorGradientSliderRow(
+                        label = "Hue",
+                        value = hue,
+                        valueRange = 0f..360f,
+                        gradientColors = listOf(
+                            Color.Red,
+                            Color.Yellow,
+                            Color.Green,
+                            Color.Cyan,
+                            Color.Blue,
+                            Color.Magenta,
+                            Color.Red,
+                        ),
+                        onValueChange = { syncFromHsv(it, sat, brightness) },
+                        testTag = "procedural_hue_slider",
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
+
+                    ColorGradientSliderRow(
+                        label = "Sat",
+                        value = sat,
+                        valueRange = 0f..1f,
+                        gradientColors = listOf(
+                            Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 0f, brightness.coerceAtLeast(0.25f)))),
+                            pureHueColor,
+                        ),
+                        onValueChange = { syncFromHsv(hue, it, brightness) },
+                        testTag = "procedural_sat_slider",
+                    )
+
+                    ColorGradientSliderRow(
+                        label = "Bright",
+                        value = brightness,
+                        valueRange = 0f..1f,
+                        gradientColors = listOf(Color.Black, saturatedEndColor),
+                        onValueChange = { syncFromHsv(hue, sat, it) },
+                        testTag = "procedural_val_slider",
+                    )
+
                     OutlinedTextField(
                         value = draftHex,
-                        onValueChange = { draftHex = it },
+                        onValueChange = { next ->
+                            draftHex = next
+                            ProceduralConfig.parseHexOrNull(next)?.let { parsed ->
+                                val arr = FloatArray(3)
+                                android.graphics.Color.colorToHSV(parsed, arr)
+                                hue = arr[0]
+                                sat = arr[1]
+                                brightness = arr[2]
+                            }
+                        },
                         singleLine = true,
                         label = { Text("Hex Code") },
                         placeholder = { Text("#5642E6") },
                         isError = draftHex.isNotBlank() && !isValid,
                         shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("procedural_hex_dialog_input"),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("procedural_hex_dialog_input"),
                     )
                 }
             },
@@ -524,6 +610,55 @@ fun ProceduralControlsSection(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun ColorGradientSliderRow(
+    label: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    gradientColors: List<Color>,
+    onValueChange: (Float) -> Unit,
+    testTag: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(46.dp),
+        )
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp)
+                    .height(12.dp)
+                    .clip(CircleShape)
+                    .background(Brush.horizontalGradient(gradientColors))
+                    .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+            )
+            Slider(
+                value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+                onValueChange = onValueChange,
+                valueRange = valueRange,
+                colors = androidx.compose.material3.SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = Color.Transparent,
+                    inactiveTrackColor = Color.Transparent,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(testTag),
+            )
+        }
     }
 }
 
