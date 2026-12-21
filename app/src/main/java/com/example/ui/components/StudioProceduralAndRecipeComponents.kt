@@ -1,8 +1,10 @@
 package com.example.ui.components
 
+import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,9 +27,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -56,10 +60,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.CircularProgressIndicator
 import com.example.data.NegativePromptPreset
 import com.example.data.ProceduralConfig
 import com.example.data.ProceduralPalettePreset
@@ -71,6 +78,15 @@ import kotlin.math.roundToInt
 @Composable
 fun ProceduralControlsSection(
     config: ProceduralConfig,
+    sourcePhoto: Bitmap?,
+    sourcePhotoLabel: String,
+    isImportingPhoto: Boolean,
+    onPickPhoto: () -> Unit,
+    onClearPhoto: () -> Unit,
+    onMatchPhotoColors: () -> Unit,
+    onPhotoOverlayChange: (Float) -> Unit,
+    onPhotoBlurChange: (Float) -> Unit,
+    onPhotoDimChange: (Float) -> Unit,
     onSelectPattern: (ProceduralPattern) -> Unit,
     onSelectPalettePreset: (ProceduralPalettePreset) -> Unit,
     onHexStopChange: (Int, String) -> Unit,
@@ -90,12 +106,164 @@ fun ProceduralControlsSection(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "BASE PHOTO (OPTIONAL · OFFLINE)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                if (sourcePhoto == null) {
+                    FilledTonalButton(
+                        onClick = onPickPhoto,
+                        enabled = !isImportingPhoto,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("design_import_photo_button"),
+                    ) {
+                        if (isImportingPhoto) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.AddPhotoAlternate,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isImportingPhoto) "Loading photo…" else "Import Photo to Design",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Image(
+                                    bitmap = sourcePhoto.asImageBitmap(),
+                                    contentDescription = "Selected design base photo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(12.dp)),
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Base Photo Active",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = sourcePhotoLabel.ifBlank { "Device image" },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onClearPhoto,
+                                    modifier = Modifier.testTag("design_clear_photo_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Remove base photo",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                FilledTonalButton(
+                                    onClick = onMatchPhotoColors,
+                                    shape = CircleShape,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("design_match_colors_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Palette,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Match Colors", style = MaterialTheme.typography.labelMedium)
+                                }
+                                FilledTonalButton(
+                                    onClick = onPickPhoto,
+                                    enabled = !isImportingPhoto,
+                                    shape = CircleShape,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("design_change_photo_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AddPhotoAlternate,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Change", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            DesignSliderRow(
+                                label = "Overlay",
+                                value = config.photoOverlayStrength,
+                                valueRange = 0f..1f,
+                                onValueChange = onPhotoOverlayChange,
+                                testTag = "design_overlay_slider",
+                            )
+                            DesignSliderRow(
+                                label = "Blur",
+                                value = config.photoBlur,
+                                valueRange = 0f..1f,
+                                onValueChange = onPhotoBlurChange,
+                                testTag = "design_blur_slider",
+                            )
+                            DesignSliderRow(
+                                label = "Dim",
+                                value = config.photoDim,
+                                valueRange = 0f..0.75f,
+                                onValueChange = onPhotoDimChange,
+                                testTag = "design_dim_slider",
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "PATTERN ENGINE (OFFLINE · INSTANT)",
+                        text = if (sourcePhoto != null) {
+                            "OVERLAY PATTERN (OFFLINE · INSTANT)"
+                        } else {
+                            "PATTERN ENGINE (OFFLINE · INSTANT)"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f),
@@ -110,7 +278,7 @@ fun ProceduralControlsSection(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Reseed")
+                        Text("New Layout")
                     }
                 }
 
@@ -360,6 +528,39 @@ fun ProceduralControlsSection(
                     Text("Cancel")
                 }
             },
+        )
+    }
+}
+
+@Composable
+private fun DesignSliderRow(
+    label: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    testTag: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.width(56.dp),
+        )
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            modifier = Modifier.weight(1f).testTag(testTag),
+        )
+        Text(
+            text = "${(value * 100).roundToInt()}%",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(40.dp),
         )
     }
 }

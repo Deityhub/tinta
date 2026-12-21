@@ -98,6 +98,9 @@ data class StudioUiState(
     val remixPreset: RemixPreset = RemixPreset.OLED_DARKROOM,
     val remixCustomInstruction: String = "",
     val procedural: ProceduralConfig = ProceduralConfig(),
+    val proceduralSourceBitmap: Bitmap? = null,
+    val proceduralSourceLabel: String = "",
+    val isImportingProceduralImage: Boolean = false,
     val selectedNegatives: Set<NegativePromptPreset> = setOf(
         NegativePromptPreset.NO_TEXT,
         NegativePromptPreset.NO_BLUR,
@@ -704,16 +707,30 @@ class PrismWallViewModel(
     }
 
     fun selectProceduralPattern(pattern: ProceduralPattern) {
-        _studioState.update { it.copy(procedural = it.procedural.copy(pattern = pattern)) }
+        _studioState.update { state ->
+            state.copy(
+                procedural = state.procedural.copy(pattern = pattern),
+                generationState = if (state.generationState is GenerationUiState.Success) {
+                    GenerationUiState.Idle
+                } else {
+                    state.generationState
+                },
+            )
+        }
     }
 
     fun selectProceduralPalettePreset(preset: ProceduralPalettePreset) {
-        _studioState.update {
-            it.copy(
-                procedural = it.procedural.copy(
+        _studioState.update { state ->
+            state.copy(
+                procedural = state.procedural.copy(
                     hexStops = preset.hexColors,
                     seed = Random.nextLong(10_000L, 999_999L),
                 ),
+                generationState = if (state.generationState is GenerationUiState.Success) {
+                    GenerationUiState.Idle
+                } else {
+                    state.generationState
+                },
             )
         }
     }
@@ -724,29 +741,172 @@ class PrismWallViewModel(
             if (index in updated.indices) {
                 updated[index] = hex
             }
-            state.copy(procedural = state.procedural.copy(hexStops = updated))
+            state.copy(
+                procedural = state.procedural.copy(hexStops = updated),
+                generationState = if (state.generationState is GenerationUiState.Success) {
+                    GenerationUiState.Idle
+                } else {
+                    state.generationState
+                },
+            )
         }
     }
 
     fun randomizeProceduralSeed() {
-        _studioState.update {
-            it.copy(
-                procedural = it.procedural.copy(
+        _studioState.update { state ->
+            state.copy(
+                procedural = state.procedural.copy(
                     seed = Random.nextLong(10_000L, 999_999L),
                 ),
+                generationState = if (state.generationState is GenerationUiState.Success) {
+                    GenerationUiState.Idle
+                } else {
+                    state.generationState
+                },
             )
         }
     }
 
     fun updateProceduralGrain(grain: Float) {
-        _studioState.update {
-            it.copy(procedural = it.procedural.copy(softGrain = grain.coerceIn(0f, 0.35f)))
+        _studioState.update { state ->
+            state.copy(
+                procedural = state.procedural.copy(softGrain = grain.coerceIn(0f, 0.35f)),
+                generationState = if (state.generationState is GenerationUiState.Success) {
+                    GenerationUiState.Idle
+                } else {
+                    state.generationState
+                },
+            )
         }
     }
 
     fun updateProceduralScale(scale: Float) {
-        _studioState.update {
-            it.copy(procedural = it.procedural.copy(patternScale = scale.coerceIn(0.2f, 1f)))
+        _studioState.update { state ->
+            state.copy(
+                procedural = state.procedural.copy(patternScale = scale.coerceIn(0.2f, 1f)),
+                generationState = if (state.generationState is GenerationUiState.Success) {
+                    GenerationUiState.Idle
+                } else {
+                    state.generationState
+                },
+            )
+        }
+    }
+
+    fun updateProceduralPhotoOverlay(overlay: Float) {
+        _studioState.update { state ->
+            state.copy(
+                procedural = state.procedural.copy(photoOverlayStrength = overlay.coerceIn(0f, 1f)),
+                generationState = if (state.generationState is GenerationUiState.Success) {
+                    GenerationUiState.Idle
+                } else {
+                    state.generationState
+                },
+            )
+        }
+    }
+
+    fun updateProceduralPhotoBlur(blur: Float) {
+        _studioState.update { state ->
+            state.copy(
+                procedural = state.procedural.copy(photoBlur = blur.coerceIn(0f, 1f)),
+                generationState = if (state.generationState is GenerationUiState.Success) {
+                    GenerationUiState.Idle
+                } else {
+                    state.generationState
+                },
+            )
+        }
+    }
+
+    fun updateProceduralPhotoDim(dim: Float) {
+        _studioState.update { state ->
+            state.copy(
+                procedural = state.procedural.copy(photoDim = dim.coerceIn(0f, 0.75f)),
+                generationState = if (state.generationState is GenerationUiState.Success) {
+                    GenerationUiState.Idle
+                } else {
+                    state.generationState
+                },
+            )
+        }
+    }
+
+    fun importPhotoForDesign(uri: Uri) {
+        if (_studioState.value.isImportingProceduralImage) return
+        viewModelScope.launch {
+            _studioState.update { it.copy(isImportingProceduralImage = true) }
+            deviceHelper.loadBitmapFromUri(uri).fold(
+                onSuccess = { bitmap ->
+                    _studioState.update { state ->
+                        state.copy(
+                            promptMode = PromptMode.PROCEDURAL,
+                            proceduralSourceBitmap = bitmap,
+                            proceduralSourceLabel = "${bitmap.width}×${bitmap.height}",
+                            isImportingProceduralImage = false,
+                            generationState = if (state.generationState is GenerationUiState.Success) {
+                                GenerationUiState.Idle
+                            } else {
+                                state.generationState
+                            },
+                        )
+                    }
+                    _events.tryEmit(UiEvent.ShowMessage("Loaded photo into Design Studio"))
+                },
+                onFailure = { err ->
+                    _studioState.update { it.copy(isImportingProceduralImage = false) }
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            err.localizedMessage ?: "Could not load selected photo.",
+                            isError = true,
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    fun clearProceduralSource() {
+        _studioState.update { state ->
+            state.copy(
+                proceduralSourceBitmap = null,
+                proceduralSourceLabel = "",
+                generationState = if (state.generationState is GenerationUiState.Success) {
+                    GenerationUiState.Idle
+                } else {
+                    state.generationState
+                },
+            )
+        }
+    }
+
+    fun matchProceduralPaletteToPhoto() {
+        val bitmap = _studioState.value.proceduralSourceBitmap ?: return
+        viewModelScope.launch {
+            runCatching { ColorPaletteExtractor.extractFromBitmap(bitmap) }
+                .onSuccess { palette ->
+                    val hexStops = palette.dominantColors.take(4).map { argb ->
+                        String.format("#%06X", 0xFFFFFF and argb)
+                    }
+                    if (hexStops.size >= 2) {
+                        val padded = if (hexStops.size < 4) {
+                            hexStops + List(4 - hexStops.size) { hexStops.last() }
+                        } else {
+                            hexStops
+                        }
+                        _studioState.update { state ->
+                            state.copy(
+                                procedural = state.procedural.copy(hexStops = padded),
+                                generationState = if (state.generationState is GenerationUiState.Success) {
+                                    GenerationUiState.Idle
+                                } else {
+                                    state.generationState
+                                },
+                            )
+                        }
+                        _events.tryEmit(UiEvent.ShowMessage("Matched color stops to your photo"))
+                    }
+                }
         }
     }
 
@@ -1095,6 +1255,7 @@ class PrismWallViewModel(
                         aspect = current.selectedAspect,
                         resolution = current.selectedResolution,
                         calmHomeVariant = false,
+                        sourcePhoto = current.proceduralSourceBitmap,
                     )
                     val styleTag = if (current.procedural.pattern == ProceduralPattern.AMOLED_DOT_GRID) {
                         WallpaperStyle.OLED_DARK
@@ -1117,6 +1278,7 @@ class PrismWallViewModel(
                             aspect = current.selectedAspect,
                             resolution = current.selectedResolution,
                             calmHomeVariant = true,
+                            sourcePhoto = current.proceduralSourceBitmap,
                         )
                         val homeSaved = wallpaperRepository.saveGeneratedWallpaper(
                             bitmap = homeBitmap,
@@ -1175,6 +1337,18 @@ class PrismWallViewModel(
         if (promptText.isEmpty()) {
             _studioState.update {
                 it.copy(enhanceError = "Write a description or switch to Builder for prebuilt options.")
+            }
+            return
+        }
+
+        val activeAiConfig = aiProviderConfig.value
+        if (!activeAiConfig.hasKeyFor(activeAiConfig.activeProvider)) {
+            _studioState.update {
+                it.copy(
+                    generationState = GenerationUiState.Error(
+                        "Setup AI first: add your ${activeAiConfig.activeProvider.displayName} API key in AI Engine & BYOK.",
+                    ),
+                )
             }
             return
         }

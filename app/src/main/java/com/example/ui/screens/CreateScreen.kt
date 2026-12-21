@@ -91,6 +91,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ai.summaryLabel
 import com.example.data.AiProviderConfig
+import com.example.data.AiProviderType
 import com.example.data.BuilderComposition
 import com.example.data.BuilderLighting
 import com.example.data.BuilderPalette
@@ -147,6 +148,12 @@ fun CreateScreen(
     onRandomizeProceduralSeed: () -> Unit,
     onProceduralGrainChange: (Float) -> Unit,
     onProceduralScaleChange: (Float) -> Unit,
+    onImportPhotoForDesign: (Uri) -> Unit,
+    onClearProceduralSource: () -> Unit,
+    onMatchProceduralPalette: () -> Unit,
+    onProceduralPhotoOverlayChange: (Float) -> Unit,
+    onProceduralPhotoBlurChange: (Float) -> Unit,
+    onProceduralPhotoDimChange: (Float) -> Unit,
     onToggleNegativePreset: (NegativePromptPreset) -> Unit,
     onCustomNegativeChange: (String) -> Unit,
     onToggleGeneratePairMode: () -> Unit,
@@ -179,6 +186,10 @@ fun CreateScreen(
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
         onResult = { uri -> if (uri != null) onImportPhotoForRemix(uri) },
+    )
+    val designPhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = { uri -> if (uri != null) onImportPhotoForDesign(uri) },
     )
 
     BoxWithConstraints(
@@ -323,6 +334,7 @@ fun CreateScreen(
                             style = state.selectedStyle,
                             activePalette = if (state.promptMode == PromptMode.BUILDER) state.builder.palette else null,
                             proceduralConfig = if (state.promptMode == PromptMode.PROCEDURAL) state.procedural else null,
+                            proceduralSourcePhoto = if (state.promptMode == PromptMode.PROCEDURAL) state.proceduralSourceBitmap else null,
                             onSampleClick = {
                                 onOpenPreview(CuratedCatalog.starterWallpapers.first())
                             },
@@ -385,6 +397,19 @@ fun CreateScreen(
                 },
             )
 
+            if (state.promptMode != PromptMode.PROCEDURAL) {
+                val missingKey = !aiProviderConfig.hasKeyFor(aiProviderConfig.activeProvider)
+                val usingDefaultFirebase = aiProviderConfig.activeProvider == AiProviderType.FIREBASE_AI_LOGIC
+                if (missingKey || usingDefaultFirebase) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    AiSetupBanner(
+                        missingKey = missingKey,
+                        providerName = aiProviderConfig.activeProvider.displayName,
+                        onSetupClick = onOpenAiSettings,
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(18.dp))
 
             AnimatedContent(
@@ -440,6 +465,19 @@ fun CreateScreen(
                     PromptMode.PROCEDURAL -> {
                         ProceduralControlsSection(
                             config = state.procedural,
+                            sourcePhoto = state.proceduralSourceBitmap,
+                            sourcePhotoLabel = state.proceduralSourceLabel,
+                            isImportingPhoto = state.isImportingProceduralImage,
+                            onPickPhoto = {
+                                designPhotoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            onClearPhoto = onClearProceduralSource,
+                            onMatchPhotoColors = onMatchProceduralPalette,
+                            onPhotoOverlayChange = onProceduralPhotoOverlayChange,
+                            onPhotoBlurChange = onProceduralPhotoBlurChange,
+                            onPhotoDimChange = onProceduralPhotoDimChange,
                             onSelectPattern = onSelectProceduralPattern,
                             onSelectPalettePreset = onSelectProceduralPalettePreset,
                             onHexStopChange = onProceduralHexStopChange,
@@ -780,6 +818,118 @@ private fun SectionLabel(text: String) {
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+@Composable
+private fun AiSetupBanner(
+    missingKey: Boolean,
+    providerName: String,
+    onSetupClick: () -> Unit,
+) {
+    val containerColor = if (missingKey) {
+        MaterialTheme.colorScheme.errorContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val contentColor = if (missingKey) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val supportingColor = if (missingKey) {
+        MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.86f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val badgeColor = if (missingKey) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
+    val badgeIconTint = if (missingKey) {
+        MaterialTheme.colorScheme.onError
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = containerColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("setup_ai_banner"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = badgeColor,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.Key,
+                        contentDescription = null,
+                        tint = badgeIconTint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (missingKey) {
+                        "Set up AI to generate"
+                    } else {
+                        "Using app default AI (Blaze)"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = contentColor,
+                )
+                Text(
+                    text = if (missingKey) {
+                        "Add your $providerName API key to create or remix."
+                    } else {
+                        "Switch to your own Gemini or OpenAI key anytime."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = supportingColor,
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            if (missingKey) {
+                Button(
+                    onClick = onSetupClick,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("setup_ai_banner_button"),
+                ) {
+                    Text("Setup AI", style = MaterialTheme.typography.labelLarge)
+                }
+            } else {
+                FilledTonalButton(
+                    onClick = onSetupClick,
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("setup_ai_banner_button"),
+                ) {
+                    Text("Setup AI", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1359,10 +1509,24 @@ private fun StudioIdleStage(
     style: WallpaperStyle,
     activePalette: BuilderPalette?,
     proceduralConfig: ProceduralConfig? = null,
+    proceduralSourcePhoto: Bitmap? = null,
     onSampleClick: () -> Unit,
 ) {
     val heroSample = CuratedCatalog.starterWallpapers.first()
     val procColors = proceduralConfig?.parsedColors().orEmpty()
+    val liveProceduralBitmap by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+        initialValue = null,
+        key1 = proceduralConfig,
+        key2 = proceduralSourcePhoto,
+    ) {
+        value = if (proceduralConfig != null) {
+            com.example.data.ProceduralWallpaperEngine
+                .generatePreview(proceduralConfig, sourcePhoto = proceduralSourcePhoto)
+                .asImageBitmap()
+        } else {
+            null
+        }
+    }
     val tintPrimary by animateColorAsState(
         targetValue = when {
             procColors.isNotEmpty() -> Color(procColors.first()).copy(alpha = 0.92f)
@@ -1392,21 +1556,31 @@ private fun StudioIdleStage(
             .testTag("studio_idle_stage"),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            WallpaperImage(
-                item = heroSample,
-                contentDescription = "Featured preview",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(tintPrimary, tintSecondary),
+            val previewBmp = liveProceduralBitmap
+            if (proceduralConfig != null && previewBmp != null) {
+                Image(
+                    bitmap = previewBmp,
+                    contentDescription = "Live procedural preview",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                WallpaperImage(
+                    item = heroSample,
+                    contentDescription = "Featured preview",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(tintPrimary, tintSecondary),
+                            ),
                         ),
-                    ),
-            )
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1414,7 +1588,7 @@ private fun StudioIdleStage(
                         Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                Color(0xFF09080F).copy(alpha = 0.72f),
+                                Color(0xFF09080F).copy(alpha = if (proceduralConfig != null) 0.58f else 0.72f),
                             ),
                         ),
                     ),
@@ -1430,7 +1604,7 @@ private fun StudioIdleStage(
                 ) {
                     Text(
                         text = if (proceduralConfig != null) {
-                            "${aspect.label} · ${resolution.label} · Instant Offline"
+                            "${aspect.label} · ${resolution.label} · Layout #${proceduralConfig.seed % 10_000L}"
                         } else {
                             "${aspect.label} · ${resolution.label} · ${style.displayName}"
                         },
@@ -1447,10 +1621,13 @@ private fun StudioIdleStage(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = if (proceduralConfig != null) {
-                        "Pick a pattern & color stops, then tap Craft Instant"
-                    } else {
-                        "Customize options below and tap Generate"
+                    text = when {
+                        proceduralConfig != null && proceduralSourcePhoto != null ->
+                            "Live photo blend · Tap Craft Instant to save full resolution"
+                        proceduralConfig != null ->
+                            "Live preview · Tap Craft Instant to save full resolution"
+                        else ->
+                            "Customize options below and tap Generate"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.84f),
@@ -1669,11 +1846,7 @@ private fun StudioResultCard(
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = when {
-                            isApplying -> "Applying…"
-                            companionHomeItem != null -> "Apply Lock + Home"
-                            else -> "Set Wallpaper"
-                        },
+                        text = if (isApplying) "Applying…" else "Set Wallpaper",
                     )
                 }
             }

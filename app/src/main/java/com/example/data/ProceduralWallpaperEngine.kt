@@ -8,6 +8,8 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -51,6 +53,9 @@ data class ProceduralConfig(
     val seed: Long = 104729L,
     val softGrain: Float = 0.14f,
     val patternScale: Float = 0.65f,
+    val photoOverlayStrength: Float = 0.55f,
+    val photoBlur: Float = 0.20f,
+    val photoDim: Float = 0.16f,
 ) {
     fun parsedColors(): List<Int> {
         val valid = hexStops.mapNotNull { parseHexOrNull(it) }
@@ -97,31 +102,158 @@ object ProceduralWallpaperEngine {
         aspect: WallpaperAspect,
         resolution: WallpaperResolution,
         calmHomeVariant: Boolean = false,
+        sourcePhoto: Bitmap? = null,
     ): Bitmap = withContext(Dispatchers.Default) {
         val (w, h) = targetDimensions(aspect, resolution)
+        renderProcedural(
+            config = config,
+            w = w,
+            h = h,
+            calmHomeVariant = calmHomeVariant,
+            sourcePhoto = sourcePhoto,
+            grainScale = 1f,
+        )
+    }
+
+    suspend fun generatePreview(
+        config: ProceduralConfig,
+        width: Int = 520,
+        height: Int = 300,
+        sourcePhoto: Bitmap? = null,
+    ): Bitmap = withContext(Dispatchers.Default) {
+        val w = width.coerceIn(120, 960)
+        val h = height.coerceIn(120, 960)
+        renderProcedural(
+            config = config,
+            w = w,
+            h = h,
+            calmHomeVariant = false,
+            sourcePhoto = sourcePhoto,
+            grainScale = 0.7f,
+        )
+    }
+
+    private fun renderProcedural(
+        config: ProceduralConfig,
+        w: Int,
+        h: Int,
+        calmHomeVariant: Boolean,
+        sourcePhoto: Bitmap?,
+        grainScale: Float,
+    ): Bitmap {
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val colors = config.parsedColors()
         val rng = Random(config.seed)
 
+        if (sourcePhoto != null && !sourcePhoto.isRecycled) {
+            drawBasePhoto(
+                canvas = canvas,
+                w = w,
+                h = h,
+                source = sourcePhoto,
+                blurAmount = if (calmHomeVariant) (config.photoBlur + 0.25f).coerceAtMost(1f) else config.photoBlur,
+                dimAmount = if (calmHomeVariant) (config.photoDim + 0.20f).coerceAtMost(0.85f) else config.photoDim,
+            )
+
+            val overlayStrength = if (calmHomeVariant) {
+                (config.photoOverlayStrength * 0.72f).coerceIn(0f, 1f)
+            } else {
+                config.photoOverlayStrength.coerceIn(0f, 1f)
+            }
+            if (overlayStrength > 0.02f) {
+                val overlayBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val overlayCanvas = Canvas(overlayBmp)
+                drawPatternLayer(overlayCanvas, w, h, config, colors, rng, calmHomeVariant)
+                val blendPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    alpha = (overlayStrength * 255f).toInt().coerceIn(0, 255)
+                }
+                canvas.drawBitmap(overlayBmp, 0f, 0f, blendPaint)
+                overlayBmp.recycle()
+            }
+        } else {
+            drawPatternLayer(canvas, w, h, config, colors, rng, calmHomeVariant)
+            if (calmHomeVariant) {
+                // Subtle calm veil so Home Screen app icons remain effortlessly legible
+                canvas.drawColor(Color.argb(46, 8, 8, 14))
+            }
+        }
+
+        val grainStrength = (if (calmHomeVariant) (config.softGrain * 0.6f) else config.softGrain) * grainScale
+        if (grainStrength > 0.02f) {
+            applyFineNoise(bitmap, grainStrength.coerceIn(0f, 0.35f), rng)
+        }
+
+        return bitmap
+    }
+
+    private fun drawPatternLayer(
+        canvas: Canvas,
+        w: Int,
+        h: Int,
+        config: ProceduralConfig,
+        colors: List<Int>,
+        rng: Random,
+        calmHomeVariant: Boolean,
+    ) {
         when (config.pattern) {
             ProceduralPattern.MESH_GRADIENT -> drawMeshGradient(canvas, w, h, colors, rng, config.patternScale, calmHomeVariant)
             ProceduralPattern.AURORA_WAVES -> drawAuroraWaves(canvas, w, h, colors, rng, config.patternScale, calmHomeVariant)
             ProceduralPattern.FROSTED_GLASS -> drawFrostedGlass(canvas, w, h, colors, rng, config.patternScale, calmHomeVariant)
             ProceduralPattern.AMOLED_DOT_GRID -> drawAmoledDotGrid(canvas, w, h, colors, rng, config.patternScale, calmHomeVariant)
         }
+    }
 
-        val grainStrength = if (calmHomeVariant) (config.softGrain * 0.6f) else config.softGrain
-        if (grainStrength > 0.02f) {
-            applyFineNoise(bitmap, grainStrength.coerceIn(0f, 0.35f), rng)
+    private fun drawBasePhoto(
+        canvas: Canvas,
+        w: Int,
+        h: Int,
+        source: Bitmap,
+        blurAmount: Float,
+        dimAmount: Float,
+    ) {
+        // Fast center-crop math
+        val srcRatio = source.width.toFloat() / source.height.coerceAtLeast(1).toFloat()
+        val dstRatio = w.toFloat() / h.coerceAtLeast(1).toFloat()
+        val srcRect = if (srcRatio > dstRatio) {
+            val cropW = (source.height * dstRatio).toInt().coerceIn(1, source.width)
+            val left = (source.width - cropW) / 2
+            Rect(left, 0, left + cropW, source.height)
+        } else {
+            val cropH = (source.width / dstRatio).toInt().coerceIn(1, source.height)
+            val top = (source.height - cropH) / 2
+            Rect(0, top, source.width, top + cropH)
+        }
+        val dstRect = RectF(0f, 0f, w.toFloat(), h.toFloat())
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+        val clampedBlur = blurAmount.coerceIn(0f, 1f)
+        if (clampedBlur > 0.03f) {
+            // Smooth multi-pass bilinear downscale/upscale blur (works fast on all API levels)
+            val cropped = Bitmap.createBitmap(
+                source,
+                srcRect.left,
+                srcRect.top,
+                srcRect.width().coerceAtLeast(1),
+                srcRect.height().coerceAtLeast(1),
+            )
+            val factor = 1f + clampedBlur * 22f
+            val smallW = (w / factor).toInt().coerceIn(18, w)
+            val smallH = (h / factor).toInt().coerceIn(18, h)
+            val tiny = Bitmap.createScaledBitmap(cropped, smallW, smallH, true)
+            if (cropped !== source) cropped.recycle()
+            val blurred = Bitmap.createScaledBitmap(tiny, w, h, true)
+            if (tiny !== blurred) tiny.recycle()
+            canvas.drawBitmap(blurred, null, dstRect, paint)
+            blurred.recycle()
+        } else {
+            canvas.drawBitmap(source, srcRect, dstRect, paint)
         }
 
-        if (calmHomeVariant) {
-            // Subtle calm veil so Home Screen app icons remain effortlessly legible
-            canvas.drawColor(Color.argb(46, 8, 8, 14))
+        val clampedDim = dimAmount.coerceIn(0f, 0.85f)
+        if (clampedDim > 0.01f) {
+            canvas.drawColor(Color.argb((clampedDim * 255f).toInt().coerceIn(0, 220), 6, 6, 12))
         }
-
-        bitmap
     }
 
     private fun targetDimensions(

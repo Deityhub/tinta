@@ -36,15 +36,15 @@ enum class AiProviderType(
 ) {
     FIREBASE_AI_LOGIC(
         displayName = "Firebase AI Logic",
-        subtitle = "Built-in Gemini via App Check (no key needed)",
-        badge = "Blaze plan for images",
+        subtitle = "App default via App Check — switch to BYOK to use your own key",
+        badge = "Blaze required",
         defaultImageModel = "gemini-nano-banana-2.1",
         requiresKey = false,
     ),
     GEMINI_BYOK(
         displayName = "Gemini API",
-        subtitle = "Use your own Google AI Studio API key",
-        badge = "BYOK",
+        subtitle = "Use your own Google AI Studio key & quota",
+        badge = "Recommended BYOK",
         defaultImageModel = "gemini-2.5-flash-image",
         requiresKey = true,
     ),

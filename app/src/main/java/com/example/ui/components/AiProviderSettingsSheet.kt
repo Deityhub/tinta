@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -19,11 +21,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,6 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -204,20 +210,65 @@ fun AiProviderSettingsSheet(
 
             when (selectedProvider) {
                 AiProviderType.FIREBASE_AI_LOGIC -> {
+                    val context = LocalContext.current
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(
-                            text = "Uses gemini-nano-banana-2.1 via Firebase App Check (zero API key inside the app). If your Firebase project is on the Spark free plan, switch to Gemini API above with a Google AI Studio key instead.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(16.dp),
-                        )
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = "Firebase AI Logic uses the app owner's Firebase project via App Check. Image generation requires a Blaze billing plan on that project.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "For every user to use their own account & quota, choose Gemini API (above) and paste a personal Google AI Studio key.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            FilledTonalButton(
+                                onClick = { selectedProvider = AiProviderType.GEMINI_BYOK },
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("switch_to_gemini_byok_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Key,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Use My Own Gemini Key")
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")),
+                                        )
+                                    }
+                                },
+                                shape = CircleShape,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Get Key at AI Studio")
+                            }
+                        }
                     }
                 }
                 AiProviderType.GEMINI_BYOK -> {
+                    val context = LocalContext.current
                     SecretKeyField(
                         label = "Gemini API Key",
                         placeholder = "AIza...",
@@ -225,6 +276,26 @@ fun AiProviderSettingsSheet(
                         onValueChange = { geminiKey = it },
                         testTag = "gemini_key_input",
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")),
+                                )
+                            }
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Create or Copy Key in Google AI Studio")
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
                     ModelPresetChips(
                         presets = listOf("gemini-2.5-flash-image", "gemini-3-pro-image-preview"),
@@ -254,6 +325,7 @@ fun AiProviderSettingsSheet(
                     }
                 }
                 AiProviderType.OPENAI_BYOK -> {
+                    val context = LocalContext.current
                     SecretKeyField(
                         label = "OpenAI API Key",
                         placeholder = "sk-...",
@@ -261,6 +333,26 @@ fun AiProviderSettingsSheet(
                         onValueChange = { openAiKey = it },
                         testTag = "openai_key_input",
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.openai.com/api-keys")),
+                                )
+                            }
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Create or Copy Key in OpenAI")
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
                     ModelPresetChips(
                         presets = listOf("gpt-image-1", "dall-e-3"),
@@ -424,6 +516,8 @@ private fun SecretKeyField(
     onValueChange: (String) -> Unit,
     testTag: String,
 ) {
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
     var visible by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = value,
@@ -433,11 +527,24 @@ private fun SecretKeyField(
         singleLine = true,
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
         trailingIcon = {
-            IconButton(onClick = { visible = !visible }) {
-                Icon(
-                    imageVector = if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                    contentDescription = if (visible) "Hide API key" else "Show API key",
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = {
+                        val pasted = clipboard.getText()?.text?.trim().orEmpty()
+                        if (pasted.isNotEmpty()) onValueChange(pasted)
+                    },
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ContentPaste,
+                        contentDescription = "Paste API key",
+                    )
+                }
+                IconButton(onClick = { visible = !visible }) {
+                    Icon(
+                        imageVector = if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                        contentDescription = if (visible) "Hide API key" else "Show API key",
+                    )
+                }
             }
         },
         shape = RoundedCornerShape(18.dp),
