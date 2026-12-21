@@ -205,10 +205,9 @@ fun CreateScreen(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = bottomClearance),
         ) {
-            Spacer(modifier = Modifier.height(6.dp))
             Column(modifier = Modifier.fillMaxWidth()) {
                 Box(
-                    contentAlignment = Alignment.CenterStart,
+                    contentAlignment = Alignment.BottomStart,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .clip(CircleShape)
@@ -292,10 +291,8 @@ fun CreateScreen(
                                 }
                             },
                             shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("surprise_me_button"),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            modifier = Modifier.testTag("surprise_me_button"),
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Shuffle,
@@ -616,13 +613,13 @@ fun CreateScreen(
                                 color = cardColor,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 48.dp)
+                                    .height(40.dp)
                                     .testTag("resolution_chip_${res.label.lowercase()}"),
                             ) {
                                 Row(
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(vertical = 12.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp),
                                 ) {
                                     Text(
                                         text = res.label,
@@ -744,10 +741,9 @@ fun CreateScreen(
                 onClick = onGenerate,
                 enabled = !isGenerating,
                 shape = CircleShape,
-                contentPadding = PaddingValues(vertical = 16.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(60.dp)
                     .testTag("generate_button"),
             ) {
                 if (isGenerating) {
@@ -867,10 +863,8 @@ private fun AiSetupBanner(
                     containerColor = MaterialTheme.colorScheme.secondary,
                     contentColor = MaterialTheme.colorScheme.onSecondary,
                 ),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("setup_ai_banner_button"),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                modifier = Modifier.testTag("setup_ai_banner_button"),
             ) {
                 Text("Setup AI", style = MaterialTheme.typography.labelLarge)
             }
@@ -1016,13 +1010,11 @@ private fun RemixControlsSection(
                             FilledTonalButton(
                                 onClick = onPickPhoto,
                                 shape = CircleShape,
-                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Text("Replace")
                             }
                             TextButton(
                                 onClick = onClearSource,
-                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Text("Clear", color = MaterialTheme.colorScheme.error)
                             }
@@ -1373,9 +1365,8 @@ private fun CustomPromptSection(
                         onClick = onEnhancePrompt,
                         enabled = !isEnhancing,
                         shape = CircleShape,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("enhance_prompt_button"),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        modifier = Modifier.testTag("enhance_prompt_button"),
                     ) {
                         if (isEnhancing) {
                             CircularProgressIndicator(
@@ -1424,14 +1415,14 @@ private fun CustomPromptSection(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
+                        .height(36.dp)
                         .testTag("idea_chip_$index"),
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .widthIn(max = 220.dp)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = 14.dp),
                     ) {
                         Text(
                             text = idea,
@@ -1742,7 +1733,7 @@ private fun StudioResultCard(
                     shape = CircleShape,
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp)
+                        .height(44.dp)
                         .testTag("studio_download_button"),
                 ) {
                     if (isDownloading) {
@@ -1774,7 +1765,7 @@ private fun StudioResultCard(
                     ),
                     modifier = Modifier
                         .weight(1.3f)
-                        .height(50.dp)
+                        .height(44.dp)
                         .testTag("studio_apply_button"),
                 ) {
                     if (isApplying) {
@@ -1860,7 +1851,6 @@ private fun StudioErrorCard(
                     FilledTonalButton(
                         onClick = onOpenAiSettings,
                         shape = CircleShape,
-                        modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Key,
@@ -1877,7 +1867,6 @@ private fun StudioErrorCard(
                             containerColor = MaterialTheme.colorScheme.error,
                             contentColor = MaterialTheme.colorScheme.onError,
                         ),
-                        modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Refresh,
@@ -1891,9 +1880,7 @@ private fun StudioErrorCard(
                 Spacer(modifier = Modifier.height(4.dp))
                 TextButton(
                     onClick = onDismiss,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("dismiss_generation_error_button"),
+                    modifier = Modifier.testTag("dismiss_generation_error_button"),
                 ) {
                     Text(
                         text = "Dismiss & Reset",

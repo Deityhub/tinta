@@ -10,6 +10,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.ImageDecoder
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -25,6 +26,7 @@ import androidx.core.graphics.scale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import kotlin.math.max
@@ -52,26 +54,142 @@ class WallpaperDeviceHelper(private val context: Context) {
     suspend fun loadBitmapFromUri(uri: Uri): Result<Bitmap> = withContext(Dispatchers.IO) {
         runCatching {
             val resolver = context.contentResolver
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, bounds)
-            } ?: throw IOException("Unable to read selected image.")
 
-            var sampleSize = 1
-            while (bounds.outWidth / sampleSize > MAX_IMPORT_DIMENSION ||
-                bounds.outHeight / sampleSize > MAX_IMPORT_DIMENSION
-            ) {
-                sampleSize *= 2
+            // 1. Primary path (Android 9+): ImageDecoder handles HEIC/HEIF/AVIF/WebP/PNG/JPEG,
+            //    EXIF orientation, and Photo Picker / cloud URIs in a single pass.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val direct = runCatching {
+                    val source = ImageDecoder.createSource(resolver, uri)
+                    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                        val maxSide = maxOf(info.size.width, info.size.height)
+                        if (maxSide > MAX_IMPORT_DIMENSION && maxSide > 0) {
+                            val ratio = MAX_IMPORT_DIMENSION.toFloat() / maxSide.toFloat()
+                            val targetW = (info.size.width * ratio).toInt().coerceAtLeast(1)
+                            val targetH = (info.size.height * ratio).toInt().coerceAtLeast(1)
+                            decoder.setTargetSize(targetW, targetH)
+                        }
+                    }
+                }.onFailure {
+                    Log.w(TAG, "Direct ImageDecoder failed for $uri, falling back to stream copy", it)
+                }.getOrNull()
+
+                if (direct != null) {
+                    return@runCatching ensureSoftwareArgb8888(direct)
+                }
             }
 
-            val options = BitmapFactory.Options().apply {
-                inSampleSize = sampleSize
-                inPreferredConfig = Bitmap.Config.ARGB_8888
+            // 2. Fallback: copy the URI stream ONCE into a temporary cache file so single-use
+            //    or virtual cloud/picker providers are never opened twice.
+            val tempFile = File.createTempFile("kromell_import_", ".img", context.cacheDir)
+            try {
+                val copied = copyUriToFile(uri, tempFile)
+                if (!copied || tempFile.length() == 0L) {
+                    throw IOException("Unable to read selected image. If it is stored in the cloud, download it first and try again.")
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val fromTemp = runCatching {
+                        val source = ImageDecoder.createSource(tempFile)
+                        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                            val maxSide = maxOf(info.size.width, info.size.height)
+                            if (maxSide > MAX_IMPORT_DIMENSION && maxSide > 0) {
+                                val ratio = MAX_IMPORT_DIMENSION.toFloat() / maxSide.toFloat()
+                                val targetW = (info.size.width * ratio).toInt().coerceAtLeast(1)
+                                val targetH = (info.size.height * ratio).toInt().coerceAtLeast(1)
+                                decoder.setTargetSize(targetW, targetH)
+                            }
+                        }
+                    }.getOrNull()
+                    if (fromTemp != null) {
+                        return@runCatching ensureSoftwareArgb8888(fromTemp)
+                    }
+                }
+
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(tempFile.absolutePath, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    throw IOException("Selected file is not a supported image format.")
+                }
+
+                var sampleSize = 1
+                while (bounds.outWidth / sampleSize > MAX_IMPORT_DIMENSION ||
+                    bounds.outHeight / sampleSize > MAX_IMPORT_DIMENSION
+                ) {
+                    sampleSize *= 2
+                }
+
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                val decoded = BitmapFactory.decodeFile(tempFile.absolutePath, options)
+                    ?: throw IOException("Unable to decode selected image.")
+                ensureSoftwareArgb8888(decoded)
+            } finally {
+                runCatching { tempFile.delete() }
             }
-            resolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, options)
-            } ?: throw IOException("Unable to decode selected image.")
-        }.onFailure { Log.e(TAG, "Failed to load bitmap from URI", it) }
+        }.onFailure { Log.e(TAG, "Failed to load bitmap from URI: $uri", it) }
+    }
+
+    private fun copyUriToFile(uri: Uri, target: File): Boolean {
+        val resolver = context.contentResolver
+
+        // Try standard input stream first
+        val viaStream = runCatching {
+            resolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(target).use { output -> input.copyTo(output) }
+                true
+            } ?: false
+        }.getOrDefault(false)
+        if (viaStream && target.length() > 0L) return true
+
+        // Try asset file descriptor (handles some gallery/media providers)
+        val viaAfd = runCatching {
+            resolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+                afd.createInputStream().use { input ->
+                    FileOutputStream(target).use { output -> input.copyTo(output) }
+                }
+                true
+            } ?: false
+        }.getOrDefault(false)
+        if (viaAfd && target.length() > 0L) return true
+
+        // Try typed asset file descriptor (handles virtual cloud documents)
+        val viaTyped = runCatching {
+            resolver.openTypedAssetFileDescriptor(uri, "image/*", null)?.use { afd ->
+                afd.createInputStream().use { input ->
+                    FileOutputStream(target).use { output -> input.copyTo(output) }
+                }
+                true
+            } ?: false
+        }.getOrDefault(false)
+        if (viaTyped && target.length() > 0L) return true
+
+        // Try raw parcel file descriptor
+        return runCatching {
+            resolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                FileInputStream(pfd.fileDescriptor).use { input ->
+                    FileOutputStream(target).use { output -> input.copyTo(output) }
+                }
+                target.length() > 0L
+            } ?: false
+        }.getOrDefault(false)
+    }
+
+    private fun ensureSoftwareArgb8888(bitmap: Bitmap): Bitmap {
+        return if (bitmap.config == Bitmap.Config.HARDWARE || bitmap.config != Bitmap.Config.ARGB_8888) {
+            val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            if (copy != null) {
+                if (copy !== bitmap) bitmap.recycle()
+                copy
+            } else {
+                bitmap
+            }
+        } else {
+            bitmap
+        }
     }
 
     suspend fun saveInternalBitmap(id: String, bitmap: Bitmap): File = withContext(Dispatchers.IO) {

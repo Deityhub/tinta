@@ -136,7 +136,6 @@ fun StorageManagerSheet(
                     shape = CircleShape,
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp)
                         .testTag("clear_cache_button"),
                 ) {
                     Icon(
@@ -154,7 +153,6 @@ fun StorageManagerSheet(
                     shape = CircleShape,
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp)
                         .testTag("bulk_delete_button"),
                 ) {
                     Icon(
@@ -182,7 +180,6 @@ fun StorageManagerSheet(
                 shape = CircleShape,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 52.dp)
                     .testTag("export_zip_button"),
             ) {
                 if (isBusy) {
@@ -210,7 +207,6 @@ fun StorageManagerSheet(
                 shape = CircleShape,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 52.dp)
                     .testTag("import_zip_button"),
             ) {
                 Icon(

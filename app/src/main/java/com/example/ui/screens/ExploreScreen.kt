@@ -276,7 +276,6 @@ fun ExploreScreen(
                             Button(
                                 onClick = onNavigateToStudio,
                                 shape = CircleShape,
-                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.AutoAwesome,

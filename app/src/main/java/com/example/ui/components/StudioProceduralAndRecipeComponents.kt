@@ -120,7 +120,6 @@ fun ProceduralControlsSection(
                         shape = CircleShape,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp)
                             .testTag("design_import_photo_button"),
                     ) {
                         if (isImportingPhoto) {
@@ -193,10 +192,9 @@ fun ProceduralControlsSection(
                                 FilledTonalButton(
                                     onClick = onMatchPhotoColors,
                                     shape = CircleShape,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 48.dp)
                                         .testTag("design_match_colors_button"),
                                 ) {
                                     Icon(
@@ -211,10 +209,9 @@ fun ProceduralControlsSection(
                                     onClick = onPickPhoto,
                                     enabled = !isImportingPhoto,
                                     shape = CircleShape,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 48.dp)
                                         .testTag("design_change_photo_button"),
                                 ) {
                                     Icon(
@@ -270,7 +267,7 @@ fun ProceduralControlsSection(
                     )
                     TextButton(
                         onClick = onRandomizeSeed,
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("procedural_shuffle_seed"),
+                        modifier = Modifier.testTag("procedural_shuffle_seed"),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Refresh,
@@ -359,7 +356,7 @@ fun ProceduralControlsSection(
                                 editingStopIndex = 0
                             }
                         },
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("procedural_paste_hex_button"),
+                        modifier = Modifier.testTag("procedural_paste_hex_button"),
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.ContentPaste,
@@ -515,7 +512,6 @@ fun ProceduralControlsSection(
                         editingStopIndex = null
                     },
                     enabled = isValid,
-                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text("Apply Color")
                 }
@@ -523,7 +519,6 @@ fun ProceduralControlsSection(
             dismissButton = {
                 TextButton(
                     onClick = { editingStopIndex = null },
-                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text("Cancel")
                 }
@@ -673,7 +668,6 @@ fun RecipeBookSheet(
                 shape = CircleShape,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
                     .testTag("save_current_recipe_button"),
             ) {
                 Icon(
@@ -817,7 +811,7 @@ fun SaveRecipeDialog(
                     onConfirm(name.trim().ifBlank { "Studio Recipe" })
                     onDismiss()
                 },
-                modifier = Modifier.heightIn(min = 48.dp).testTag("confirm_save_recipe_button"),
+                modifier = Modifier.testTag("confirm_save_recipe_button"),
             ) {
                 Text("Save")
             }
@@ -825,7 +819,6 @@ fun SaveRecipeDialog(
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
-                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Text("Cancel")
             }

@@ -153,7 +153,6 @@ fun AppliedHistorySheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp)
-                        .heightIn(min = 48.dp)
                         .testTag("restore_previous_wallpaper_button"),
                 ) {
                     if (isApplying) {
@@ -326,9 +325,8 @@ fun AppliedHistorySheet(
                                     onClick = { onApplyEntry(entry.wallpaper, entry.target) },
                                     enabled = !isApplying,
                                     shape = CircleShape,
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                                     modifier = Modifier
-                                        .heightIn(min = 48.dp)
                                         .testTag("history_reapply_${entry.id}"),
                                 ) {
                                     Text(

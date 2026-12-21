@@ -82,7 +82,7 @@ fun SearchAndSortBar(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 48.dp)
+                .heightIn(min = 42.dp)
                 .testTag("${testTagPrefix}_search_bar"),
         ) {
             Row(
@@ -99,7 +99,7 @@ fun SearchAndSortBar(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(vertical = 12.dp),
+                        .padding(vertical = 10.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (query.isEmpty()) {
@@ -148,12 +148,11 @@ fun SearchAndSortBar(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
                     .testTag("${testTagPrefix}_sort_button"),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Sort,
@@ -245,7 +244,6 @@ fun CollectionPickerSheet(
                     onClick = { showCreateDialog = true },
                     shape = CircleShape,
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
                         .testTag("picker_new_collection_button"),
                 ) {
                     Icon(
@@ -285,7 +283,6 @@ fun CollectionPickerSheet(
                         Button(
                             onClick = { showCreateDialog = true },
                             shape = CircleShape,
-                            modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Add,

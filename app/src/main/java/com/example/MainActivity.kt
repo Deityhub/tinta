@@ -649,7 +649,8 @@ private fun FloatingNavDock(
     Surface(
         modifier = modifier
             .widthIn(max = 420.dp)
-            .fillMaxWidth(),
+            .fillMaxWidth()
+            .height(50.dp),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shadowElevation = 6.dp,
@@ -658,7 +659,7 @@ private fun FloatingNavDock(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(5.dp),
+                .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -697,7 +698,7 @@ private fun FloatingNavDock(
                     color = containerColor,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(42.dp)
                         .testTag(dest.testTag),
                 ) {
                     Row(

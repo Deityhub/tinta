@@ -519,7 +519,7 @@ fun AutoRotateSettingsSheet(
                     onClick = { onRotateNow(draftConfig) },
                     enabled = !isRotatingNow && canSave,
                     shape = CircleShape,
-                    modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("autorotate_run_now_button"),
+                    modifier = Modifier.weight(1f).testTag("autorotate_run_now_button"),
                 ) {
                     if (isRotatingNow) {
                         CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
@@ -537,7 +537,7 @@ fun AutoRotateSettingsSheet(
                     },
                     enabled = canSave,
                     shape = CircleShape,
-                    modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("autorotate_save_button"),
+                    modifier = Modifier.weight(1f).testTag("autorotate_save_button"),
                 ) {
                     Text("Save Schedule")
                 }

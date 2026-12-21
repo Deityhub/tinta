@@ -201,7 +201,6 @@ fun FavoritesScreen(
                                 onClick = { onSelectCollection(null) },
                                 shape = CircleShape,
                                 modifier = Modifier
-                                    .heightIn(min = 48.dp)
                                     .testTag("collection_back_button"),
                             ) {
                                 Icon(
@@ -265,7 +264,6 @@ fun FavoritesScreen(
                                 onClick = { showCreateCollectionDialog = true },
                                 shape = CircleShape,
                                 modifier = Modifier
-                                    .heightIn(min = 48.dp)
                                     .testTag("new_collection_button"),
                             ) {
                                 Icon(
@@ -629,7 +627,6 @@ private fun CollectionsEmptyState(
                 onClick = onCreateCollection,
                 shape = CircleShape,
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
                     .testTag("empty_create_collection_button"),
             ) {
                 Icon(
@@ -714,7 +711,6 @@ private fun FavoritesEmptyState(
                 FilledTonalButton(
                     onClick = onNavigateToExplore,
                     shape = CircleShape,
-                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Explore,
@@ -727,7 +723,6 @@ private fun FavoritesEmptyState(
                 Button(
                     onClick = onNavigateToCreate,
                     shape = CircleShape,
-                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.AutoAwesome,

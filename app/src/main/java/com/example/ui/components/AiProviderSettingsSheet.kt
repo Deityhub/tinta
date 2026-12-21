@@ -493,8 +493,7 @@ fun AiProviderSettingsSheet(
                     enabled = !isSaving,
                     shape = CircleShape,
                     modifier = Modifier
-                        .weight(1f)
-                        .height(52.dp),
+                        .weight(1f),
                 ) {
                     Text("Cancel")
                 }
@@ -522,7 +521,6 @@ fun AiProviderSettingsSheet(
                     shape = CircleShape,
                     modifier = Modifier
                         .weight(1.3f)
-                        .height(52.dp)
                         .testTag("save_ai_provider_button"),
                 ) {
                     if (isSaving) {
@@ -550,7 +548,6 @@ private fun ProviderDocsButton(
     OutlinedButton(
         onClick = onClick,
         shape = CircleShape,
-        modifier = Modifier.heightIn(min = 48.dp),
     ) {
         Icon(
             imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
@@ -642,7 +639,6 @@ private fun ClearKeyRow(
         onClick = onClear,
         enabled = !isSaving,
         shape = CircleShape,
-        modifier = Modifier.heightIn(min = 48.dp),
     ) {
         if (isSaving) {
             CircularProgressIndicator(

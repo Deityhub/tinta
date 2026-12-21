@@ -20,11 +20,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.Flip
-import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.outlined.CopyAll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -58,8 +59,6 @@ private enum class EditorTab(val label: String) {
 fun WallpaperEditorPanel(
     params: WallpaperEditParams,
     isSavingCopy: Boolean,
-    showSafeGuides: Boolean,
-    onToggleSafeGuides: () -> Unit,
     onParamsChange: (WallpaperEditParams) -> Unit,
     onSaveConfig: () -> Unit,
     onSaveCopy: () -> Unit,
@@ -93,9 +92,7 @@ fun WallpaperEditorPanel(
                     TextButton(
                         onClick = onReset,
                         contentPadding = PaddingValues(horizontal = 10.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("reset_edits_button"),
+                        modifier = Modifier.testTag("reset_edits_button"),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Refresh,
@@ -110,9 +107,7 @@ fun WallpaperEditorPanel(
                 TextButton(
                     onClick = onSaveConfig,
                     contentPadding = PaddingValues(horizontal = 10.dp),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("save_edit_config_button"),
+                    modifier = Modifier.testTag("save_edit_config_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Save,
@@ -127,9 +122,7 @@ fun WallpaperEditorPanel(
                     onClick = onSaveCopy,
                     enabled = !isSavingCopy,
                     contentPadding = PaddingValues(horizontal = 10.dp),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("save_edited_copy_button"),
+                    modifier = Modifier.testTag("save_edited_copy_button"),
                 ) {
                     if (isSavingCopy) {
                         CircularProgressIndicator(
@@ -330,92 +323,56 @@ fun WallpaperEditorPanel(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Surface(
+                            FilledTonalButton(
                                 onClick = {
                                     onParamsChange(
                                         params.copy(rotationDegrees = (params.rotationDegrees + 90) % 360),
                                     )
                                 },
                                 shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.16f),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = Color.White.copy(alpha = 0.16f),
+                                    contentColor = Color.White,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 48.dp)
                                     .testTag("rotate_90_button"),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.RotateRight,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Rotate ${params.rotationDegrees}°",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Color.White,
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.RotateRight,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Rotate ${params.rotationDegrees}°",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
                             }
-                            Surface(
+                            FilledTonalButton(
                                 onClick = {
                                     onParamsChange(params.copy(flipHorizontal = !params.flipHorizontal))
                                 },
                                 shape = CircleShape,
-                                color = if (params.flipHorizontal) Color.White else Color.White.copy(alpha = 0.16f),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = if (params.flipHorizontal) Color.White else Color.White.copy(alpha = 0.16f),
+                                    contentColor = if (params.flipHorizontal) Color(0xFF13121A) else Color.White,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 48.dp)
                                     .testTag("flip_horizontal_button"),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Flip,
-                                        contentDescription = null,
-                                        tint = if (params.flipHorizontal) Color(0xFF13121A) else Color.White,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Flip H",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (params.flipHorizontal) Color(0xFF13121A) else Color.White,
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Surface(
-                            onClick = onToggleSafeGuides,
-                            shape = CircleShape,
-                            color = if (showSafeGuides) Color.White else Color.White.copy(alpha = 0.16f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("editor_safe_guides_button"),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
                                 Icon(
-                                    imageVector = Icons.Filled.GridOn,
+                                    imageVector = Icons.Filled.Flip,
                                     contentDescription = null,
-                                    tint = if (showSafeGuides) Color(0xFF13121A) else Color.White,
                                     modifier = Modifier.size(18.dp),
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (showSafeGuides) "Safe & Cutout Guides: On" else "Show Punch-Hole & Safe Guides",
+                                    text = "Flip H",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = if (showSafeGuides) Color(0xFF13121A) else Color.White,
                                 )
                             }
                         }

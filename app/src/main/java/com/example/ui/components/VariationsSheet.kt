@@ -107,7 +107,6 @@ fun VariationsSheet(
                         onClick = onCancel,
                         shape = CircleShape,
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
                             .testTag("cancel_variations_button"),
                     ) {
                         Icon(

@@ -16,6 +16,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,8 +64,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -308,9 +312,7 @@ fun StudioShimmerCanvas(
             FilledTonalButton(
                 onClick = onCancel,
                 shape = CircleShape,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("cancel_generation_button"),
+                modifier = Modifier.testTag("cancel_generation_button"),
             ) {
                 Icon(
                     imageVector = Icons.Filled.Close,
@@ -930,16 +932,26 @@ fun <T> KromellPillSegmentedRow(
     selectedContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
     unselectedContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
-    Surface(
-        shape = CircleShape,
-        color = trackColor,
-        modifier = modifier.fillMaxWidth(),
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        contentAlignment = Alignment.Center,
     ) {
+        Surface(
+            shape = CircleShape,
+            color = trackColor,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(42.dp),
+        ) {}
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .height(48.dp)
+                .padding(horizontal = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             options.forEach { option ->
@@ -954,42 +966,52 @@ fun <T> KromellPillSegmentedRow(
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "pill_seg_fg",
                 )
-
+                val interactionSource = remember { MutableInteractionSource() }
                 val compact = options.size > 3
+
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .clip(CircleShape)
-                        .background(containerColor)
-                        .clickable { onSelect(option) }
+                        .height(48.dp)
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = { onSelect(option) },
+                        )
                         .testTag(tagFor(option)),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.padding(
-                            horizontal = if (compact) 6.dp else 10.dp,
-                            vertical = 12.dp,
-                        ),
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(36.dp)
+                            .clip(CircleShape)
+                            .background(containerColor)
+                            .indication(interactionSource, ripple()),
                     ) {
-                        if (icon != null) {
-                            Icon(
-                                imageVector = icon(option),
-                                contentDescription = null,
-                                tint = contentColor,
-                                modifier = Modifier.size(if (compact) 15.dp else 16.dp),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = if (compact) 6.dp else 10.dp),
+                        ) {
+                            if (icon != null) {
+                                Icon(
+                                    imageVector = icon(option),
+                                    contentDescription = null,
+                                    tint = contentColor,
+                                    modifier = Modifier.size(if (compact) 14.dp else 15.dp),
+                                )
+                                Spacer(modifier = Modifier.width(if (compact) 4.dp else 5.dp))
+                            }
+                            Text(
+                                text = label(option),
+                                style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                                color = contentColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Spacer(modifier = Modifier.width(if (compact) 5.dp else 6.dp))
                         }
-                        Text(
-                            text = label(option),
-                            style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-                            color = contentColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                 }
             }
