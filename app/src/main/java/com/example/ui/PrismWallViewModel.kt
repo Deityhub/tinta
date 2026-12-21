@@ -31,6 +31,7 @@ import com.example.data.ColorFamily
 import com.example.data.ColorPaletteExtractor
 import com.example.data.CuratedCatalog
 import com.example.data.DialogStyle
+import com.example.data.ErrorContext
 import com.example.data.ExtractedPalette
 import com.example.data.LocalBackupManager
 import com.example.data.NegativePromptPreset
@@ -43,10 +44,12 @@ import com.example.data.ProceduralWallpaperEngine
 import com.example.data.PromptMode
 import com.example.data.PromptRecipe
 import com.example.data.RemixPreset
+import com.example.data.SnackbarActionType
 import com.example.data.StorageStats
 import com.example.data.ThemeMode
 import com.example.data.ThemePreferencesRepository
 import com.example.data.ThemeSettings
+import com.example.data.UserFriendlyErrorMapper
 import com.example.data.WallpaperAspect
 import com.example.data.WallpaperBlockedBySystemException
 import com.example.data.WallpaperDeviceHelper
@@ -147,7 +150,12 @@ data class StudioUiState(
 }
 
 sealed interface UiEvent {
-    data class ShowMessage(val message: String, val isError: Boolean = false) : UiEvent
+    data class ShowMessage(
+        val message: String,
+        val isError: Boolean = false,
+        val actionLabel: String? = null,
+        val action: SnackbarActionType? = null,
+    ) : UiEvent
     data class ShareWallpaper(val intent: Intent) : UiEvent
     data class LaunchSystemWallpaperPicker(val intent: Intent) : UiEvent
 }
@@ -481,12 +489,7 @@ class PrismWallViewModel(
                     UiEvent.ShowMessage("Active AI provider: ${config.activeProvider.displayName}"),
                 )
             }.onFailure { err ->
-                _events.tryEmit(
-                    UiEvent.ShowMessage(
-                        err.localizedMessage ?: "Failed to save AI provider settings.",
-                        isError = true,
-                    ),
-                )
+                emitThrowableError(err, "Couldn't save AI settings. Please try again.")
             }
             _isSavingAiConfig.value = false
         }
@@ -539,15 +542,40 @@ class PrismWallViewModel(
                 _aiConnectionStatuses.update { it - provider }
                 _events.tryEmit(UiEvent.ShowMessage("Removed saved key for ${provider.displayName}"))
             }.onFailure { err ->
-                _events.tryEmit(
-                    UiEvent.ShowMessage(
-                        err.localizedMessage ?: "Failed to remove saved API key.",
-                        isError = true,
-                    ),
-                )
+                emitThrowableError(err, "Couldn't remove the saved API key. Please try again.")
             }
             _isSavingAiConfig.value = false
         }
+    }
+
+    private fun emitFriendlyError(
+        message: String,
+        actionLabel: String? = null,
+        action: SnackbarActionType? = null,
+    ) {
+        _events.tryEmit(
+            UiEvent.ShowMessage(
+                message = message,
+                isError = true,
+                actionLabel = actionLabel,
+                action = action,
+            ),
+        )
+    }
+
+    private fun emitThrowableError(
+        throwable: Throwable,
+        fallback: String,
+        context: ErrorContext = ErrorContext.GENERAL,
+        providerName: String? = null,
+    ) {
+        val friendly = UserFriendlyErrorMapper.fromThrowable(
+            throwable = throwable,
+            providerName = providerName,
+            context = context,
+            fallback = fallback,
+        )
+        emitFriendlyError(friendly.message, friendly.actionLabel, friendly.action)
     }
 
     fun clearGenerationError() {
@@ -659,14 +687,17 @@ class PrismWallViewModel(
                     _selectedTab.value = AppTab.CREATE
                 },
                 onFailure = { err ->
-                    val message = err.localizedMessage ?: "Could not load selected photo."
                     _studioState.update {
                         it.copy(
                             isImportingRemixImage = false,
-                            remixError = message,
+                            remixError = null,
                         )
                     }
-                    _events.tryEmit(UiEvent.ShowMessage(message, isError = true))
+                    emitThrowableError(
+                        throwable = err,
+                        fallback = "Couldn't load the selected photo. Please try another image.",
+                        context = ErrorContext.MEDIA_IO,
+                    )
                 },
             )
         }
@@ -697,14 +728,17 @@ class PrismWallViewModel(
                     _events.tryEmit(UiEvent.ShowMessage("Loaded \"${item.title}\" in Remix mode"))
                 },
                 onFailure = { err ->
-                    val message = err.localizedMessage ?: "Could not load image for remix."
                     _studioState.update {
                         it.copy(
                             isImportingRemixImage = false,
-                            remixError = message,
+                            remixError = null,
                         )
                     }
-                    _events.tryEmit(UiEvent.ShowMessage(message, isError = true))
+                    emitThrowableError(
+                        throwable = err,
+                        fallback = "Couldn't load that image for remix. Please try again.",
+                        context = ErrorContext.MEDIA_IO,
+                    )
                 },
             )
         }
@@ -937,11 +971,10 @@ class PrismWallViewModel(
                 },
                 onFailure = { err ->
                     _studioState.update { it.copy(isImportingProceduralImage = false) }
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            err.localizedMessage ?: "Could not load selected photo.",
-                            isError = true,
-                        ),
+                    emitThrowableError(
+                        throwable = err,
+                        fallback = "Couldn't load the selected photo. Please try another image.",
+                        context = ErrorContext.MEDIA_IO,
                     )
                 },
             )
@@ -1025,11 +1058,10 @@ class PrismWallViewModel(
                     _events.tryEmit(UiEvent.ShowMessage("Grabbed colors from \"${item.title}\""))
                 },
                 onFailure = { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            err.localizedMessage ?: "Could not grab colors from wallpaper.",
-                            isError = true,
-                        ),
+                    emitThrowableError(
+                        throwable = err,
+                        fallback = "Couldn't read colors from that wallpaper.",
+                        context = ErrorContext.MEDIA_IO,
                     )
                 },
             )
@@ -1111,12 +1143,7 @@ class PrismWallViewModel(
             }.onSuccess { saved ->
                 _events.tryEmit(UiEvent.ShowMessage("Saved recipe \"${saved.name}\""))
             }.onFailure { err ->
-                _events.tryEmit(
-                    UiEvent.ShowMessage(
-                        err.localizedMessage ?: "Failed to save recipe.",
-                        isError = true,
-                    ),
-                )
+                emitThrowableError(err, "Couldn't save recipe. Please try again.")
             }
         }
     }
@@ -1188,12 +1215,7 @@ class PrismWallViewModel(
                 }
                 _events.tryEmit(UiEvent.ShowMessage(msg))
             }.onFailure { err ->
-                _events.tryEmit(
-                    UiEvent.ShowMessage(
-                        err.localizedMessage ?: "Failed to create collection.",
-                        isError = true,
-                    ),
-                )
+                emitThrowableError(err, "Couldn't create collection. Please try again.")
             }
         }
     }
@@ -1204,12 +1226,7 @@ class PrismWallViewModel(
             runCatching { wallpaperRepository.renameCollection(id, newName) }
                 .onSuccess { _events.tryEmit(UiEvent.ShowMessage("Renamed collection")) }
                 .onFailure { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            err.localizedMessage ?: "Failed to rename collection.",
-                            isError = true,
-                        ),
-                    )
+                    emitThrowableError(err, "Couldn't rename collection. Please try again.")
                 }
         }
     }
@@ -1224,12 +1241,7 @@ class PrismWallViewModel(
                     _events.tryEmit(UiEvent.ShowMessage("Collection deleted"))
                 }
                 .onFailure { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            err.localizedMessage ?: "Failed to delete collection.",
-                            isError = true,
-                        ),
-                    )
+                    emitThrowableError(err, "Couldn't delete collection. Please try again.")
                 }
         }
     }
@@ -1245,12 +1257,7 @@ class PrismWallViewModel(
                     )
                 }
                 .onFailure { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            err.localizedMessage ?: "Could not update collection.",
-                            isError = true,
-                        ),
-                    )
+                    emitThrowableError(err, "Couldn't update collection. Please try again.")
                 }
         }
     }
@@ -1360,9 +1367,10 @@ class PrismWallViewModel(
                     _studioState.update {
                         it.copy(
                             isEnhancingPrompt = false,
-                            enhanceError = result.message,
+                            enhanceError = null,
                         )
                     }
+                    emitFriendlyError(result.message, result.actionLabel, result.action)
                 }
             }
         }
@@ -1379,29 +1387,26 @@ class PrismWallViewModel(
         }
 
         if (current.promptMode == PromptMode.REMIX && current.remixSourceBitmap == null) {
-            _studioState.update {
-                it.copy(remixError = "Pick a photo or tap Remix on any wallpaper first.")
-            }
+            _studioState.update { it.copy(remixError = null) }
+            emitFriendlyError("Pick a photo first to start remixing.")
             return
         }
 
         val promptText = current.effectivePrompt
         if (promptText.isEmpty()) {
-            _studioState.update {
-                it.copy(enhanceError = "Write a description or switch to Builder for prebuilt options.")
-            }
+            _studioState.update { it.copy(enhanceError = null) }
+            emitFriendlyError("Add a prompt description or switch to Build mode first.")
             return
         }
 
         val activeAiConfig = aiProviderConfig.value
         if (!activeAiConfig.hasKeyFor(activeAiConfig.activeProvider)) {
-            _studioState.update {
-                it.copy(
-                    generationState = GenerationUiState.Error(
-                        "Setup AI first: add your ${activeAiConfig.activeProvider.displayName} API key in AI Engine & BYOK.",
-                    ),
-                )
-            }
+            _studioState.update { it.copy(generationState = GenerationUiState.Idle) }
+            emitFriendlyError(
+                message = "Add your ${activeAiConfig.activeProvider.displayName} API key in AI Settings to get started.",
+                actionLabel = "Settings",
+                action = SnackbarActionType.OPEN_AI_SETTINGS,
+            )
             return
         }
 
@@ -1502,8 +1507,9 @@ class PrismWallViewModel(
                     is ImageGenerationResult.Error -> {
                         timerJob?.cancel()
                         _studioState.update {
-                            it.copy(generationState = GenerationUiState.Error(result.message))
+                            it.copy(generationState = GenerationUiState.Idle)
                         }
+                        emitFriendlyError(result.message, result.actionLabel, result.action)
                     }
                 }
             } catch (e: CancellationException) {
@@ -1512,12 +1518,13 @@ class PrismWallViewModel(
             } catch (e: Exception) {
                 timerJob?.cancel()
                 _studioState.update {
-                    it.copy(
-                        generationState = GenerationUiState.Error(
-                            e.localizedMessage ?: "Failed to save generated wallpaper.",
-                        ),
-                    )
+                    it.copy(generationState = GenerationUiState.Idle)
                 }
+                emitThrowableError(
+                    throwable = e,
+                    fallback = "Couldn't save your wallpaper. Please try again.",
+                    context = ErrorContext.IMAGE_GENERATION,
+                )
             } finally {
                 timerJob?.cancel()
                 timerJob = null
@@ -1573,12 +1580,7 @@ class PrismWallViewModel(
                     ),
                 )
             }.onFailure { err ->
-                _events.tryEmit(
-                    UiEvent.ShowMessage(
-                        err.localizedMessage ?: "Failed to delete wallpaper.",
-                        isError = true,
-                    ),
-                )
+                emitThrowableError(err, "Couldn't delete wallpaper. Please try again.")
             }
             _deletingItemId.value = null
         }
@@ -1593,11 +1595,10 @@ class PrismWallViewModel(
             result.fold(
                 onSuccess = { msg -> _events.tryEmit(UiEvent.ShowMessage(msg)) },
                 onFailure = { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            err.localizedMessage ?: "Failed to download wallpaper.",
-                            isError = true,
-                        ),
+                    emitThrowableError(
+                        err,
+                        "Couldn't save wallpaper to gallery. Please try again.",
+                        ErrorContext.MEDIA_IO,
                     )
                 },
             )
@@ -1615,12 +1616,7 @@ class PrismWallViewModel(
                     )
                 }
                 .onFailure { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            err.localizedMessage ?: "Could not save edits.",
-                            isError = true,
-                        ),
-                    )
+                    emitThrowableError(err, "Couldn't save your edits. Please try again.")
                 }
         }
     }
@@ -1635,11 +1631,10 @@ class PrismWallViewModel(
                     _events.tryEmit(UiEvent.ShowMessage("Saved copy \"${copy.title}\" to Creations"))
                 }
                 .onFailure { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            err.localizedMessage ?: "Could not save edited copy.",
-                            isError = true,
-                        ),
+                    emitThrowableError(
+                        err,
+                        "Couldn't save edited copy. Please try again.",
+                        ErrorContext.MEDIA_IO,
                     )
                 }
             _isSavingCopy.value = false
@@ -1668,12 +1663,7 @@ class PrismWallViewModel(
                     if (err is WallpaperBlockedBySystemException) {
                         openSystemWallpaperPicker(item, editParams)
                     } else {
-                        _events.tryEmit(
-                            UiEvent.ShowMessage(
-                                err.localizedMessage ?: "Could not set wallpaper.",
-                                isError = true,
-                            ),
-                        )
+                        emitThrowableError(err, "Couldn't set wallpaper. Try the system picker.")
                     }
                 },
             )
@@ -1694,12 +1684,7 @@ class PrismWallViewModel(
                     _events.tryEmit(UiEvent.LaunchSystemWallpaperPicker(intent))
                 },
                 onFailure = { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            err.localizedMessage ?: "Could not open system wallpaper picker.",
-                            isError = true,
-                        ),
-                    )
+                    emitThrowableError(err, "Couldn't open the system wallpaper picker.")
                 },
             )
         }
@@ -1717,12 +1702,7 @@ class PrismWallViewModel(
                 openPreview(item)
             }.onFailure { err ->
                 _studioState.update { it.copy(isPreparingLivePreview = false) }
-                _events.tryEmit(
-                    UiEvent.ShowMessage(
-                        err.localizedMessage ?: "Could not open design preview.",
-                        isError = true,
-                    ),
-                )
+                emitThrowableError(err, "Couldn't open design preview. Please try again.")
             }
         }
     }
@@ -1740,12 +1720,7 @@ class PrismWallViewModel(
             result.fold(
                 onSuccess = { msg -> _events.tryEmit(UiEvent.ShowMessage(msg)) },
                 onFailure = { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            err.localizedMessage ?: "Failed to save design.",
-                            isError = true,
-                        ),
-                    )
+                    emitThrowableError(err, "Couldn't save your design. Please try again.", ErrorContext.MEDIA_IO)
                 },
             )
         }
@@ -1777,12 +1752,7 @@ class PrismWallViewModel(
                     if (err is WallpaperBlockedBySystemException && hero != null) {
                         openSystemWallpaperPicker(hero, WallpaperEditParams())
                     } else {
-                        _events.tryEmit(
-                            UiEvent.ShowMessage(
-                                err.localizedMessage ?: "Could not set wallpaper.",
-                                isError = true,
-                            ),
-                        )
+                        emitThrowableError(err, "Couldn't set wallpaper. Try the system picker.")
                     }
                 },
             )
@@ -1811,12 +1781,7 @@ class PrismWallViewModel(
                     _events.tryEmit(UiEvent.ShowMessage(msg))
                 },
                 onFailure = { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            err.localizedMessage ?: "Could not apply Lock + Home pair.",
-                            isError = true,
-                        ),
-                    )
+                    emitThrowableError(err, "Couldn't apply the Lock & Home pair.")
                 },
             )
         }
@@ -1876,12 +1841,7 @@ class PrismWallViewModel(
                     _events.tryEmit(UiEvent.ShowMessage(msg))
                 },
                 onFailure = { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            err.localizedMessage ?: "Could not apply wallpaper pair.",
-                            isError = true,
-                        ),
-                    )
+                    emitThrowableError(err, "Couldn't apply the wallpaper pair.")
                 },
             )
         }
@@ -1932,7 +1892,7 @@ class PrismWallViewModel(
                     _events.tryEmit(UiEvent.ShowMessage("Expanded to 9:16 portrait"))
                 }
                 is ImageGenerationResult.Error -> {
-                    _events.tryEmit(UiEvent.ShowMessage(result.message, isError = true))
+                    emitFriendlyError(result.message, result.actionLabel, result.action)
                 }
             }
         }
@@ -2000,6 +1960,7 @@ class PrismWallViewModel(
                                     error = result.message,
                                 )
                             }
+                            emitFriendlyError(result.message, result.actionLabel, result.action)
                             return@launch
                         }
                     }
@@ -2009,12 +1970,18 @@ class PrismWallViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                val friendly = UserFriendlyErrorMapper.fromThrowable(
+                    throwable = e,
+                    context = ErrorContext.IMAGE_GENERATION,
+                    fallback = "Couldn't generate variations. Please try again.",
+                )
                 _variationsState.update {
                     it.copy(
                         isGenerating = false,
-                        error = e.localizedMessage ?: "Failed to generate variations.",
+                        error = friendly.message,
                     )
                 }
+                emitFriendlyError(friendly.message, friendly.actionLabel, friendly.action)
             } finally {
                 variationsJob = null
             }
@@ -2066,12 +2033,7 @@ class PrismWallViewModel(
                     _events.tryEmit(UiEvent.ShowMessage("Removed $count unfavorited draft${if (count == 1) "" else "s"}"))
                 }
                 .onFailure { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            err.localizedMessage ?: "Failed to prune drafts.",
-                            isError = true,
-                        ),
-                    )
+                    emitThrowableError(err, "Couldn't remove drafts. Please try again.")
                 }
             _isStorageBusy.value = false
         }
@@ -2088,12 +2050,7 @@ class PrismWallViewModel(
                     _events.tryEmit(UiEvent.ShowMessage("Exported local backup ($count image${if (count == 1) "" else "s"})"))
                 },
                 onFailure = { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            err.localizedMessage ?: "Backup export failed.",
-                            isError = true,
-                        ),
-                    )
+                    emitThrowableError(err, "Backup export failed. Check storage and try again.", ErrorContext.MEDIA_IO)
                 },
             )
         }
@@ -2115,12 +2072,7 @@ class PrismWallViewModel(
                     )
                 },
                 onFailure = { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            err.localizedMessage ?: "Backup import failed.",
-                            isError = true,
-                        ),
-                    )
+                    emitThrowableError(err, "Backup import failed. Select a valid Tinta backup file.", ErrorContext.MEDIA_IO)
                 },
             )
         }
@@ -2138,12 +2090,7 @@ class PrismWallViewModel(
             }.onSuccess {
                 _events.tryEmit(UiEvent.ShowMessage("Applied history cleared"))
             }.onFailure { err ->
-                _events.tryEmit(
-                    UiEvent.ShowMessage(
-                        err.localizedMessage ?: "Could not clear history.",
-                        isError = true,
-                    ),
-                )
+                emitThrowableError(err, "Couldn't clear history. Please try again.")
             }
         }
     }
@@ -2157,12 +2104,7 @@ class PrismWallViewModel(
             result.fold(
                 onSuccess = { intent -> _events.tryEmit(UiEvent.ShareWallpaper(intent)) },
                 onFailure = { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            err.localizedMessage ?: "Could not share wallpaper.",
-                            isError = true,
-                        ),
-                    )
+                    emitThrowableError(err, "Couldn't share wallpaper. Please try again.", ErrorContext.MEDIA_IO)
                 },
             )
         }
@@ -2181,12 +2123,7 @@ class PrismWallViewModel(
                 }
                 _events.tryEmit(UiEvent.ShowMessage(msg))
             }.onFailure { err ->
-                _events.tryEmit(
-                    UiEvent.ShowMessage(
-                        err.localizedMessage ?: "Failed to update rotation schedule.",
-                        isError = true,
-                    ),
-                )
+                emitThrowableError(err, "Couldn't update the rotation schedule.")
             }
         }
     }
@@ -2202,12 +2139,7 @@ class PrismWallViewModel(
                     _events.tryEmit(UiEvent.ShowMessage("Rotated to \"${item.title}\""))
                 },
                 onFailure = { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            err.localizedMessage ?: "Could not rotate wallpaper.",
-                            isError = true,
-                        ),
-                    )
+                    emitThrowableError(err, "Couldn't rotate wallpaper right now.")
                 },
             )
         }

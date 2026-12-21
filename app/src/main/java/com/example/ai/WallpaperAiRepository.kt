@@ -3,6 +3,7 @@ package com.example.ai
 import android.graphics.Bitmap
 import com.example.data.AiProviderConfig
 import com.example.data.AiProviderType
+import com.example.data.SnackbarActionType
 import com.example.data.WallpaperAspect
 import com.example.data.WallpaperResolution
 import com.example.data.WallpaperStyle
@@ -15,12 +16,20 @@ private const val PROMPT_SYSTEM_INSTRUCTION =
 
 sealed interface ImageGenerationResult {
     data class Success(val bitmap: Bitmap) : ImageGenerationResult
-    data class Error(val message: String) : ImageGenerationResult
+    data class Error(
+        val message: String,
+        val actionLabel: String? = null,
+        val action: SnackbarActionType? = null,
+    ) : ImageGenerationResult
 }
 
 sealed interface PromptEnhanceResult {
     data class Success(val enhancedPrompt: String) : PromptEnhanceResult
-    data class Error(val message: String) : PromptEnhanceResult
+    data class Error(
+        val message: String,
+        val actionLabel: String? = null,
+        val action: SnackbarActionType? = null,
+    ) : PromptEnhanceResult
 }
 
 data class RemoteModelOption(
@@ -36,7 +45,11 @@ sealed interface ConnectionTestResult {
         val models: List<RemoteModelOption>,
     ) : ConnectionTestResult
 
-    data class Error(val message: String) : ConnectionTestResult
+    data class Error(
+        val message: String,
+        val actionLabel: String? = null,
+        val action: SnackbarActionType? = null,
+    ) : ConnectionTestResult
 }
 
 /**
@@ -225,7 +238,9 @@ class WallpaperAiRepository(
                     userRequest = request,
                 )
             else -> PromptEnhanceResult.Error(
-                "Add a Gemini or OpenAI API key in AI Engine & BYOK to use prompt refinement.",
+                message = "Add a Gemini or OpenAI API key in AI Settings to refine prompts.",
+                actionLabel = "Settings",
+                action = SnackbarActionType.OPEN_AI_SETTINGS,
             )
         }
     }

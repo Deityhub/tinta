@@ -90,4 +90,66 @@ class ExampleRobolectricTest {
     val customModels = parseProviderModelsResponse(AiProviderType.CUSTOM_BYOK, customJson)
     assertEquals("my-custom-sdxl", customModels.first().id)
   }
+
+  @Test
+  fun `UserFriendlyErrorMapper translates HTTP, network, storage, and raw errors cleanly`() {
+    val authErr = com.example.data.UserFriendlyErrorMapper.fromHttpError(
+      providerName = "Gemini",
+      statusCode = 401,
+      rawDetail = "API_KEY_INVALID",
+    )
+    assertTrue(authErr.message.contains("API key", ignoreCase = true))
+    assertEquals(com.example.data.SnackbarActionType.OPEN_AI_SETTINGS, authErr.action)
+
+    val billingErr = com.example.data.UserFriendlyErrorMapper.fromHttpError(
+      providerName = "OpenAI",
+      statusCode = 429,
+      rawDetail = "You exceeded your current quota, please check your billing details.",
+    )
+    assertTrue(billingErr.message.contains("credits", ignoreCase = true))
+
+    val rateErr = com.example.data.UserFriendlyErrorMapper.fromHttpError(
+      providerName = "Gemini",
+      statusCode = 429,
+      rawDetail = "Too many requests",
+      context = com.example.data.ErrorContext.IMAGE_GENERATION,
+    )
+    assertTrue(rateErr.message.contains("Too many requests", ignoreCase = true))
+    assertEquals(com.example.data.SnackbarActionType.RETRY_GENERATION, rateErr.action)
+
+    val safetyErr = com.example.data.UserFriendlyErrorMapper.fromHttpError(
+      providerName = "OpenAI",
+      statusCode = 400,
+      rawDetail = "Rejected by content_policy safety system",
+    )
+    assertTrue(safetyErr.message.contains("safety filter", ignoreCase = true))
+
+    val modelErr = com.example.data.UserFriendlyErrorMapper.fromHttpError(
+      providerName = "xAI",
+      statusCode = 404,
+      rawDetail = "model_not_found",
+    )
+    assertEquals(com.example.data.SnackbarActionType.OPEN_AI_SETTINGS, modelErr.action)
+
+    val offlineErr = com.example.data.UserFriendlyErrorMapper.fromThrowable(
+      java.net.UnknownHostException("generativelanguage.googleapis.com"),
+    )
+    assertTrue(offlineErr.message.contains("No internet", ignoreCase = true))
+
+    val timeoutErr = com.example.data.UserFriendlyErrorMapper.fromThrowable(
+      java.net.SocketTimeoutException("Read timed out"),
+    )
+    assertTrue(timeoutErr.message.contains("timed out", ignoreCase = true))
+
+    val spaceErr = com.example.data.UserFriendlyErrorMapper.fromThrowable(
+      java.io.IOException("write failed: ENOSPC (No space left on device)"),
+    )
+    assertTrue(spaceErr.message.contains("storage space", ignoreCase = true))
+
+    val rawJsonFallback = com.example.data.UserFriendlyErrorMapper.fromMessage(
+      rawMessage = """{"error":{"code":500,"message":"Internal stacktrace at com.foo.Bar"}}""",
+      fallback = "Something went wrong. Please try again.",
+    )
+    assertEquals("Something went wrong. Please try again.", rawJsonFallback.message)
+  }
 }

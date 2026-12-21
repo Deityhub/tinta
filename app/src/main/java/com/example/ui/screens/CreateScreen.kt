@@ -114,7 +114,6 @@ import com.example.data.WallpaperStyle
 import com.example.data.WallpaperTarget
 import com.example.ui.GenerationUiState
 import com.example.ui.StudioUiState
-import com.example.ui.components.InlineErrorBanner
 import com.example.ui.components.KromellFilterPill
 import com.example.ui.components.KromellPillSegmentedRow
 import com.example.ui.components.NegativePromptsBar
@@ -294,7 +293,9 @@ fun CreateScreen(
                     label = "studio_stage",
                 ) { genState ->
                     when (genState) {
-                        is GenerationUiState.Idle -> {
+                        is GenerationUiState.Idle,
+                        is GenerationUiState.Error,
+                        -> {
                             StudioIdleStage(
                                 titlePreview = when (state.promptMode) {
                                     PromptMode.BUILDER -> state.builder.deriveTitle()
@@ -339,14 +340,6 @@ fun CreateScreen(
                             },
                         )
                     }
-                        is GenerationUiState.Error -> {
-                            StudioErrorCard(
-                                message = genState.message,
-                                onRetry = onGenerate,
-                                onOpenAiSettings = onOpenAiSettings,
-                                onDismiss = onDismissGenerationError,
-                            )
-                        }
                     }
                 }
             }
@@ -934,15 +927,6 @@ private fun RemixControlsSection(
     onCustomInstructionChange: (String) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        if (!remixError.isNullOrBlank()) {
-            InlineErrorBanner(
-                message = remixError,
-                onDismiss = onDismissRemixError,
-                testTag = "remix_error_banner",
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-        }
-
         SectionLabel("SOURCE IMAGE")
         Spacer(modifier = Modifier.height(8.dp))
 
@@ -1129,14 +1113,6 @@ private fun BuilderControlsSection(
     onEnhance: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        if (!enhanceError.isNullOrBlank()) {
-            InlineErrorBanner(
-                message = enhanceError,
-                onDismiss = onDismissEnhanceError,
-                testTag = "builder_enhance_error_banner",
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-        }
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1329,14 +1305,6 @@ private fun CustomPromptSection(
     onEnhancePrompt: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        if (!enhanceError.isNullOrBlank()) {
-            InlineErrorBanner(
-                message = enhanceError,
-                onDismiss = onDismissEnhanceError,
-                testTag = "prompt_enhance_error_banner",
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-        }
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -2041,108 +2009,6 @@ private fun StudioResultCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (isApplying) "Applying…" else "Set Wallpaper",
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StudioErrorCard(
-    message: String,
-    onRetry: () -> Unit,
-    onOpenAiSettings: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.errorContainer,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("studio_error_card"),
-    ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .testTag("close_generation_error_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = stringResource(R.string.cd_dismiss_error),
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.ErrorOutline,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.size(34.dp),
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "Generation could not finish",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.88f),
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilledTonalButton(
-                        onClick = onOpenAiSettings,
-                        shape = CircleShape,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Key,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(text = "Use Own Key")
-                    }
-                    Button(
-                        onClick = onRetry,
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError,
-                        ),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(text = "Try Again")
-                    }
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("dismiss_generation_error_button"),
-                ) {
-                    Text(
-                        text = "Dismiss & Reset",
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.labelLarge,
                     )
                 }
             }

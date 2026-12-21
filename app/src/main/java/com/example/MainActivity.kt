@@ -53,6 +53,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -80,6 +81,7 @@ import com.example.data.AiProviderConfig
 import com.example.data.AiProviderPreferencesRepository
 import com.example.data.AutoRotatePreferencesRepository
 import com.example.data.PrismWallDatabase
+import com.example.data.SnackbarActionType
 import com.example.data.ThemeMode
 import com.example.data.ThemePreferencesRepository
 import com.example.data.ThemeSettings
@@ -299,10 +301,22 @@ private fun KromellApp(
                 is UiEvent.ShowMessage -> {
                     snackbarIsError = event.isError
                     snackbarHostState.currentSnackbarData?.dismiss()
-                    snackbarHostState.showSnackbar(
+                    val result = snackbarHostState.showSnackbar(
                         message = event.message,
-                        duration = if (event.isError) SnackbarDuration.Long else SnackbarDuration.Short,
+                        actionLabel = event.actionLabel,
+                        duration = if (event.isError || event.actionLabel != null) {
+                            SnackbarDuration.Long
+                        } else {
+                            SnackbarDuration.Short
+                        },
                     )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        when (event.action) {
+                            SnackbarActionType.OPEN_AI_SETTINGS -> showAiSettingsSheet = true
+                            SnackbarActionType.RETRY_GENERATION -> viewModel.generateWallpaper()
+                            null -> Unit
+                        }
+                    }
                 }
                 is UiEvent.ShareWallpaper -> {
                     val chooser = Intent.createChooser(event.intent, "Share wallpaper")

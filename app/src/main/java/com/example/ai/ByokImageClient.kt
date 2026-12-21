@@ -7,6 +7,9 @@ import android.util.Log
 import androidx.core.graphics.scale
 import com.example.data.AiProviderConfig
 import com.example.data.AiProviderType
+import com.example.data.ErrorContext
+import com.example.data.SnackbarActionType
+import com.example.data.UserFriendlyErrorMapper
 import com.example.data.WallpaperAspect
 import com.example.data.WallpaperResolution
 import kotlinx.coroutines.Dispatchers
@@ -45,14 +48,20 @@ class ByokImageClient {
     ): ImageGenerationResult = withContext(Dispatchers.IO) {
         try {
             if (apiKey.isBlank()) {
-                return@withContext ImageGenerationResult.Error("Enter your Gemini API key in AI Engine & BYOK first.")
+                return@withContext ImageGenerationResult.Error(
+                    message = "Add your Gemini API key in AI Settings to continue.",
+                    actionLabel = "Settings",
+                    action = SnackbarActionType.OPEN_AI_SETTINGS,
+                )
             }
             val safeModel = model.trim().ifBlank { AiProviderType.GEMINI_BYOK.defaultImageModel }
 
             if (safeModel.startsWith("imagen", ignoreCase = true)) {
                 if (sourceBitmap != null) {
                     return@withContext ImageGenerationResult.Error(
-                        "Photo remix requires a Gemini multimodal image model such as gemini-2.5-flash-image.",
+                        message = "Photo remix needs a Gemini image model like gemini-2.5-flash-image.",
+                        actionLabel = "Settings",
+                        action = SnackbarActionType.OPEN_AI_SETTINGS,
                     )
                 }
                 val predictEndpoint = "https://generativelanguage.googleapis.com/v1beta/models/$safeModel:predict"
@@ -73,13 +82,24 @@ class ByokImageClient {
                     val rawBody = response.body?.string().orEmpty()
                     if (!response.isSuccessful) {
                         val errorDetail = extractApiErrorMessage(rawBody)
+                        Log.w(TAG, "Imagen HTTP ${response.code}: $errorDetail")
+                        val friendly = UserFriendlyErrorMapper.fromHttpError(
+                            providerName = "Gemini",
+                            statusCode = response.code,
+                            rawDetail = errorDetail,
+                            context = ErrorContext.IMAGE_GENERATION,
+                        )
                         return@withContext ImageGenerationResult.Error(
-                            "Gemini API error (${response.code}): ${errorDetail.ifBlank { response.message }}",
+                            message = friendly.message,
+                            actionLabel = friendly.actionLabel,
+                            action = friendly.action,
                         )
                     }
                     val bitmap = parseImagenPredictResponse(rawBody)
                         ?: return@withContext ImageGenerationResult.Error(
-                            "Imagen responded without a readable image.",
+                            message = "This model didn't return an image. Try another prompt or model.",
+                            actionLabel = "Settings",
+                            action = SnackbarActionType.OPEN_AI_SETTINGS,
                         )
                     return@withContext ImageGenerationResult.Success(bitmap)
                 }
@@ -115,23 +135,45 @@ class ByokImageClient {
                 .post(bodyJson.toString().toRequestBody(JSON_MEDIA_TYPE))
                 .build()
 
+            val errCtx = if (sourceBitmap != null) ErrorContext.PHOTO_REMIX else ErrorContext.IMAGE_GENERATION
             httpClient.newCall(request).execute().use { response ->
                 val rawBody = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val errorDetail = extractApiErrorMessage(rawBody)
+                    Log.w(TAG, "Gemini HTTP ${response.code}: $errorDetail")
+                    val friendly = UserFriendlyErrorMapper.fromHttpError(
+                        providerName = "Gemini",
+                        statusCode = response.code,
+                        rawDetail = errorDetail,
+                        context = errCtx,
+                    )
                     return@withContext ImageGenerationResult.Error(
-                        "Gemini API error (${response.code}): ${errorDetail.ifBlank { response.message }}",
+                        message = friendly.message,
+                        actionLabel = friendly.actionLabel,
+                        action = friendly.action,
                     )
                 }
                 val bitmap = parseGeminiInlineImage(rawBody)
                     ?: return@withContext ImageGenerationResult.Error(
-                        "Gemini API responded without an image. Verify that \"$safeModel\" supports image output.",
+                        message = "This model couldn't return an image. Pick an image model in AI Settings.",
+                        actionLabel = "Settings",
+                        action = SnackbarActionType.OPEN_AI_SETTINGS,
                     )
                 ImageGenerationResult.Success(bitmap)
             }
+        } catch (e: OutOfMemoryError) {
+            Log.e(TAG, "OOM during BYOK Gemini generation", e)
+            val friendly = UserFriendlyErrorMapper.fromThrowable(e, "Gemini")
+            ImageGenerationResult.Error(friendly.message, friendly.actionLabel, friendly.action)
         } catch (e: Exception) {
             Log.e(TAG, "BYOK Gemini generation failed", e)
-            ImageGenerationResult.Error(e.localizedMessage ?: "Gemini API request failed.")
+            val friendly = UserFriendlyErrorMapper.fromThrowable(
+                throwable = e,
+                providerName = "Gemini",
+                context = if (sourceBitmap != null) ErrorContext.PHOTO_REMIX else ErrorContext.IMAGE_GENERATION,
+                fallback = "Couldn't generate wallpaper with Gemini. Please try again.",
+            )
+            ImageGenerationResult.Error(friendly.message, friendly.actionLabel, friendly.action)
         }
     }
 
@@ -188,8 +230,17 @@ class ByokImageClient {
                             }
                         } else if (resp.code == 401 || resp.code == 403) {
                             val detail = extractApiErrorMessage(raw)
+                            Log.w(TAG, "xAI key check HTTP ${resp.code}: $detail")
+                            val friendly = UserFriendlyErrorMapper.fromHttpError(
+                                providerName = "xAI",
+                                statusCode = resp.code,
+                                rawDetail = detail,
+                                context = ErrorContext.MODEL_CHECK,
+                            )
                             return@withContext ConnectionTestResult.Error(
-                                "xAI rejected this key (${resp.code}): ${detail.ifBlank { resp.message }}",
+                                message = friendly.message,
+                                actionLabel = friendly.actionLabel,
+                                action = friendly.action,
                             )
                         }
                     }
@@ -204,7 +255,7 @@ class ByokImageClient {
                     val cleanBase = customBaseUrl.trim().trimEnd('/')
                     if (!cleanBase.startsWith("https://")) {
                         return@withContext ConnectionTestResult.Error(
-                            "Enter a valid https:// Base URL before testing your custom endpoint.",
+                            "Enter a valid https:// base URL before testing.",
                         )
                     }
                     val request = Request.Builder()
@@ -217,7 +268,13 @@ class ByokImageClient {
             }
         } catch (e: Exception) {
             Log.e(TAG, "Connection test failed for $provider", e)
-            ConnectionTestResult.Error(e.localizedMessage ?: "Network error while verifying API key.")
+            val friendly = UserFriendlyErrorMapper.fromThrowable(
+                throwable = e,
+                providerName = provider.displayName,
+                context = ErrorContext.MODEL_CHECK,
+                fallback = "Couldn't reach ${provider.displayName}. Check your connection and try again.",
+            )
+            ConnectionTestResult.Error(friendly.message, friendly.actionLabel, friendly.action)
         }
     }
 
@@ -230,13 +287,17 @@ class ByokImageClient {
             val rawBody = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val detail = extractApiErrorMessage(rawBody)
-                val prefix = if (response.code == 401 || response.code == 403) {
-                    "$providerLabel rejected this key (${response.code})"
-                } else {
-                    "$providerLabel error (${response.code})"
-                }
+                Log.w(TAG, "$providerLabel models HTTP ${response.code}: $detail")
+                val friendly = UserFriendlyErrorMapper.fromHttpError(
+                    providerName = providerLabel,
+                    statusCode = response.code,
+                    rawDetail = detail,
+                    context = ErrorContext.MODEL_CHECK,
+                )
                 return ConnectionTestResult.Error(
-                    "$prefix: ${detail.ifBlank { response.message }}",
+                    message = friendly.message,
+                    actionLabel = friendly.actionLabel,
+                    action = friendly.action,
                 )
             }
             val models = parseProviderModelsResponse(provider, rawBody)
@@ -266,7 +327,11 @@ class ByokImageClient {
     ): PromptEnhanceResult = withContext(Dispatchers.IO) {
         try {
             if (apiKey.isBlank()) {
-                return@withContext PromptEnhanceResult.Error("Enter your Gemini API key in AI Engine & BYOK first.")
+                return@withContext PromptEnhanceResult.Error(
+                    message = "Add your Gemini API key in AI Settings to refine prompts.",
+                    actionLabel = "Settings",
+                    action = SnackbarActionType.OPEN_AI_SETTINGS,
+                )
             }
             val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
             val bodyJson = JSONObject()
@@ -291,8 +356,17 @@ class ByokImageClient {
                 val rawBody = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val errorDetail = extractApiErrorMessage(rawBody)
+                    Log.w(TAG, "Gemini prompt enhance HTTP ${response.code}: $errorDetail")
+                    val friendly = UserFriendlyErrorMapper.fromHttpError(
+                        providerName = "Gemini",
+                        statusCode = response.code,
+                        rawDetail = errorDetail,
+                        context = ErrorContext.PROMPT_ENHANCE,
+                    )
                     return@withContext PromptEnhanceResult.Error(
-                        "Gemini API error (${response.code}): ${errorDetail.ifBlank { response.message }}",
+                        message = friendly.message,
+                        actionLabel = friendly.actionLabel,
+                        action = friendly.action,
                     )
                 }
                 val json = JSONObject(rawBody)
@@ -305,14 +379,20 @@ class ByokImageClient {
                     ?.trim()
                     .orEmpty()
                 if (text.isBlank()) {
-                    PromptEnhanceResult.Error("Empty response from Gemini API.")
+                    PromptEnhanceResult.Error("Couldn't refine your prompt right now. Please try again.")
                 } else {
                     PromptEnhanceResult.Success(text)
                 }
             }
         } catch (e: Exception) {
             Log.e(TAG, "BYOK Gemini prompt enhance failed", e)
-            PromptEnhanceResult.Error(e.localizedMessage ?: "Prompt refinement failed.")
+            val friendly = UserFriendlyErrorMapper.fromThrowable(
+                throwable = e,
+                providerName = "Gemini",
+                context = ErrorContext.PROMPT_ENHANCE,
+                fallback = "Couldn't refine your prompt right now. Please try again.",
+            )
+            PromptEnhanceResult.Error(friendly.message, friendly.actionLabel, friendly.action)
         }
     }
 
@@ -325,11 +405,17 @@ class ByokImageClient {
     ): ImageGenerationResult = withContext(Dispatchers.IO) {
         try {
             if (apiKey.isBlank()) {
-                return@withContext ImageGenerationResult.Error("Enter your Together AI API key in AI Engine & BYOK first.")
+                return@withContext ImageGenerationResult.Error(
+                    message = "Add your Together AI API key in AI Settings to continue.",
+                    actionLabel = "Settings",
+                    action = SnackbarActionType.OPEN_AI_SETTINGS,
+                )
             }
             if (sourceBitmap != null) {
                 return@withContext ImageGenerationResult.Error(
-                    "Photo remix is currently supported on Gemini API and OpenAI (gpt-image-1). Switch providers in AI Engine & BYOK to remix a photo.",
+                    message = "Photo remix requires Gemini or OpenAI. Switch providers in AI Settings.",
+                    actionLabel = "Settings",
+                    action = SnackbarActionType.OPEN_AI_SETTINGS,
                 )
             }
             val safeModel = model.trim().ifBlank { AiProviderType.TOGETHER_BYOK.defaultImageModel }
@@ -359,19 +445,40 @@ class ByokImageClient {
                 val rawBody = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val errorDetail = extractApiErrorMessage(rawBody)
+                    Log.w(TAG, "Together AI HTTP ${response.code}: $errorDetail")
+                    val friendly = UserFriendlyErrorMapper.fromHttpError(
+                        providerName = "Together AI",
+                        statusCode = response.code,
+                        rawDetail = errorDetail,
+                        context = ErrorContext.IMAGE_GENERATION,
+                    )
                     return@withContext ImageGenerationResult.Error(
-                        "Together AI error (${response.code}): ${errorDetail.ifBlank { response.message }}",
+                        message = friendly.message,
+                        actionLabel = friendly.actionLabel,
+                        action = friendly.action,
                     )
                 }
                 val bitmap = parseOpenAiImageResponse(rawBody)
                     ?: return@withContext ImageGenerationResult.Error(
-                        "Together AI response did not contain a readable image.",
+                        message = "This model couldn't return an image. Pick an image model in AI Settings.",
+                        actionLabel = "Settings",
+                        action = SnackbarActionType.OPEN_AI_SETTINGS,
                     )
                 ImageGenerationResult.Success(bitmap)
             }
+        } catch (e: OutOfMemoryError) {
+            Log.e(TAG, "OOM during BYOK Together AI generation", e)
+            val friendly = UserFriendlyErrorMapper.fromThrowable(e, "Together AI")
+            ImageGenerationResult.Error(friendly.message, friendly.actionLabel, friendly.action)
         } catch (e: Exception) {
             Log.e(TAG, "BYOK Together AI generation failed", e)
-            ImageGenerationResult.Error(e.localizedMessage ?: "Together AI request failed.")
+            val friendly = UserFriendlyErrorMapper.fromThrowable(
+                throwable = e,
+                providerName = "Together AI",
+                context = ErrorContext.IMAGE_GENERATION,
+                fallback = "Couldn't generate wallpaper with Together AI. Please try again.",
+            )
+            ImageGenerationResult.Error(friendly.message, friendly.actionLabel, friendly.action)
         }
     }
 
@@ -385,11 +492,17 @@ class ByokImageClient {
     ): ImageGenerationResult = withContext(Dispatchers.IO) {
         try {
             if (apiKey.isBlank()) {
-                return@withContext ImageGenerationResult.Error("Enter your xAI API key in AI Engine & BYOK first.")
+                return@withContext ImageGenerationResult.Error(
+                    message = "Add your xAI API key in AI Settings to continue.",
+                    actionLabel = "Settings",
+                    action = SnackbarActionType.OPEN_AI_SETTINGS,
+                )
             }
             if (sourceBitmap != null) {
                 return@withContext ImageGenerationResult.Error(
-                    "Photo remix is currently supported on Gemini API and OpenAI (gpt-image-1). Switch providers in AI Engine & BYOK to remix a photo.",
+                    message = "Photo remix requires Gemini or OpenAI. Switch providers in AI Settings.",
+                    actionLabel = "Settings",
+                    action = SnackbarActionType.OPEN_AI_SETTINGS,
                 )
             }
             val safeModel = model.trim().ifBlank { AiProviderType.XAI_BYOK.defaultImageModel }
@@ -411,19 +524,40 @@ class ByokImageClient {
                 val rawBody = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val errorDetail = extractApiErrorMessage(rawBody)
+                    Log.w(TAG, "xAI HTTP ${response.code}: $errorDetail")
+                    val friendly = UserFriendlyErrorMapper.fromHttpError(
+                        providerName = "xAI",
+                        statusCode = response.code,
+                        rawDetail = errorDetail,
+                        context = ErrorContext.IMAGE_GENERATION,
+                    )
                     return@withContext ImageGenerationResult.Error(
-                        "xAI error (${response.code}): ${errorDetail.ifBlank { response.message }}",
+                        message = friendly.message,
+                        actionLabel = friendly.actionLabel,
+                        action = friendly.action,
                     )
                 }
                 val bitmap = parseOpenAiImageResponse(rawBody)
                     ?: return@withContext ImageGenerationResult.Error(
-                        "xAI response did not contain a readable image.",
+                        message = "This model couldn't return an image. Pick an image model in AI Settings.",
+                        actionLabel = "Settings",
+                        action = SnackbarActionType.OPEN_AI_SETTINGS,
                     )
                 ImageGenerationResult.Success(bitmap)
             }
+        } catch (e: OutOfMemoryError) {
+            Log.e(TAG, "OOM during BYOK xAI generation", e)
+            val friendly = UserFriendlyErrorMapper.fromThrowable(e, "xAI")
+            ImageGenerationResult.Error(friendly.message, friendly.actionLabel, friendly.action)
         } catch (e: Exception) {
             Log.e(TAG, "BYOK xAI generation failed", e)
-            ImageGenerationResult.Error(e.localizedMessage ?: "xAI request failed.")
+            val friendly = UserFriendlyErrorMapper.fromThrowable(
+                throwable = e,
+                providerName = "xAI",
+                context = ErrorContext.IMAGE_GENERATION,
+                fallback = "Couldn't generate wallpaper with xAI. Please try again.",
+            )
+            ImageGenerationResult.Error(friendly.message, friendly.actionLabel, friendly.action)
         }
     }
 
@@ -436,15 +570,22 @@ class ByokImageClient {
         sourceBitmap: Bitmap? = null,
         isOfficialOpenAi: Boolean = false,
     ): ImageGenerationResult = withContext(Dispatchers.IO) {
+        val providerLabel = if (isOfficialOpenAi) "OpenAI" else "Custom endpoint"
         try {
             val cleanBase = baseUrl.trim().trimEnd('/')
             if (!cleanBase.startsWith("https://")) {
                 return@withContext ImageGenerationResult.Error(
-                    "Base URL must start with https:// so your API key stays encrypted in transit.",
+                    message = "Enter a valid https:// base URL in AI Settings.",
+                    actionLabel = "Settings",
+                    action = SnackbarActionType.OPEN_AI_SETTINGS,
                 )
             }
             if (apiKey.isBlank()) {
-                return@withContext ImageGenerationResult.Error("Enter your API key in AI Engine & BYOK first.")
+                return@withContext ImageGenerationResult.Error(
+                    message = "Add your $providerLabel API key in AI Settings to continue.",
+                    actionLabel = "Settings",
+                    action = SnackbarActionType.OPEN_AI_SETTINGS,
+                )
             }
 
             val size = when (aspect) {
@@ -470,7 +611,9 @@ class ByokImageClient {
             } else {
                 if (sourceBitmap != null && !isOfficialOpenAi) {
                     return@withContext ImageGenerationResult.Error(
-                        "Photo remix is supported on Gemini API and OpenAI (gpt-image-1). Switch providers in AI Engine & BYOK to remix a photo.",
+                        message = "Photo remix requires Gemini or OpenAI. Switch providers in AI Settings.",
+                        actionLabel = "Settings",
+                        action = SnackbarActionType.OPEN_AI_SETTINGS,
                     )
                 }
                 val body = JSONObject()
@@ -497,23 +640,45 @@ class ByokImageClient {
                     .build()
             }
 
+            val errCtx = if (sourceBitmap != null) ErrorContext.PHOTO_REMIX else ErrorContext.IMAGE_GENERATION
             httpClient.newCall(request).execute().use { response ->
                 val rawBody = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val errorDetail = extractApiErrorMessage(rawBody)
+                    Log.w(TAG, "$providerLabel HTTP ${response.code}: $errorDetail")
+                    val friendly = UserFriendlyErrorMapper.fromHttpError(
+                        providerName = providerLabel,
+                        statusCode = response.code,
+                        rawDetail = errorDetail,
+                        context = errCtx,
+                    )
                     return@withContext ImageGenerationResult.Error(
-                        "Provider error (${response.code}): ${errorDetail.ifBlank { response.message }}",
+                        message = friendly.message,
+                        actionLabel = friendly.actionLabel,
+                        action = friendly.action,
                     )
                 }
                 val bitmap = parseOpenAiImageResponse(rawBody)
                     ?: return@withContext ImageGenerationResult.Error(
-                        "Provider response did not contain a readable image.",
+                        message = "This model couldn't return an image. Pick an image model in AI Settings.",
+                        actionLabel = "Settings",
+                        action = SnackbarActionType.OPEN_AI_SETTINGS,
                     )
                 ImageGenerationResult.Success(bitmap)
             }
+        } catch (e: OutOfMemoryError) {
+            Log.e(TAG, "OOM during BYOK $providerLabel generation", e)
+            val friendly = UserFriendlyErrorMapper.fromThrowable(e, providerLabel)
+            ImageGenerationResult.Error(friendly.message, friendly.actionLabel, friendly.action)
         } catch (e: Exception) {
-            Log.e(TAG, "BYOK OpenAI-compatible generation failed", e)
-            ImageGenerationResult.Error(e.localizedMessage ?: "Provider request failed.")
+            Log.e(TAG, "BYOK $providerLabel generation failed", e)
+            val friendly = UserFriendlyErrorMapper.fromThrowable(
+                throwable = e,
+                providerName = providerLabel,
+                context = if (sourceBitmap != null) ErrorContext.PHOTO_REMIX else ErrorContext.IMAGE_GENERATION,
+                fallback = "Couldn't generate wallpaper with $providerLabel. Please try again.",
+            )
+            ImageGenerationResult.Error(friendly.message, friendly.actionLabel, friendly.action)
         }
     }
 
@@ -527,7 +692,11 @@ class ByokImageClient {
         try {
             val cleanBase = baseUrl.trim().trimEnd('/')
             if (!cleanBase.startsWith("https://")) {
-                return@withContext PromptEnhanceResult.Error("Base URL must start with https://.")
+                return@withContext PromptEnhanceResult.Error(
+                    message = "Enter a valid https:// base URL in AI Settings.",
+                    actionLabel = "Settings",
+                    action = SnackbarActionType.OPEN_AI_SETTINGS,
+                )
             }
             val body = JSONObject()
                 .put("model", model)
@@ -546,8 +715,18 @@ class ByokImageClient {
             httpClient.newCall(request).execute().use { response ->
                 val rawBody = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
+                    val errorDetail = extractApiErrorMessage(rawBody)
+                    Log.w(TAG, "OpenAI prompt enhance HTTP ${response.code}: $errorDetail")
+                    val friendly = UserFriendlyErrorMapper.fromHttpError(
+                        providerName = "OpenAI",
+                        statusCode = response.code,
+                        rawDetail = errorDetail,
+                        context = ErrorContext.PROMPT_ENHANCE,
+                    )
                     return@withContext PromptEnhanceResult.Error(
-                        "Provider error (${response.code}): ${extractApiErrorMessage(rawBody).ifBlank { response.message }}",
+                        message = friendly.message,
+                        actionLabel = friendly.actionLabel,
+                        action = friendly.action,
                     )
                 }
                 val text = JSONObject(rawBody)
@@ -558,13 +737,20 @@ class ByokImageClient {
                     ?.trim()
                     .orEmpty()
                 if (text.isBlank()) {
-                    PromptEnhanceResult.Error("Empty response from provider.")
+                    PromptEnhanceResult.Error("Couldn't refine your prompt right now. Please try again.")
                 } else {
                     PromptEnhanceResult.Success(text)
                 }
             }
         } catch (e: Exception) {
-            PromptEnhanceResult.Error(e.localizedMessage ?: "Prompt refinement failed.")
+            Log.e(TAG, "BYOK OpenAI prompt enhance failed", e)
+            val friendly = UserFriendlyErrorMapper.fromThrowable(
+                throwable = e,
+                providerName = "OpenAI",
+                context = ErrorContext.PROMPT_ENHANCE,
+                fallback = "Couldn't refine your prompt right now. Please try again.",
+            )
+            PromptEnhanceResult.Error(friendly.message, friendly.actionLabel, friendly.action)
         }
     }
 

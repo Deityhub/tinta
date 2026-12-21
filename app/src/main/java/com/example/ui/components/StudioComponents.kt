@@ -460,10 +460,40 @@ fun KromellSnackbarHost(
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         text = data.visuals.message,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = contentColor,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                    val actionLabel = data.visuals.actionLabel
+                    if (!actionLabel.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isError) {
+                                MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
+                            } else {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .clickable { data.performAction() }
+                                .testTag("snackbar_action_button"),
+                        ) {
+                            Text(
+                                text = actionLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isError) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = { data.dismiss() },
                         modifier = Modifier.testTag("snackbar_dismiss_button"),
