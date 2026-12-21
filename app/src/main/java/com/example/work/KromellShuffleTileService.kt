@@ -19,7 +19,7 @@ class KromellShuffleTileService : TileService() {
         qsTile?.let { tile ->
             tile.icon = Icon.createWithResource(this, R.drawable.ic_qs_shuffle)
             tile.state = Tile.STATE_INACTIVE
-            tile.label = "Kromell Shuffle"
+            tile.label = "Tinta Shuffle"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 tile.subtitle = "Next wallpaper"
             }

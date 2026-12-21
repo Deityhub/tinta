@@ -173,7 +173,7 @@ fun StorageManagerSheet(
             Spacer(modifier = Modifier.height(8.dp))
 
             Button(
-                onClick = { exportLauncher.launch("kromell_backup.zip") },
+                onClick = { exportLauncher.launch("tinta_backup.zip") },
                 enabled = !isBusy,
                 shape = CircleShape,
                 modifier = Modifier

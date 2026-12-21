@@ -181,7 +181,7 @@ fun KromellSplashScreen(
                 .scale(exitScale.value)
                 .offset(y = (-24).dp),
         ) {
-            // Animated K prism monogram
+            // Animated Tinta sculpted ribbon fold monogram
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.size(104.dp),
@@ -206,31 +206,37 @@ fun KromellSplashScreen(
                         style = Stroke(width = 1.dp.toPx()),
                     )
 
-                    // Left vertical crystal pillar draws top-to-bottom
+                    // First diagonal silk fold sweeps upward
                     val pillarP = pillarProgress.value.coerceIn(0f, 1f)
                     if (pillarP > 0.02f) {
-                        val startY = h * 0.25f
-                        val fullEndY = h * 0.75f
-                        drawLine(
-                            brush = Brush.verticalGradient(
+                        val backFold = Path().apply {
+                            moveTo(w * 0.25f, h * 0.62f)
+                            lineTo(w * 0.60f, h * 0.24f)
+                        }
+                        val backMeasure = PathMeasure().apply { setPath(backFold, false) }
+                        val animatedBack = Path()
+                        backMeasure.getSegment(0f, backMeasure.length * pillarP, animatedBack, true)
+                        drawPath(
+                            path = animatedBack,
+                            brush = Brush.linearGradient(
                                 colors = listOf(primary, primary.copy(alpha = 0.88f), secondary),
-                                startY = h * 0.22f,
-                                endY = h * 0.78f,
+                                start = Offset(w * 0.25f, h * 0.62f),
+                                end = Offset(w * 0.60f, h * 0.24f),
                             ),
-                            start = Offset(w * 0.31f, startY),
-                            end = Offset(w * 0.31f, startY + (fullEndY - startY) * pillarP),
-                            strokeWidth = w * 0.135f,
-                            cap = StrokeCap.Round,
+                            style = Stroke(
+                                width = w * 0.145f,
+                                cap = StrokeCap.Round,
+                            ),
                         )
                     }
 
-                    // Right refracting chevron sweeps in with PathMeasure
+                    // Front sculpted ink-ribbon fold & drop sweeps in with PathMeasure
                     val chevP = chevronProgress.value.coerceIn(0f, 1f)
                     if (chevP > 0.02f) {
                         val fullWing = Path().apply {
-                            moveTo(w * 0.69f, h * 0.25f)
-                            lineTo(w * 0.45f, h * 0.50f)
-                            lineTo(w * 0.70f, h * 0.75f)
+                            moveTo(w * 0.36f, h * 0.75f)
+                            lineTo(w * 0.74f, h * 0.32f)
+                            quadraticTo(w * 0.80f, h * 0.56f, w * 0.66f, h * 0.73f)
                         }
                         val measure = PathMeasure().apply { setPath(fullWing, false) }
                         val animatedWing = Path()
@@ -238,12 +244,12 @@ fun KromellSplashScreen(
                         drawPath(
                             path = animatedWing,
                             brush = Brush.linearGradient(
-                                colors = listOf(tertiary, secondary, tertiary),
-                                start = Offset(w * 0.44f, h * 0.24f),
-                                end = Offset(w * 0.72f, h * 0.76f),
+                                colors = listOf(secondary, tertiary, secondary),
+                                start = Offset(w * 0.36f, h * 0.75f),
+                                end = Offset(w * 0.76f, h * 0.32f),
                             ),
                             style = Stroke(
-                                width = w * 0.128f,
+                                width = w * 0.14f,
                                 cap = StrokeCap.Round,
                                 join = StrokeJoin.Round,
                             ),
@@ -270,7 +276,7 @@ fun KromellSplashScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "REFRACTED FOR YOUR SCREEN",
+                    text = "COLOR CRAFTED FOR YOUR SCREEN",
                     style = MaterialTheme.typography.labelSmall,
                     letterSpacing = 2.4.sp,
                     color = onBgMuted,

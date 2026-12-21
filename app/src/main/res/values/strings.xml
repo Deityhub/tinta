@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Kromell</string>
+    <string name="app_name">Tinta</string>
     <string name="tab_create">Create</string>
     <string name="tab_explore">Explore</string>
     <string name="tab_favorites">Library</string>
@@ -21,8 +21,8 @@
     <string name="cd_sort_wallpapers">Sort wallpapers</string>
     <string name="cd_add_to_collection">Save to collection</string>
     <string name="cd_auto_rotate">Auto-rotate wallpaper schedule</string>
-    <string name="tile_shuffle_label">Kromell Shuffle</string>
-    <string name="widget_label">Kromell Wallpaper</string>
+    <string name="tile_shuffle_label">Tinta Shuffle</string>
+    <string name="widget_label">Tinta Wallpaper</string>
     <string name="widget_description">Preview and shuffle your active wallpaper</string>
     <string name="cd_storage_manager">Storage and local backup</string>
     <string name="cd_control_hub">Open Control Hub</string>

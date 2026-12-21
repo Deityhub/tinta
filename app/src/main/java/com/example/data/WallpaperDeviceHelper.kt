@@ -281,7 +281,7 @@ class WallpaperDeviceHelper(private val context: Context) {
                 .replace(Regex("[^a-z0-9]+"), "_")
                 .trim('_')
                 .ifBlank { "wallpaper" }
-            val fileName = "kromell_${sanitizedName}${suffix}_${System.currentTimeMillis()}.png"
+            val fileName = "tinta_${sanitizedName}${suffix}_${System.currentTimeMillis()}.png"
 
             val resultMsg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
@@ -289,7 +289,7 @@ class WallpaperDeviceHelper(private val context: Context) {
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                     put(
                         MediaStore.Images.Media.RELATIVE_PATH,
-                        "${Environment.DIRECTORY_PICTURES}/Kromell",
+                        "${Environment.DIRECTORY_PICTURES}/Tinta",
                     )
                     put(MediaStore.Images.Media.IS_PENDING, 1)
                 }
@@ -310,12 +310,12 @@ class WallpaperDeviceHelper(private val context: Context) {
                     resolver.delete(uri, null, null)
                     throw e
                 }
-                if (suffix.isNotEmpty()) "Saved edited copy to Pictures/Kromell" else "Saved to Pictures/Kromell"
+                if (suffix.isNotEmpty()) "Saved edited copy to Pictures/Tinta" else "Saved to Pictures/Tinta"
             } else {
                 @Suppress("DEPRECATION")
                 val picturesDir = File(
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                    "Kromell",
+                    "Tinta",
                 ).apply { if (!exists()) mkdirs() }
                 val dest = File(picturesDir, fileName)
                 FileOutputStream(dest).use { out ->
@@ -328,7 +328,7 @@ class WallpaperDeviceHelper(private val context: Context) {
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                 }
                 context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                if (suffix.isNotEmpty()) "Saved edited copy to Pictures/Kromell" else "Saved to Pictures/Kromell"
+                if (suffix.isNotEmpty()) "Saved edited copy to Pictures/Tinta" else "Saved to Pictures/Tinta"
             }
             resultMsg
         }.onFailure { Log.e(TAG, "Download to gallery failed", it) }
@@ -641,7 +641,7 @@ class WallpaperDeviceHelper(private val context: Context) {
             Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_TEXT, "${item.title} — created with Kromell")
+                putExtra(Intent.EXTRA_TEXT, "${item.title} — created with Tinta")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }.onFailure { Log.e(TAG, "Failed to prepare share intent", it) }

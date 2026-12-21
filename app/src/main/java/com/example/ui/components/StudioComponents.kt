@@ -118,34 +118,35 @@ fun PrismLogoMark(
         val w = this.size.width
         val h = this.size.height
 
-        // Left vertical crystal pillar of the K monogram
-        drawLine(
-            brush = Brush.verticalGradient(
-                colors = listOf(primary, primary.copy(alpha = 0.85f), secondary),
-                startY = h * 0.10f,
-                endY = h * 0.90f,
-            ),
-            start = Offset(w * 0.23f, h * 0.17f),
-            end = Offset(w * 0.23f, h * 0.83f),
-            strokeWidth = w * 0.20f,
-            cap = StrokeCap.Round,
-        )
-
-        // Right refracting chevron blade of the K monogram
-        val wingPath = Path().apply {
-            moveTo(w * 0.77f, h * 0.17f)
-            lineTo(w * 0.44f, h * 0.50f)
-            lineTo(w * 0.78f, h * 0.83f)
+        // Tinta sculpted diagonal ribbon fold (cobalt -> coral -> mint)
+        val ribbonBack = Path().apply {
+            moveTo(w * 0.22f, h * 0.62f)
+            lineTo(w * 0.60f, h * 0.18f)
         }
         drawPath(
-            path = wingPath,
+            path = ribbonBack,
             brush = Brush.linearGradient(
-                colors = listOf(tertiary, secondary, tertiary),
-                start = Offset(w * 0.44f, h * 0.16f),
-                end = Offset(w * 0.80f, h * 0.84f),
+                colors = listOf(primary, secondary),
+                start = Offset(w * 0.20f, h * 0.62f),
+                end = Offset(w * 0.62f, h * 0.18f),
+            ),
+            style = Stroke(width = w * 0.21f, cap = StrokeCap.Round),
+        )
+
+        val ribbonFront = Path().apply {
+            moveTo(w * 0.36f, h * 0.80f)
+            lineTo(w * 0.78f, h * 0.34f)
+            quadraticTo(w * 0.84f, h * 0.56f, w * 0.68f, h * 0.76f)
+        }
+        drawPath(
+            path = ribbonFront,
+            brush = Brush.linearGradient(
+                colors = listOf(secondary, tertiary),
+                start = Offset(w * 0.34f, h * 0.80f),
+                end = Offset(w * 0.80f, h * 0.34f),
             ),
             style = Stroke(
-                width = w * 0.19f,
+                width = w * 0.20f,
                 cap = StrokeCap.Round,
                 join = StrokeJoin.Round,
             ),
@@ -651,7 +652,7 @@ fun ThemePickerSheet(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Personalize Kromell with Material You or curated gallery palettes.",
+                text = "Personalize Tinta with Material You or curated gallery palettes.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
