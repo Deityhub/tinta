@@ -15,16 +15,20 @@ import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
+import android.view.WindowManager
 import androidx.core.content.FileProvider
 import androidx.core.graphics.scale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -40,6 +44,8 @@ data class StorageStats(
     val generatedBytes: Long = 0L,
     val cacheBytes: Long = 0L,
 )
+
+class WallpaperBlockedBySystemException(message: String) : IOException(message)
 
 class WallpaperDeviceHelper(private val context: Context) {
     val wallpapersDir: File
@@ -215,11 +221,17 @@ class WallpaperDeviceHelper(private val context: Context) {
     suspend fun loadBitmap(item: WallpaperItem): Bitmap = withContext(Dispatchers.IO) {
         when {
             !item.localPath.isNullOrBlank() -> {
-                BitmapFactory.decodeFile(item.localPath)
+                val options = BitmapFactory.Options().apply {
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                BitmapFactory.decodeFile(item.localPath, options)
                     ?: throw IOException("Unable to read saved wallpaper file.")
             }
             item.drawableRes != null -> {
-                val options = BitmapFactory.Options().apply { inScaled = false }
+                val options = BitmapFactory.Options().apply {
+                    inScaled = false
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
                 BitmapFactory.decodeResource(context.resources, item.drawableRes, options)
                     ?: throw IOException("Unable to decode bundled wallpaper.")
             }
@@ -328,42 +340,65 @@ class WallpaperDeviceHelper(private val context: Context) {
         editParams: WallpaperEditParams = WallpaperEditParams(),
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val sourceBitmap = loadBitmap(item)
             val wallpaperManager = WallpaperManager.getInstance(context)
-            val metrics = context.resources.displayMetrics
-            val screenW = metrics.widthPixels.coerceAtLeast(1080)
-            val screenH = metrics.heightPixels.coerceAtLeast(1920)
+            ensureWallpaperAllowed(wallpaperManager)
+
+            val sourceBitmap = loadBitmap(item)
+            val (screenW, screenH) = resolveScreenDimensions()
 
             if (target == WallpaperTarget.PAIRED) {
-                val lockBitmap = processBitmapForWallpaper(sourceBitmap, screenW, screenH, editParams)
+                val lockBitmap = ensureSoftwareArgb8888(
+                    processBitmapForWallpaper(sourceBitmap, screenW, screenH, editParams),
+                )
                 val homeParams = editParams.copy(
                     blurRadius = max(editParams.blurRadius, 12),
                     dimAlpha = max(editParams.dimAlpha, 0.16f),
                 )
-                val homeBitmap = processBitmapForWallpaper(sourceBitmap, screenW, screenH, homeParams)
+                val homeBitmap = ensureSoftwareArgb8888(
+                    processBitmapForWallpaper(sourceBitmap, screenW, screenH, homeParams),
+                )
 
-                wallpaperManager.setBitmap(lockBitmap, null, true, WallpaperManager.FLAG_LOCK)
-                wallpaperManager.setBitmap(homeBitmap, null, true, WallpaperManager.FLAG_SYSTEM)
+                val lockApplied = applyBitmapToFlag(wallpaperManager, lockBitmap, WallpaperManager.FLAG_LOCK)
+                val homeApplied = applyBitmapToFlag(wallpaperManager, homeBitmap, WallpaperManager.FLAG_SYSTEM)
+                if (!lockApplied || !homeApplied) {
+                    if (lockBitmap !== sourceBitmap) lockBitmap.recycle()
+                    if (homeBitmap !== sourceBitmap) homeBitmap.recycle()
+                    throw WallpaperBlockedBySystemException(
+                        "Opening system wallpaper picker to finish applying on this device.",
+                    )
+                }
                 saveWidgetPreview(lockBitmap)
 
                 if (lockBitmap !== sourceBitmap) lockBitmap.recycle()
                 if (homeBitmap !== sourceBitmap) homeBitmap.recycle()
                 "Paired: crisp Lock Screen & soft Home Screen"
             } else {
-                val processedBitmap = processBitmapForWallpaper(
-                    source = sourceBitmap,
-                    targetW = screenW,
-                    targetH = screenH,
-                    editParams = editParams,
+                val processedBitmap = ensureSoftwareArgb8888(
+                    processBitmapForWallpaper(
+                        source = sourceBitmap,
+                        targetW = screenW,
+                        targetH = screenH,
+                        editParams = editParams,
+                    ),
                 )
-                val flags = when (target) {
-                    WallpaperTarget.HOME -> WallpaperManager.FLAG_SYSTEM
-                    WallpaperTarget.LOCK -> WallpaperManager.FLAG_LOCK
+
+                val applied = when (target) {
+                    WallpaperTarget.HOME -> applyBitmapToFlag(wallpaperManager, processedBitmap, WallpaperManager.FLAG_SYSTEM)
+                    WallpaperTarget.LOCK -> applyBitmapToFlag(wallpaperManager, processedBitmap, WallpaperManager.FLAG_LOCK)
                     WallpaperTarget.BOTH, WallpaperTarget.PAIRED -> {
-                        WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
+                        // Apply Home and Lock sequentially rather than combined bitmask for Samsung One UI / Android 14+ reliability.
+                        val homeOk = applyBitmapToFlag(wallpaperManager, processedBitmap, WallpaperManager.FLAG_SYSTEM)
+                        val lockOk = applyBitmapToFlag(wallpaperManager, processedBitmap, WallpaperManager.FLAG_LOCK)
+                        homeOk && lockOk
                     }
                 }
-                wallpaperManager.setBitmap(processedBitmap, null, true, flags)
+                if (!applied) {
+                    if (processedBitmap !== sourceBitmap) processedBitmap.recycle()
+                    throw WallpaperBlockedBySystemException(
+                        "Opening system wallpaper picker to finish applying on this device.",
+                    )
+                }
+
                 saveWidgetPreview(processedBitmap)
 
                 if (processedBitmap !== sourceBitmap) {
@@ -384,19 +419,34 @@ class WallpaperDeviceHelper(private val context: Context) {
         homeItem: WallpaperItem,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val metrics = context.resources.displayMetrics
-            val screenW = metrics.widthPixels.coerceAtLeast(1080)
-            val screenH = metrics.heightPixels.coerceAtLeast(1920)
             val wallpaperManager = WallpaperManager.getInstance(context)
+            ensureWallpaperAllowed(wallpaperManager)
+
+            val (screenW, screenH) = resolveScreenDimensions()
 
             val lockSrc = loadBitmap(lockItem)
             val homeSrc = loadBitmap(homeItem)
 
-            val lockFinal = processBitmapForWallpaper(lockSrc, screenW, screenH, WallpaperEditParams())
-            val homeFinal = processBitmapForWallpaper(homeSrc, screenW, screenH, WallpaperEditParams())
+            val lockFinal = ensureSoftwareArgb8888(
+                processBitmapForWallpaper(lockSrc, screenW, screenH, WallpaperEditParams()),
+            )
+            val homeFinal = ensureSoftwareArgb8888(
+                processBitmapForWallpaper(homeSrc, screenW, screenH, WallpaperEditParams()),
+            )
 
-            wallpaperManager.setBitmap(lockFinal, null, true, WallpaperManager.FLAG_LOCK)
-            wallpaperManager.setBitmap(homeFinal, null, true, WallpaperManager.FLAG_SYSTEM)
+            val lockApplied = applyBitmapToFlag(wallpaperManager, lockFinal, WallpaperManager.FLAG_LOCK)
+            val homeApplied = applyBitmapToFlag(wallpaperManager, homeFinal, WallpaperManager.FLAG_SYSTEM)
+            if (!lockApplied || !homeApplied) {
+                if (lockFinal !== lockSrc) lockFinal.recycle()
+                if (homeFinal !== homeSrc) homeFinal.recycle()
+                if (lockSrc !== homeSrc) {
+                    lockSrc.recycle()
+                    homeSrc.recycle()
+                }
+                throw WallpaperBlockedBySystemException(
+                    "Opening system wallpaper picker to finish applying this pair.",
+                )
+            }
             saveWidgetPreview(lockFinal)
 
             if (lockFinal !== lockSrc) lockFinal.recycle()
@@ -407,6 +457,111 @@ class WallpaperDeviceHelper(private val context: Context) {
             }
             "Applied Lock & Home companion pair"
         }.onFailure { Log.e(TAG, "Failed to set wallpaper pair", it) }
+    }
+
+    suspend fun buildSystemWallpaperIntent(
+        item: WallpaperItem,
+        editParams: WallpaperEditParams = WallpaperEditParams(),
+    ): Result<Intent> = withContext(Dispatchers.IO) {
+        runCatching {
+            val source = loadBitmap(item)
+            val (screenW, screenH) = resolveScreenDimensions()
+            val processed = ensureSoftwareArgb8888(
+                processBitmapForWallpaper(source, screenW, screenH, editParams),
+            )
+            val destFile = File(shareCacheDir, "apply_${item.id}_${System.currentTimeMillis()}.png")
+            FileOutputStream(destFile).use { out ->
+                if (!processed.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                    throw IOException("Could not encode wallpaper for system picker.")
+                }
+            }
+            if (processed !== source) processed.recycle()
+            if (!source.isRecycled) source.recycle()
+
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                destFile,
+            )
+            val wm = WallpaperManager.getInstance(context)
+            runCatching {
+                wm.getCropAndSetWallpaperIntent(uri).apply {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            }.getOrElse {
+                Intent(Intent.ACTION_ATTACH_DATA).apply {
+                    setDataAndType(uri, "image/png")
+                    putExtra("mimeType", "image/png")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            }
+        }.onFailure { Log.e(TAG, "Failed to prepare system wallpaper picker intent", it) }
+    }
+
+    private fun ensureWallpaperAllowed(wallpaperManager: WallpaperManager) {
+        if (!wallpaperManager.isWallpaperSupported) {
+            throw IOException("Wallpapers are not supported on this user profile.")
+        }
+        if (!wallpaperManager.isSetWallpaperAllowed) {
+            throw IOException("Setting wallpapers is restricted on this device.")
+        }
+    }
+
+    private fun resolveScreenDimensions(): Pair<Int, Int> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = runCatching {
+                val wm = context.getSystemService(WindowManager::class.java)
+                wm?.maximumWindowMetrics?.bounds
+            }.getOrNull()
+            if (bounds != null && bounds.width() > 0 && bounds.height() > 0) {
+                return clampWallpaperSize(bounds.width(), bounds.height())
+            }
+        }
+        val metrics = context.resources.displayMetrics
+        return clampWallpaperSize(metrics.widthPixels, metrics.heightPixels)
+    }
+
+    private fun clampWallpaperSize(rawW: Int, rawH: Int): Pair<Int, Int> {
+        val w = rawW.coerceAtLeast(1080)
+        val h = rawH.coerceAtLeast(1920)
+        val maxSide = max(w, h)
+        if (maxSide <= 3840) return w to h
+        val scale = 3840f / maxSide.toFloat()
+        return ((w * scale).toInt().coerceAtLeast(1)) to ((h * scale).toInt().coerceAtLeast(1))
+    }
+
+    private fun applyBitmapToFlag(
+        wallpaperManager: WallpaperManager,
+        bitmap: Bitmap,
+        flag: Int,
+    ): Boolean {
+        val fullHint = Rect(0, 0, bitmap.width, bitmap.height)
+        val directId = runCatching {
+            wallpaperManager.setBitmap(bitmap, null, true, flag)
+        }.onFailure {
+            Log.w(TAG, "setBitmap(null) threw for flag=$flag", it)
+        }.getOrDefault(0)
+        if (directId > 0) return true
+
+        val croppedId = runCatching {
+            wallpaperManager.setBitmap(bitmap, fullHint, true, flag)
+        }.onFailure {
+            Log.w(TAG, "setBitmap(fullHint) threw for flag=$flag", it)
+        }.getOrDefault(0)
+        if (croppedId > 0) return true
+
+        val pngBytes = ByteArrayOutputStream().use { out ->
+            if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) out.toByteArray() else null
+        } ?: return false
+
+        val streamId = runCatching {
+            ByteArrayInputStream(pngBytes).use { input ->
+                wallpaperManager.setStream(input, null, true, flag)
+            }
+        }.onFailure {
+            Log.w(TAG, "setStream threw for flag=$flag", it)
+        }.getOrDefault(0)
+        return streamId > 0
     }
 
     suspend fun prepareOutpaintCanvas(

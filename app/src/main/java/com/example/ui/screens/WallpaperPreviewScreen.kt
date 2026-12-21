@@ -120,6 +120,7 @@ fun WallpaperPreviewScreen(
     onSaveEditConfig: (WallpaperEditParams) -> Unit,
     onSaveEditedCopy: (WallpaperEditParams) -> Unit,
     onApplyWallpaper: (WallpaperTarget, WallpaperEditParams) -> Unit,
+    onOpenSystemWallpaperPicker: (WallpaperEditParams) -> Unit = {},
     onGenerateVariations: () -> Unit,
     onExpandToFit: () -> Unit,
     onUsePaletteInStudio: (List<String>) -> Unit,
@@ -550,6 +551,7 @@ fun WallpaperPreviewScreen(
         SetWallpaperSheet(
             isApplying = isApplying,
             onSelectTarget = { target -> onApplyWallpaper(target, editParams) },
+            onOpenSystemPicker = { onOpenSystemWallpaperPicker(editParams) },
             onDismiss = { showApplySheet = false },
         )
     }

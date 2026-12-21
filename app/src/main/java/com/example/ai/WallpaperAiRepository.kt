@@ -23,6 +23,22 @@ sealed interface PromptEnhanceResult {
     data class Error(val message: String) : PromptEnhanceResult
 }
 
+data class RemoteModelOption(
+    val id: String,
+    val displayName: String,
+    val badge: String = "",
+    val isRecommendedImageModel: Boolean = false,
+)
+
+sealed interface ConnectionTestResult {
+    data class Success(
+        val message: String,
+        val models: List<RemoteModelOption>,
+    ) : ConnectionTestResult
+
+    data class Error(val message: String) : ConnectionTestResult
+}
+
 /**
  * Pure BYOK wallpaper AI repository. Every request uses the end user's own
  * API key and chosen provider — no shared backend or Firebase project.
@@ -30,6 +46,15 @@ sealed interface PromptEnhanceResult {
 class WallpaperAiRepository(
     private val byokClient: ByokImageClient = ByokImageClient(),
 ) {
+    suspend fun testAndFetchModels(
+        provider: AiProviderType,
+        apiKey: String,
+        customBaseUrl: String = "",
+    ): ConnectionTestResult = byokClient.testAndFetchModels(
+        provider = provider,
+        apiKey = apiKey,
+        customBaseUrl = customBaseUrl,
+    )
     suspend fun generateWallpaper(
         config: AiProviderConfig,
         userPrompt: String,

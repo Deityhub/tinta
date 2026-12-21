@@ -48,6 +48,43 @@ class ByokImageClient {
                 return@withContext ImageGenerationResult.Error("Enter your Gemini API key in AI Engine & BYOK first.")
             }
             val safeModel = model.trim().ifBlank { AiProviderType.GEMINI_BYOK.defaultImageModel }
+
+            if (safeModel.startsWith("imagen", ignoreCase = true)) {
+                if (sourceBitmap != null) {
+                    return@withContext ImageGenerationResult.Error(
+                        "Photo remix requires a Gemini multimodal image model such as gemini-2.5-flash-image.",
+                    )
+                }
+                val predictEndpoint = "https://generativelanguage.googleapis.com/v1beta/models/$safeModel:predict"
+                val body = JSONObject()
+                    .put("instances", JSONArray().put(JSONObject().put("prompt", prompt)))
+                    .put(
+                        "parameters",
+                        JSONObject()
+                            .put("sampleCount", 1)
+                            .put("aspectRatio", aspect.apiRatio),
+                    )
+                val request = Request.Builder()
+                    .url(predictEndpoint)
+                    .addHeader("x-goog-api-key", apiKey.trim())
+                    .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+                    .build()
+                httpClient.newCall(request).execute().use { response ->
+                    val rawBody = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        val errorDetail = extractApiErrorMessage(rawBody)
+                        return@withContext ImageGenerationResult.Error(
+                            "Gemini API error (${response.code}): ${errorDetail.ifBlank { response.message }}",
+                        )
+                    }
+                    val bitmap = parseImagenPredictResponse(rawBody)
+                        ?: return@withContext ImageGenerationResult.Error(
+                            "Imagen responded without a readable image.",
+                        )
+                    return@withContext ImageGenerationResult.Success(bitmap)
+                }
+            }
+
             val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$safeModel:generateContent"
 
             val partsArray = JSONArray()
@@ -95,6 +132,130 @@ class ByokImageClient {
         } catch (e: Exception) {
             Log.e(TAG, "BYOK Gemini generation failed", e)
             ImageGenerationResult.Error(e.localizedMessage ?: "Gemini API request failed.")
+        }
+    }
+
+    suspend fun testAndFetchModels(
+        provider: AiProviderType,
+        apiKey: String,
+        customBaseUrl: String = "",
+    ): ConnectionTestResult = withContext(Dispatchers.IO) {
+        try {
+            val cleanKey = apiKey.trim()
+            if (cleanKey.isBlank()) {
+                return@withContext ConnectionTestResult.Error("Enter an API key first to test and fetch models.")
+            }
+            when (provider) {
+                AiProviderType.GEMINI_BYOK -> {
+                    val request = Request.Builder()
+                        .url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100")
+                        .addHeader("x-goog-api-key", cleanKey)
+                        .get()
+                        .build()
+                    executeModelsRequest(provider, request, "Gemini API")
+                }
+                AiProviderType.OPENAI_BYOK -> {
+                    val request = Request.Builder()
+                        .url("https://api.openai.com/v1/models")
+                        .addHeader("Authorization", "Bearer $cleanKey")
+                        .get()
+                        .build()
+                    executeModelsRequest(provider, request, "OpenAI")
+                }
+                AiProviderType.TOGETHER_BYOK -> {
+                    val request = Request.Builder()
+                        .url("https://api.together.ai/v1/models")
+                        .addHeader("Authorization", "Bearer $cleanKey")
+                        .get()
+                        .build()
+                    executeModelsRequest(provider, request, "Together AI")
+                }
+                AiProviderType.XAI_BYOK -> {
+                    val imgRequest = Request.Builder()
+                        .url("https://api.x.ai/v1/image-generation-models")
+                        .addHeader("Authorization", "Bearer $cleanKey")
+                        .get()
+                        .build()
+                    httpClient.newCall(imgRequest).execute().use { resp ->
+                        val raw = resp.body?.string().orEmpty()
+                        if (resp.isSuccessful) {
+                            val parsed = parseProviderModelsResponse(provider, raw)
+                            if (parsed.isNotEmpty()) {
+                                return@withContext ConnectionTestResult.Success(
+                                    message = "xAI key verified · ${parsed.size} model${if (parsed.size == 1) "" else "s"} ready",
+                                    models = parsed,
+                                )
+                            }
+                        } else if (resp.code == 401 || resp.code == 403) {
+                            val detail = extractApiErrorMessage(raw)
+                            return@withContext ConnectionTestResult.Error(
+                                "xAI rejected this key (${resp.code}): ${detail.ifBlank { resp.message }}",
+                            )
+                        }
+                    }
+                    val fallbackRequest = Request.Builder()
+                        .url("https://api.x.ai/v1/models")
+                        .addHeader("Authorization", "Bearer $cleanKey")
+                        .get()
+                        .build()
+                    executeModelsRequest(provider, fallbackRequest, "xAI")
+                }
+                AiProviderType.CUSTOM_BYOK -> {
+                    val cleanBase = customBaseUrl.trim().trimEnd('/')
+                    if (!cleanBase.startsWith("https://")) {
+                        return@withContext ConnectionTestResult.Error(
+                            "Enter a valid https:// Base URL before testing your custom endpoint.",
+                        )
+                    }
+                    val request = Request.Builder()
+                        .url("$cleanBase/models")
+                        .addHeader("Authorization", "Bearer $cleanKey")
+                        .get()
+                        .build()
+                    executeModelsRequest(provider, request, "Custom endpoint")
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Connection test failed for $provider", e)
+            ConnectionTestResult.Error(e.localizedMessage ?: "Network error while verifying API key.")
+        }
+    }
+
+    private fun executeModelsRequest(
+        provider: AiProviderType,
+        request: Request,
+        providerLabel: String,
+    ): ConnectionTestResult {
+        httpClient.newCall(request).execute().use { response ->
+            val rawBody = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val detail = extractApiErrorMessage(rawBody)
+                val prefix = if (response.code == 401 || response.code == 403) {
+                    "$providerLabel rejected this key (${response.code})"
+                } else {
+                    "$providerLabel error (${response.code})"
+                }
+                return ConnectionTestResult.Error(
+                    "$prefix: ${detail.ifBlank { response.message }}",
+                )
+            }
+            val models = parseProviderModelsResponse(provider, rawBody)
+            if (models.isEmpty()) {
+                return ConnectionTestResult.Success(
+                    message = "$providerLabel key verified, but no models were listed.",
+                    models = emptyList(),
+                )
+            }
+            val imageCount = models.count { it.isRecommendedImageModel }
+            val summary = if (imageCount > 0) {
+                "$providerLabel key verified · $imageCount image model${if (imageCount == 1) "" else "s"} (${models.size} total)"
+            } else {
+                "$providerLabel key verified · ${models.size} models fetched"
+            }
+            return ConnectionTestResult.Success(
+                message = summary,
+                models = models,
+            )
         }
     }
 
@@ -476,11 +637,209 @@ class ByokImageClient {
         return bitmap.scale(targetW, targetH)
     }
 
+    private fun parseImagenPredictResponse(rawJson: String): Bitmap? {
+        val predictions = JSONObject(rawJson).optJSONArray("predictions") ?: return null
+        for (i in 0 until predictions.length()) {
+            val b64 = predictions.optJSONObject(i)?.optString("bytesBase64Encoded")
+            if (!b64.isNullOrBlank()) {
+                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (bitmap != null) return bitmap
+            }
+        }
+        return null
+    }
+
     private fun extractApiErrorMessage(rawBody: String): String = runCatching {
         val json = JSONObject(rawBody)
         json.optJSONObject("error")?.optString("message")
             ?: json.optString("message")
     }.getOrDefault("").orEmpty()
+}
+
+internal fun parseProviderModelsResponse(
+    provider: AiProviderType,
+    rawJson: String,
+): List<RemoteModelOption> {
+    val trimmed = rawJson.trim()
+    if (trimmed.isEmpty()) return emptyList()
+
+    val entries: List<JSONObject> = runCatching {
+        when {
+            trimmed.startsWith("[") -> {
+                val arr = JSONArray(trimmed)
+                List(arr.length()) { arr.optJSONObject(it) }.filterNotNull()
+            }
+            else -> {
+                val root = JSONObject(trimmed)
+                val arr = root.optJSONArray("models")
+                    ?: root.optJSONArray("data")
+                    ?: JSONArray()
+                List(arr.length()) { arr.optJSONObject(it) }.filterNotNull()
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    val rawOptions = entries.mapNotNull { obj ->
+        when (provider) {
+            AiProviderType.GEMINI_BYOK -> {
+                val rawName = obj.optString("name").ifBlank { obj.optString("id") }.trim()
+                val id = rawName.removePrefix("models/")
+                if (id.isBlank()) return@mapNotNull null
+                val lower = id.lowercase()
+                if (lower.contains("embedding") || lower.contains("aqa") ||
+                    lower.contains("tts") || lower.contains("veo") ||
+                    lower.contains("robotics") || lower.contains("computer-use")
+                ) {
+                    return@mapNotNull null
+                }
+                val methods = obj.optJSONArray("supportedGenerationMethods")
+                val methodList = if (methods != null) {
+                    List(methods.length()) { methods.optString(it) }
+                } else {
+                    emptyList()
+                }
+                val supportsGen = methodList.isEmpty() ||
+                    methodList.any { it == "generateContent" || it == "predict" }
+                if (!supportsGen) return@mapNotNull null
+
+                val isImage = lower.contains("image") || lower.contains("imagen")
+                val displayName = obj.optString("displayName").ifBlank { id }
+                RemoteModelOption(
+                    id = id,
+                    displayName = displayName,
+                    badge = if (isImage) "Image" else "Gemini",
+                    isRecommendedImageModel = isImage,
+                )
+            }
+            AiProviderType.OPENAI_BYOK -> {
+                val id = obj.optString("id").trim()
+                if (id.isBlank()) return@mapNotNull null
+                val lower = id.lowercase()
+                if (lower.contains("embedding") || lower.contains("whisper") ||
+                    lower.contains("tts") || lower.contains("moderation") ||
+                    lower.contains("transcribe")
+                ) {
+                    return@mapNotNull null
+                }
+                val isImage = lower.startsWith("gpt-image") ||
+                    lower.startsWith("chatgpt-image") ||
+                    lower.startsWith("dall-e")
+                RemoteModelOption(
+                    id = id,
+                    displayName = id,
+                    badge = if (isImage) "Image" else "",
+                    isRecommendedImageModel = isImage,
+                )
+            }
+            AiProviderType.TOGETHER_BYOK -> {
+                val id = obj.optString("id").trim()
+                if (id.isBlank()) return@mapNotNull null
+                val type = obj.optString("type").trim()
+                val lower = id.lowercase()
+                val isImage = type.equals("image", ignoreCase = true) ||
+                    lower.contains("flux") ||
+                    lower.contains("stable-diffusion") ||
+                    lower.contains("sdxl") ||
+                    lower.contains("imagen") ||
+                    lower.contains("ideogram") ||
+                    lower.contains("recraft") ||
+                    lower.contains("image")
+                if (type.isNotBlank() && !type.equals("image", ignoreCase = true) && !isImage) {
+                    return@mapNotNull null
+                }
+                val displayName = obj.optString("display_name")
+                    .ifBlank { obj.optString("displayName") }
+                    .ifBlank { id.substringAfterLast('/') }
+                RemoteModelOption(
+                    id = id,
+                    displayName = displayName,
+                    badge = when {
+                        lower.contains("flux") -> "FLUX"
+                        isImage -> "Image"
+                        else -> type
+                    },
+                    isRecommendedImageModel = isImage,
+                )
+            }
+            AiProviderType.XAI_BYOK -> {
+                val id = obj.optString("id").ifBlank { obj.optString("name") }.trim()
+                if (id.isBlank()) return@mapNotNull null
+                val lower = id.lowercase()
+                val isImage = lower.contains("imagine") || lower.contains("image")
+                RemoteModelOption(
+                    id = id,
+                    displayName = id,
+                    badge = if (isImage) "Image" else "",
+                    isRecommendedImageModel = isImage,
+                )
+            }
+            AiProviderType.CUSTOM_BYOK -> {
+                val id = obj.optString("id").ifBlank { obj.optString("name") }.trim()
+                if (id.isBlank()) return@mapNotNull null
+                val lower = id.lowercase()
+                val isImage = lower.contains("flux") ||
+                    lower.contains("image") ||
+                    lower.contains("imagine") ||
+                    lower.contains("imagen") ||
+                    lower.contains("sdxl") ||
+                    lower.contains("diffusion") ||
+                    lower.contains("dall") ||
+                    lower.contains("recraft")
+                val displayName = obj.optString("display_name")
+                    .ifBlank { obj.optString("displayName") }
+                    .ifBlank { id }
+                RemoteModelOption(
+                    id = id,
+                    displayName = displayName,
+                    badge = if (isImage) "Image" else "",
+                    isRecommendedImageModel = isImage,
+                )
+            }
+        }
+    }
+
+    return rawOptions
+        .distinctBy { it.id }
+        .sortedWith(
+            compareByDescending<RemoteModelOption> { it.isRecommendedImageModel }
+                .thenBy { modelPreferenceRank(provider, it.id) }
+                .thenBy { it.displayName.lowercase() },
+        )
+}
+
+private fun modelPreferenceRank(provider: AiProviderType, id: String): Int {
+    val lower = id.lowercase()
+    return when (provider) {
+        AiProviderType.GEMINI_BYOK -> when {
+            lower == "gemini-2.5-flash-image" -> 0
+            lower.contains("3") && lower.contains("image") -> 1
+            lower.contains("image") -> 2
+            lower.contains("imagen") -> 3
+            else -> 10
+        }
+        AiProviderType.OPENAI_BYOK -> when {
+            lower == "gpt-image-1.5" -> 0
+            lower == "gpt-image-1" -> 1
+            lower.startsWith("gpt-image") -> 2
+            lower == "dall-e-3" -> 3
+            lower.startsWith("dall-e") -> 4
+            else -> 10
+        }
+        AiProviderType.TOGETHER_BYOK -> when {
+            lower.contains("flux.1-schnell") -> 0
+            lower.contains("flux.1.1-pro") -> 1
+            lower.contains("flux.1-dev") -> 2
+            lower.contains("flux") -> 3
+            else -> 10
+        }
+        AiProviderType.XAI_BYOK -> when {
+            lower.contains("grok-imagine-image") -> 0
+            lower.contains("imagine") -> 1
+            else -> 10
+        }
+        AiProviderType.CUSTOM_BYOK -> if (lower.contains("flux") || lower.contains("image")) 0 else 5
+    }
 }
 
 fun AiProviderConfig.summaryLabel(): String = when (activeProvider) {

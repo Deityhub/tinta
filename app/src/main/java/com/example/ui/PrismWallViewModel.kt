@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.ai.ConnectionTestResult
 import com.example.ai.ImageGenerationResult
 import com.example.ai.PromptEnhanceResult
 import com.example.ai.WallpaperAiRepository
@@ -47,6 +48,7 @@ import com.example.data.ThemeMode
 import com.example.data.ThemePreferencesRepository
 import com.example.data.ThemeSettings
 import com.example.data.WallpaperAspect
+import com.example.data.WallpaperBlockedBySystemException
 import com.example.data.WallpaperDeviceHelper
 import com.example.data.WallpaperEditParams
 import com.example.data.WallpaperItem
@@ -55,6 +57,7 @@ import com.example.data.WallpaperResolution
 import com.example.data.WallpaperSortOrder
 import com.example.data.WallpaperStyle
 import com.example.data.WallpaperTarget
+import com.example.ui.components.ProviderConnectionUiStatus
 import com.example.ui.components.VariationsState
 import com.example.work.KromellWidgetProvider
 import com.example.work.WallpaperRotationScheduler
@@ -146,6 +149,7 @@ data class StudioUiState(
 sealed interface UiEvent {
     data class ShowMessage(val message: String, val isError: Boolean = false) : UiEvent
     data class ShareWallpaper(val intent: Intent) : UiEvent
+    data class LaunchSystemWallpaperPicker(val intent: Intent) : UiEvent
 }
 
 class PrismWallViewModel(
@@ -230,6 +234,11 @@ class PrismWallViewModel(
 
     private val _isSavingAiConfig = MutableStateFlow(false)
     val isSavingAiConfig: StateFlow<Boolean> = _isSavingAiConfig.asStateFlow()
+
+    private val _aiConnectionStatuses =
+        MutableStateFlow<Map<AiProviderType, ProviderConnectionUiStatus>>(emptyMap())
+    val aiConnectionStatuses: StateFlow<Map<AiProviderType, ProviderConnectionUiStatus>> =
+        _aiConnectionStatuses.asStateFlow()
 
     private val _isExpandingToFit = MutableStateFlow(false)
     val isExpandingToFit: StateFlow<Boolean> = _isExpandingToFit.asStateFlow()
@@ -483,12 +492,51 @@ class PrismWallViewModel(
         }
     }
 
+    fun testAiProviderAndFetchModels(
+        provider: AiProviderType,
+        apiKey: String,
+        customBaseUrl: String = "",
+    ) {
+        if (_aiConnectionStatuses.value[provider]?.isTesting == true) return
+        viewModelScope.launch {
+            _aiConnectionStatuses.update { map ->
+                map + (provider to (map[provider] ?: ProviderConnectionUiStatus()).copy(isTesting = true))
+            }
+            when (val result = aiRepository.testAndFetchModels(provider, apiKey, customBaseUrl)) {
+                is ConnectionTestResult.Success -> {
+                    _aiConnectionStatuses.update { map ->
+                        map + (
+                            provider to ProviderConnectionUiStatus(
+                                isTesting = false,
+                                message = result.message,
+                                isError = false,
+                                fetchedModels = result.models,
+                            )
+                            )
+                    }
+                }
+                is ConnectionTestResult.Error -> {
+                    _aiConnectionStatuses.update { map ->
+                        map + (
+                            provider to (map[provider] ?: ProviderConnectionUiStatus()).copy(
+                                isTesting = false,
+                                message = result.message,
+                                isError = true,
+                            )
+                            )
+                    }
+                }
+            }
+        }
+    }
+
     fun clearAiProviderKey(provider: AiProviderType) {
         viewModelScope.launch {
             _isSavingAiConfig.value = true
             runCatching {
                 aiProviderPreferences.clearKeyFor(provider)
             }.onSuccess {
+                _aiConnectionStatuses.update { it - provider }
                 _events.tryEmit(UiEvent.ShowMessage("Removed saved key for ${provider.displayName}"))
             }.onFailure { err ->
                 _events.tryEmit(
@@ -1617,9 +1665,38 @@ class PrismWallViewModel(
                     _events.tryEmit(UiEvent.ShowMessage(msg))
                 },
                 onFailure = { err ->
+                    if (err is WallpaperBlockedBySystemException) {
+                        openSystemWallpaperPicker(item, editParams)
+                    } else {
+                        _events.tryEmit(
+                            UiEvent.ShowMessage(
+                                err.localizedMessage ?: "Could not set wallpaper.",
+                                isError = true,
+                            ),
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun openSystemWallpaperPicker(
+        item: WallpaperItem,
+        editParams: WallpaperEditParams = WallpaperEditParams(),
+    ) {
+        if (_isApplying.value) return
+        viewModelScope.launch {
+            _isApplying.value = true
+            val intentResult = deviceHelper.buildSystemWallpaperIntent(item, editParams)
+            _isApplying.value = false
+            intentResult.fold(
+                onSuccess = { intent ->
+                    _events.tryEmit(UiEvent.LaunchSystemWallpaperPicker(intent))
+                },
+                onFailure = { err ->
                     _events.tryEmit(
                         UiEvent.ShowMessage(
-                            err.localizedMessage ?: "Could not set wallpaper.",
+                            err.localizedMessage ?: "Could not open system wallpaper picker.",
                             isError = true,
                         ),
                     )
@@ -1679,8 +1756,10 @@ class PrismWallViewModel(
         val current = _studioState.value
         viewModelScope.launch {
             _isApplying.value = true
+            var renderedHero: WallpaperItem? = null
             val result = runCatching {
                 val hero = renderAndSaveLiveDesign(current, calmHomeVariant = false)
+                renderedHero = hero
                 val msg = deviceHelper.setDeviceWallpaper(hero, target, WallpaperEditParams()).getOrThrow()
                 hero to msg
             }
@@ -1694,12 +1773,17 @@ class PrismWallViewModel(
                     _events.tryEmit(UiEvent.ShowMessage(msg))
                 },
                 onFailure = { err ->
-                    _events.tryEmit(
-                        UiEvent.ShowMessage(
-                            err.localizedMessage ?: "Could not set wallpaper.",
-                            isError = true,
-                        ),
-                    )
+                    val hero = renderedHero
+                    if (err is WallpaperBlockedBySystemException && hero != null) {
+                        openSystemWallpaperPicker(hero, WallpaperEditParams())
+                    } else {
+                        _events.tryEmit(
+                            UiEvent.ShowMessage(
+                                err.localizedMessage ?: "Could not set wallpaper.",
+                                isError = true,
+                            ),
+                        )
+                    }
                 },
             )
         }

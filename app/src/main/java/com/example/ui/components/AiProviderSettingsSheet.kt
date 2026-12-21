@@ -3,7 +3,6 @@ package com.example.ui.components
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +63,8 @@ import com.example.data.AiProviderType
 fun AiProviderSettingsSheet(
     currentConfig: AiProviderConfig,
     isSaving: Boolean,
+    connectionStatuses: Map<AiProviderType, ProviderConnectionUiStatus>,
+    onTestAndFetchModels: (provider: AiProviderType, apiKey: String, customBaseUrl: String) -> Unit,
     onSaveConfig: (AiProviderConfig) -> Unit,
     onClearKey: (AiProviderType) -> Unit,
     onDismiss: () -> Unit,
@@ -81,6 +83,31 @@ fun AiProviderSettingsSheet(
     var customBaseUrl by remember(currentConfig) { mutableStateOf(currentConfig.customBaseUrl) }
     var customKey by remember(currentConfig) { mutableStateOf(currentConfig.customApiKey) }
     var customModel by remember(currentConfig) { mutableStateOf(currentConfig.customModel) }
+
+    val activeStatus = connectionStatuses[selectedProvider] ?: ProviderConnectionUiStatus()
+
+    LaunchedEffect(activeStatus.fetchedModels, selectedProvider) {
+        val fetched = activeStatus.fetchedModels
+        if (fetched.isNotEmpty()) {
+            val currentModel = when (selectedProvider) {
+                AiProviderType.GEMINI_BYOK -> geminiModel
+                AiProviderType.OPENAI_BYOK -> openAiModel
+                AiProviderType.TOGETHER_BYOK -> togetherModel
+                AiProviderType.XAI_BYOK -> xAiModel
+                AiProviderType.CUSTOM_BYOK -> customModel
+            }.trim()
+            if (currentModel.isBlank() || fetched.none { it.id == currentModel }) {
+                val recommended = fetched.firstOrNull { it.isRecommendedImageModel } ?: fetched.first()
+                when (selectedProvider) {
+                    AiProviderType.GEMINI_BYOK -> geminiModel = recommended.id
+                    AiProviderType.OPENAI_BYOK -> openAiModel = recommended.id
+                    AiProviderType.TOGETHER_BYOK -> togetherModel = recommended.id
+                    AiProviderType.XAI_BYOK -> xAiModel = recommended.id
+                    AiProviderType.CUSTOM_BYOK -> customModel = recommended.id
+                }
+            }
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -233,21 +260,17 @@ fun AiProviderSettingsSheet(
                         },
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    ModelPresetChips(
-                        presets = listOf("gemini-2.5-flash-image", "gemini-3-pro-image-preview"),
-                        selected = geminiModel,
-                        onSelect = { geminiModel = it },
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = geminiModel,
-                        onValueChange = { geminiModel = it },
-                        label = { Text("Image Model ID") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("gemini_model_input"),
+                    AiModelSelectorSection(
+                        provider = AiProviderType.GEMINI_BYOK,
+                        apiKey = geminiKey,
+                        customBaseUrl = "",
+                        selectedModel = geminiModel,
+                        modelInputTag = "gemini_model_input",
+                        connectionStatus = activeStatus,
+                        onTestAndFetch = {
+                            onTestAndFetchModels(AiProviderType.GEMINI_BYOK, geminiKey, "")
+                        },
+                        onSelectModel = { geminiModel = it },
                     )
                     if (geminiKey.isNotBlank()) {
                         Spacer(modifier = Modifier.height(8.dp))
@@ -278,21 +301,17 @@ fun AiProviderSettingsSheet(
                         },
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    ModelPresetChips(
-                        presets = listOf("gpt-image-1", "dall-e-3"),
-                        selected = openAiModel,
-                        onSelect = { openAiModel = it },
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = openAiModel,
-                        onValueChange = { openAiModel = it },
-                        label = { Text("Image Model ID") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("openai_model_input"),
+                    AiModelSelectorSection(
+                        provider = AiProviderType.OPENAI_BYOK,
+                        apiKey = openAiKey,
+                        customBaseUrl = "",
+                        selectedModel = openAiModel,
+                        modelInputTag = "openai_model_input",
+                        connectionStatus = activeStatus,
+                        onTestAndFetch = {
+                            onTestAndFetchModels(AiProviderType.OPENAI_BYOK, openAiKey, "")
+                        },
+                        onSelectModel = { openAiModel = it },
                     )
                     if (openAiKey.isNotBlank()) {
                         Spacer(modifier = Modifier.height(8.dp))
@@ -323,25 +342,17 @@ fun AiProviderSettingsSheet(
                         },
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    ModelPresetChips(
-                        presets = listOf(
-                            "black-forest-labs/FLUX.1-schnell",
-                            "black-forest-labs/FLUX.1-dev",
-                            "black-forest-labs/FLUX.1.1-pro",
-                        ),
-                        selected = togetherModel,
-                        onSelect = { togetherModel = it },
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = togetherModel,
-                        onValueChange = { togetherModel = it },
-                        label = { Text("Image Model ID") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("together_model_input"),
+                    AiModelSelectorSection(
+                        provider = AiProviderType.TOGETHER_BYOK,
+                        apiKey = togetherKey,
+                        customBaseUrl = "",
+                        selectedModel = togetherModel,
+                        modelInputTag = "together_model_input",
+                        connectionStatus = activeStatus,
+                        onTestAndFetch = {
+                            onTestAndFetchModels(AiProviderType.TOGETHER_BYOK, togetherKey, "")
+                        },
+                        onSelectModel = { togetherModel = it },
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
@@ -378,21 +389,17 @@ fun AiProviderSettingsSheet(
                         },
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    ModelPresetChips(
-                        presets = listOf("grok-imagine-image-2.0"),
-                        selected = xAiModel,
-                        onSelect = { xAiModel = it },
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = xAiModel,
-                        onValueChange = { xAiModel = it },
-                        label = { Text("Image Model ID") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("xai_model_input"),
+                    AiModelSelectorSection(
+                        provider = AiProviderType.XAI_BYOK,
+                        apiKey = xAiKey,
+                        customBaseUrl = "",
+                        selectedModel = xAiModel,
+                        modelInputTag = "xai_model_input",
+                        connectionStatus = activeStatus,
+                        onTestAndFetch = {
+                            onTestAndFetchModels(AiProviderType.XAI_BYOK, xAiKey, "")
+                        },
+                        onSelectModel = { xAiModel = it },
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
@@ -432,20 +439,21 @@ fun AiProviderSettingsSheet(
                         testTag = "custom_key_input",
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = customModel,
-                        onValueChange = { customModel = it },
-                        label = { Text("Model ID") },
-                        placeholder = { Text("black-forest-labs/FLUX.1-schnell") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("custom_model_input"),
+                    AiModelSelectorSection(
+                        provider = AiProviderType.CUSTOM_BYOK,
+                        apiKey = customKey,
+                        customBaseUrl = customBaseUrl,
+                        selectedModel = customModel,
+                        modelInputTag = "custom_model_input",
+                        connectionStatus = activeStatus,
+                        onTestAndFetch = {
+                            onTestAndFetchModels(AiProviderType.CUSTOM_BYOK, customKey, customBaseUrl)
+                        },
+                        onSelectModel = { customModel = it },
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Calls POST {baseUrl}/images/generations and supports b64_json or image URL responses. Text-to-image only.",
+                        text = "Calls GET {baseUrl}/models & POST {baseUrl}/images/generations. Text-to-image only.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -603,31 +611,6 @@ private fun SecretKeyField(
             .fillMaxWidth()
             .testTag(testTag),
     )
-}
-
-@Composable
-private fun ModelPresetChips(
-    presets: List<String>,
-    selected: String,
-    onSelect: (String) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        presets.forEach { preset ->
-            KromellFilterPill(
-                selected = selected == preset,
-                label = preset,
-                onClick = { onSelect(preset) },
-                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            )
-        }
-    }
 }
 
 @Composable

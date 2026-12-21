@@ -2,11 +2,15 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.ai.parseProviderModelsResponse
+import com.example.data.AiProviderType
 import com.example.data.ProceduralConfig
 import com.example.data.ProceduralPattern
 import com.example.data.ProceduralWallpaperEngine
 import com.example.data.WallpaperAspect
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,5 +39,55 @@ class ExampleRobolectricTest {
       assertTrue("Height invalid for $pattern", bmp.height > 0)
       bmp.recycle()
     }
+  }
+
+  @Test
+  fun `parseProviderModelsResponse handles Gemini OpenAI Together xAI and Custom payloads`() {
+    val geminiJson = """
+      {"models": [
+        {"name": "models/text-embedding-004", "displayName": "Embedding", "supportedGenerationMethods": ["embedContent"]},
+        {"name": "models/gemini-2.5-flash", "displayName": "Gemini 2.5 Flash", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/gemini-2.5-flash-image", "displayName": "Gemini 2.5 Flash Image", "supportedGenerationMethods": ["generateContent"]}
+      ]}
+    """.trimIndent()
+    val geminiModels = parseProviderModelsResponse(AiProviderType.GEMINI_BYOK, geminiJson)
+    assertEquals("gemini-2.5-flash-image", geminiModels.first().id)
+    assertTrue(geminiModels.first().isRecommendedImageModel)
+    assertFalse(geminiModels.any { it.id.contains("embedding") })
+
+    val openAiJson = """
+      {"data": [
+        {"id": "gpt-4o-mini"},
+        {"id": "dall-e-3"},
+        {"id": "gpt-image-1"}
+      ]}
+    """.trimIndent()
+    val openAiModels = parseProviderModelsResponse(AiProviderType.OPENAI_BYOK, openAiJson)
+    assertEquals("gpt-image-1", openAiModels.first().id)
+    assertTrue(openAiModels.first().isRecommendedImageModel)
+
+    val togetherJson = """
+      [
+        {"id": "meta-llama/Llama-3-8B", "type": "chat", "display_name": "Llama 3"},
+        {"id": "black-forest-labs/FLUX.1-dev", "type": "image", "display_name": "FLUX.1 Dev"},
+        {"id": "black-forest-labs/FLUX.1-schnell", "type": "image", "display_name": "FLUX.1 Schnell"}
+      ]
+    """.trimIndent()
+    val togetherModels = parseProviderModelsResponse(AiProviderType.TOGETHER_BYOK, togetherJson)
+    assertEquals(2, togetherModels.size)
+    assertEquals("black-forest-labs/FLUX.1-schnell", togetherModels.first().id)
+
+    val xAiJson = """
+      {"models": [{"id": "grok-imagine-image-2.0"}]}
+    """.trimIndent()
+    val xAiModels = parseProviderModelsResponse(AiProviderType.XAI_BYOK, xAiJson)
+    assertEquals("grok-imagine-image-2.0", xAiModels.single().id)
+    assertTrue(xAiModels.single().isRecommendedImageModel)
+
+    val customJson = """
+      {"data": [{"id": "my-custom-sdxl"}, {"id": "other-chat"}]}
+    """.trimIndent()
+    val customModels = parseProviderModelsResponse(AiProviderType.CUSTOM_BYOK, customJson)
+    assertEquals("my-custom-sdxl", customModels.first().id)
   }
 }

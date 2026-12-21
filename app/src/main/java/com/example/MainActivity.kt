@@ -270,6 +270,7 @@ private fun KromellApp(
     val isExpandingToFit by viewModel.isExpandingToFit.collectAsStateWithLifecycle()
     val deletingItemId by viewModel.deletingItemId.collectAsStateWithLifecycle()
     val isSavingAiConfig by viewModel.isSavingAiConfig.collectAsStateWithLifecycle()
+    val aiConnectionStatuses by viewModel.aiConnectionStatuses.collectAsStateWithLifecycle()
 
     LaunchedEffect(shortcutAction) {
         when (shortcutAction) {
@@ -307,6 +308,15 @@ private fun KromellApp(
                     val chooser = Intent.createChooser(event.intent, "Share wallpaper")
                     runCatching { context.startActivity(chooser) }
                 }
+                is UiEvent.LaunchSystemWallpaperPicker -> {
+                    runCatching {
+                        context.startActivity(event.intent)
+                    }.onFailure {
+                        snackbarIsError = true
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar("Could not open system wallpaper picker.")
+                    }
+                }
             }
         }
     }
@@ -318,11 +328,13 @@ private fun KromellApp(
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = {
-                    KromellSnackbarHost(
-                        hostState = snackbarHostState,
-                        isError = snackbarIsError,
-                        modifier = Modifier.padding(bottom = if (useNavRail) 12.dp else 86.dp),
-                    )
+                    if (previewItem == null) {
+                        KromellSnackbarHost(
+                            hostState = snackbarHostState,
+                            isError = snackbarIsError,
+                            modifier = Modifier.padding(bottom = if (useNavRail) 12.dp else 86.dp),
+                        )
+                    }
                 },
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 topBar = {
@@ -524,6 +536,9 @@ private fun KromellApp(
                 onApplyWallpaper = { target, editParams ->
                     viewModel.applyWallpaper(item, target, editParams)
                 },
+                onOpenSystemWallpaperPicker = { editParams ->
+                    viewModel.openSystemWallpaperPicker(item, editParams)
+                },
                 onGenerateVariations = { viewModel.generateVariations(item, count = 2) },
                 onExpandToFit = { viewModel.expandWallpaperToFit(item) },
                 onUsePaletteInStudio = viewModel::openProceduralWithPalette,
@@ -595,6 +610,8 @@ private fun KromellApp(
         AiProviderSettingsSheet(
             currentConfig = aiProviderConfig,
             isSaving = isSavingAiConfig,
+            connectionStatuses = aiConnectionStatuses,
+            onTestAndFetchModels = viewModel::testAiProviderAndFetchModels,
             onSaveConfig = viewModel::saveAiProviderConfig,
             onClearKey = viewModel::clearAiProviderKey,
             onDismiss = { showAiSettingsSheet = false },
