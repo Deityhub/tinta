@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.text.format.DateUtils
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -190,7 +191,11 @@ fun AutoRotateSettingsSheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Scheduled Rotation", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = if (enabled) "Every ${intervalHours}h automatically" else "Paused",
+                                text = when {
+                                    !enabled -> "Paused"
+                                    dayNightEnabled -> "Switches at ${dayStartHour}:00 & ${nightStartHour}:00"
+                                    else -> "Every ${intervalHours}h automatically"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -371,17 +376,20 @@ fun AutoRotateSettingsSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text("INTERVAL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(modifier = Modifier.height(8.dp))
-            KromellPillSegmentedRow(
-                options = RotationIntervals,
-                selected = intervalHours,
-                label = { "${it}h" },
-                tagFor = { "autorotate_interval_${it}h" },
-                onSelect = { intervalHours = it },
-            )
+            AnimatedVisibility(visible = !dayNightEnabled) {
+                Column {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text("INTERVAL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    KromellPillSegmentedRow(
+                        options = RotationIntervals,
+                        selected = intervalHours,
+                        label = { "${it}h" },
+                        tagFor = { "autorotate_interval_${it}h" },
+                        onSelect = { intervalHours = it },
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 

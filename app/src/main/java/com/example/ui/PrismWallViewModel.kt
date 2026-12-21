@@ -1081,6 +1081,13 @@ class PrismWallViewModel(
         if (current.promptMode == PromptMode.PROCEDURAL) {
             timerJob?.cancel()
             generationJob?.cancel()
+            _studioState.update {
+                it.copy(
+                    enhanceError = null,
+                    remixError = null,
+                    generationState = GenerationUiState.Loading(elapsedSeconds = 0),
+                )
+            }
             generationJob = viewModelScope.launch {
                 runCatching {
                     val heroBitmap = ProceduralWallpaperEngine.generate(

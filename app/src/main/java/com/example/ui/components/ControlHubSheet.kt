@@ -4,12 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,9 +24,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -59,8 +55,6 @@ fun KromellControlHubSheet(
     aiProviderConfig: AiProviderConfig,
     appliedHistoryCount: Int,
     storageStats: StorageStats,
-    isRotatingNow: Boolean,
-    onRotateNow: () -> Unit,
     onOpenAutoRotate: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenAiSettings: () -> Unit,
@@ -120,7 +114,7 @@ fun KromellControlHubSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Auto-Rotate card with inline Rotate Now button
+            // Auto-Rotate card
             Surface(
                 onClick = onOpenAutoRotate,
                 shape = RoundedCornerShape(22.dp),
@@ -170,7 +164,7 @@ fun KromellControlHubSheet(
                         )
                         val statusText = when {
                             autoRotateConfig.enabled && autoRotateConfig.dayNightEnabled ->
-                                "Every ${autoRotateConfig.intervalHours}h · Day/Night active"
+                                "Day ${autoRotateConfig.dayStartHour}:00 · Night ${autoRotateConfig.nightStartHour}:00"
                             autoRotateConfig.enabled ->
                                 "Every ${autoRotateConfig.intervalHours}h · ${autoRotateConfig.source.label}"
                             else -> "Paused · Tap to schedule"
@@ -183,28 +177,27 @@ fun KromellControlHubSheet(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    FilledTonalButton(
-                        onClick = onRotateNow,
-                        enabled = !isRotatingNow,
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("hub_rotate_now_button"),
-                    ) {
-                        if (isRotatingNow) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        } else {
+                    if (autoRotateConfig.enabled) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                        ) {
                             Text(
-                                text = "Shuffle",
-                                style = MaterialTheme.typography.labelMedium,
+                                text = "On",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             )
                         }
                     }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
 

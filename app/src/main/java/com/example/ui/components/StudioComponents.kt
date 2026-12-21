@@ -218,23 +218,28 @@ fun StudioShimmerCanvas(
     elapsedSeconds: Int,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    isProcedural: Boolean = false,
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "studio_shimmer")
     val shimmerOffset by infiniteTransition.animateFloat(
         initialValue = -1f,
         targetValue = 2f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1900, easing = LinearEasing),
+            animation = tween(durationMillis = if (isProcedural) 1200 else 1900, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "shimmer_offset",
     )
 
-    val phaseText = when {
-        elapsedSeconds < 4 -> "Connecting to AI engine…"
-        elapsedSeconds < 12 -> "Composing scene & lighting…"
-        elapsedSeconds < 28 -> "Rendering high-fidelity details…"
-        else -> "Finalizing wallpaper…"
+    val phaseText = if (isProcedural) {
+        "Synthesizing crisp high-res canvas…"
+    } else {
+        when {
+            elapsedSeconds < 4 -> "Connecting to AI engine…"
+            elapsedSeconds < 12 -> "Composing scene & lighting…"
+            elapsedSeconds < 28 -> "Rendering high-fidelity details…"
+            else -> "Finalizing wallpaper…"
+        }
     }
 
     val baseColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -267,7 +272,7 @@ fun StudioShimmerCanvas(
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "Crafting your wallpaper",
+                text = if (isProcedural) "Crafting your design" else "Crafting your wallpaper",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -285,17 +290,19 @@ fun StudioShimmerCanvas(
                     .fillMaxWidth(0.62f)
                     .clip(CircleShape),
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.62f),
-            ) {
-                Text(
-                    text = "Usually 20–60s · ${elapsedSeconds}s elapsed",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                )
+            if (!isProcedural) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.62f),
+                ) {
+                    Text(
+                        text = "Usually 20–60s · ${elapsedSeconds}s elapsed",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(14.dp))
             FilledTonalButton(
@@ -953,7 +960,7 @@ fun <T> KromellPillSegmentedRow(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 48.dp)
                         .clip(CircleShape)
                         .background(containerColor)
                         .clickable { onSelect(option) }
@@ -963,8 +970,8 @@ fun <T> KromellPillSegmentedRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                         modifier = Modifier.padding(
-                            horizontal = if (compact) 4.dp else 8.dp,
-                            vertical = 10.dp,
+                            horizontal = if (compact) 6.dp else 10.dp,
+                            vertical = 12.dp,
                         ),
                     ) {
                         if (icon != null) {
@@ -972,9 +979,9 @@ fun <T> KromellPillSegmentedRow(
                                 imageVector = icon(option),
                                 contentDescription = null,
                                 tint = contentColor,
-                                modifier = Modifier.size(if (compact) 14.dp else 16.dp),
+                                modifier = Modifier.size(if (compact) 15.dp else 16.dp),
                             )
-                            Spacer(modifier = Modifier.width(if (compact) 4.dp else 6.dp))
+                            Spacer(modifier = Modifier.width(if (compact) 5.dp else 6.dp))
                         }
                         Text(
                             text = label(option),

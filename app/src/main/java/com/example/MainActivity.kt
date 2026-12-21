@@ -61,6 +61,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,6 +95,7 @@ import com.example.ui.components.AppliedHistorySheet
 import com.example.ui.components.AutoRotateSettingsSheet
 import com.example.ui.components.KromellControlHubSheet
 import com.example.ui.components.KromellSnackbarHost
+import com.example.ui.components.KromellSplashScreen
 import com.example.ui.components.PrismLogoMark
 import com.example.ui.components.StorageManagerSheet
 import com.example.ui.components.ThemePickerSheet
@@ -148,14 +150,20 @@ class MainActivity : ComponentActivity() {
                 ),
             )
             val themeSettings by viewModel.themeSettings.collectAsStateWithLifecycle()
+            var showSplash by rememberSaveable { mutableStateOf(true) }
 
             PrismWallTheme(settings = themeSettings) {
-                KromellApp(
-                    viewModel = viewModel,
-                    themeSettings = themeSettings,
-                    shortcutAction = pendingShortcutAction,
-                    onShortcutConsumed = { pendingShortcutAction = null },
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    KromellApp(
+                        viewModel = viewModel,
+                        themeSettings = themeSettings,
+                        shortcutAction = pendingShortcutAction,
+                        onShortcutConsumed = { pendingShortcutAction = null },
+                    )
+                    if (showSplash) {
+                        KromellSplashScreen(onFinished = { showSplash = false })
+                    }
+                }
             }
         }
     }
@@ -534,8 +542,6 @@ private fun KromellApp(
             aiProviderConfig = aiProviderConfig,
             appliedHistoryCount = appliedHistory.size,
             storageStats = storageStats,
-            isRotatingNow = isRotatingNow,
-            onRotateNow = { viewModel.rotateWallpaperNow(autoRotateConfig) },
             onOpenAutoRotate = {
                 showControlHubSheet = false
                 showAutoRotateSheet = true
@@ -650,7 +656,7 @@ private fun FloatingNavDock(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 5.dp),
+                .padding(5.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

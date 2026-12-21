@@ -196,104 +196,108 @@ fun CreateScreen(
                 .padding(bottom = bottomClearance),
         ) {
             Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    contentAlignment = Alignment.CenterStart,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenAiSettings)
+                        .testTag("studio_provider_link"),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (state.promptMode == PromptMode.PROCEDURAL) {
+                                            MaterialTheme.colorScheme.tertiary
+                                        } else {
+                                            MaterialTheme.colorScheme.primary
+                                        },
+                                    ),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (state.promptMode == PromptMode.PROCEDURAL) {
+                                    "Offline Procedural Engine"
+                                } else {
+                                    aiProviderConfig.summaryLabel()
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
                         text = "Studio",
                         style = MaterialTheme.typography.displayMedium,
                         color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f),
                     )
-                    Box(
-                        contentAlignment = Alignment.CenterStart,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(CircleShape)
-                            .clickable(onClick = onOpenAiSettings)
-                            .testTag("studio_provider_link"),
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        IconButton(
+                            onClick = { showRecipeBookSheet = true },
+                            modifier = Modifier.testTag("open_recipe_book_button"),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.size(44.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (state.promptMode == PromptMode.PROCEDURAL) {
-                                                MaterialTheme.colorScheme.tertiary
-                                            } else {
-                                                MaterialTheme.colorScheme.primary
-                                            },
-                                        ),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (state.promptMode == PromptMode.PROCEDURAL) {
-                                        "Offline Procedural Engine"
-                                    } else {
-                                        aiProviderConfig.summaryLabel()
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Bookmarks,
+                                        contentDescription = "Open Prompt Recipe Book",
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
                             }
                         }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IconButton(
-                        onClick = { showRecipeBookSheet = true },
-                        modifier = Modifier.testTag("open_recipe_book_button"),
-                    ) {
-                        Surface(
+                        FilledTonalButton(
+                            onClick = {
+                                if (state.promptMode == PromptMode.PROCEDURAL) {
+                                    onRandomizeProceduralSeed()
+                                } else {
+                                    onRandomizeBuilder()
+                                }
+                            },
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.size(44.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("surprise_me_button"),
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Filled.Bookmarks,
-                                    contentDescription = "Open Prompt Recipe Book",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(19.dp),
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Filled.Shuffle,
+                                contentDescription = "Surprise preset combo",
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Surprise",
+                                style = MaterialTheme.typography.labelLarge,
+                            )
                         }
-                    }
-                    FilledTonalButton(
-                        onClick = {
-                            if (state.promptMode == PromptMode.PROCEDURAL) {
-                                onRandomizeProceduralSeed()
-                            } else {
-                                onRandomizeBuilder()
-                            }
-                        },
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("surprise_me_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Shuffle,
-                            contentDescription = "Surprise preset combo",
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Surprise",
-                            style = MaterialTheme.typography.labelLarge,
-                        )
                     }
                 }
             }
@@ -328,6 +332,7 @@ fun CreateScreen(
                         StudioShimmerCanvas(
                             elapsedSeconds = genState.elapsedSeconds,
                             onCancel = onCancelGeneration,
+                            isProcedural = state.promptMode == PromptMode.PROCEDURAL,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(336.dp),
@@ -688,6 +693,10 @@ fun CreateScreen(
 
             val isGenerating = state.generationState is GenerationUiState.Loading
             val ctaLabel = when {
+                isGenerating && state.promptMode == PromptMode.PROCEDURAL && state.generatePairMode ->
+                    "Crafting Instant Pair…"
+                isGenerating && state.promptMode == PromptMode.PROCEDURAL ->
+                    "Crafting Design…"
                 isGenerating && state.promptMode == PromptMode.REMIX -> "Remixing Wallpaper…"
                 isGenerating && state.generatePairMode -> "Generating Lock + Home Pair…"
                 isGenerating -> "Generating Wallpaper…"

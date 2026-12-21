@@ -5,7 +5,9 @@ import android.util.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -33,6 +35,7 @@ import java.util.concurrent.TimeUnit
 
 private const val TAG = "WallpaperRotateWorker"
 private const val UNIQUE_WORK_NAME = "kromell_wallpaper_auto_rotate"
+private const val UNIQUE_DAY_NIGHT_WORK_NAME = "kromell_wallpaper_day_night_transition"
 private const val TWENTY_HOURS_MS = 20L * 60L * 60L * 1000L
 
 class WallpaperRotateWorker(
@@ -53,6 +56,11 @@ class WallpaperRotateWorker(
             prefsRepo = prefsRepo,
             forceDailyFresh = false,
         )
+
+        if (config.dayNightEnabled) {
+            WallpaperRotationScheduler.syncSchedule(applicationContext, config)
+        }
+
         return outcome.fold(
             onSuccess = {
                 Log.i(TAG, "Auto-rotated wallpaper to ${it.title}")
@@ -71,8 +79,39 @@ object WallpaperRotationScheduler {
         val workManager = WorkManager.getInstance(context.applicationContext)
         if (!config.enabled) {
             workManager.cancelUniqueWork(UNIQUE_WORK_NAME)
+            workManager.cancelUniqueWork(UNIQUE_DAY_NIGHT_WORK_NAME)
             return
         }
+
+        if (config.dayNightEnabled) {
+            workManager.cancelUniqueWork(UNIQUE_WORK_NAME)
+            val delayMs = millisUntilNextBoundary(config.dayStartHour, config.nightStartHour)
+            val builder = OneTimeWorkRequestBuilder<WallpaperRotateWorker>()
+                .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+
+            if (config.dailyFreshEnabled) {
+                val constraints = Constraints.Builder()
+                    .setRequiredNetworkType(
+                        if (config.dailyFreshRequireWifiCharging) {
+                            NetworkType.UNMETERED
+                        } else {
+                            NetworkType.CONNECTED
+                        },
+                    )
+                    .setRequiresCharging(config.dailyFreshRequireWifiCharging)
+                    .build()
+                builder.setConstraints(constraints)
+            }
+
+            workManager.enqueueUniqueWork(
+                UNIQUE_DAY_NIGHT_WORK_NAME,
+                ExistingWorkPolicy.REPLACE,
+                builder.build(),
+            )
+            return
+        }
+
+        workManager.cancelUniqueWork(UNIQUE_DAY_NIGHT_WORK_NAME)
         val interval = if (config.dailyFreshEnabled) {
             config.intervalHours.toLong().coerceAtLeast(12L)
         } else {
@@ -103,6 +142,23 @@ object WallpaperRotationScheduler {
             ExistingPeriodicWorkPolicy.UPDATE,
             builder.build(),
         )
+    }
+
+    private fun millisUntilNextBoundary(dayStartHour: Int, nightStartHour: Int): Long {
+        val now = Calendar.getInstance()
+        val nowMs = now.timeInMillis
+        val candidates = listOf(dayStartHour, nightStartHour).map { hour ->
+            (now.clone() as Calendar).apply {
+                set(Calendar.HOUR_OF_DAY, hour)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                if (timeInMillis <= nowMs + 60_000L) {
+                    add(Calendar.DAY_OF_YEAR, 1)
+                }
+            }.timeInMillis
+        }
+        return (candidates.minOrNull() ?: (nowMs + TimeUnit.HOURS.toMillis(6L))) - nowMs
     }
 
     suspend fun rotateNow(
