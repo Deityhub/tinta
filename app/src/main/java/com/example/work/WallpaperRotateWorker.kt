@@ -2,20 +2,28 @@ package com.example.work
 
 import android.content.Context
 import android.util.Log
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.example.ai.ImageGenerationResult
+import com.example.ai.WallpaperAiRepository
+import com.example.data.AiProviderPreferencesRepository
 import com.example.data.AppliedWallpaperEntity
 import com.example.data.AutoRotateConfig
 import com.example.data.AutoRotatePreferencesRepository
 import com.example.data.AutoRotateSource
 import com.example.data.CuratedCatalog
 import com.example.data.PrismWallDatabase
+import com.example.data.WallpaperAspect
 import com.example.data.WallpaperDeviceHelper
 import com.example.data.WallpaperEditParams
 import com.example.data.WallpaperItem
+import com.example.data.WallpaperRepository
+import com.example.data.WallpaperResolution
 import com.example.data.WallpaperStyle
 import com.example.data.toDomain
 import com.example.data.toParams
@@ -25,6 +33,7 @@ import java.util.concurrent.TimeUnit
 
 private const val TAG = "WallpaperRotateWorker"
 private const val UNIQUE_WORK_NAME = "kromell_wallpaper_auto_rotate"
+private const val TWENTY_HOURS_MS = 20L * 60L * 60L * 1000L
 
 class WallpaperRotateWorker(
     appContext: Context,
@@ -38,7 +47,12 @@ class WallpaperRotateWorker(
             return Result.success()
         }
 
-        val outcome = performWallpaperRotation(applicationContext, config, prefsRepo)
+        val outcome = performWallpaperRotation(
+            context = applicationContext,
+            config = config,
+            prefsRepo = prefsRepo,
+            forceDailyFresh = false,
+        )
         return outcome.fold(
             onSuccess = {
                 Log.i(TAG, "Auto-rotated wallpaper to ${it.title}")
@@ -59,15 +73,35 @@ object WallpaperRotationScheduler {
             workManager.cancelUniqueWork(UNIQUE_WORK_NAME)
             return
         }
-        val interval = config.intervalHours.toLong().coerceAtLeast(1L)
-        val request = PeriodicWorkRequestBuilder<WallpaperRotateWorker>(
+        val interval = if (config.dailyFreshEnabled) {
+            config.intervalHours.toLong().coerceAtLeast(12L)
+        } else {
+            config.intervalHours.toLong().coerceAtLeast(1L)
+        }
+
+        val builder = PeriodicWorkRequestBuilder<WallpaperRotateWorker>(
             interval,
             TimeUnit.HOURS,
-        ).build()
+        )
+
+        if (config.dailyFreshEnabled) {
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(
+                    if (config.dailyFreshRequireWifiCharging) {
+                        NetworkType.UNMETERED
+                    } else {
+                        NetworkType.CONNECTED
+                    },
+                )
+                .setRequiresCharging(config.dailyFreshRequireWifiCharging)
+                .build()
+            builder.setConstraints(constraints)
+        }
+
         workManager.enqueueUniquePeriodicWork(
             UNIQUE_WORK_NAME,
             ExistingPeriodicWorkPolicy.UPDATE,
-            request,
+            builder.build(),
         )
     }
 
@@ -77,7 +111,12 @@ object WallpaperRotationScheduler {
     ): kotlin.Result<WallpaperItem> {
         val prefsRepo = AutoRotatePreferencesRepository(context.applicationContext)
         val config = configOverride ?: prefsRepo.getConfig()
-        return performWallpaperRotation(context.applicationContext, config, prefsRepo)
+        return performWallpaperRotation(
+            context = context.applicationContext,
+            config = config,
+            prefsRepo = prefsRepo,
+            forceDailyFresh = config.dailyFreshEnabled,
+        )
     }
 }
 
@@ -85,6 +124,7 @@ private suspend fun performWallpaperRotation(
     context: Context,
     config: AutoRotateConfig,
     prefsRepo: AutoRotatePreferencesRepository,
+    forceDailyFresh: Boolean,
 ): kotlin.Result<WallpaperItem> {
     val db = PrismWallDatabase.getInstance(context)
     val wallpaperDao = db.wallpaperDao()
@@ -92,6 +132,70 @@ private suspend fun performWallpaperRotation(
     val collectionDao = db.collectionDao()
     val editConfigDao = db.editConfigDao()
     val deviceHelper = WallpaperDeviceHelper(context)
+
+    // AI "Daily Fresh" path: generate a brand-new wallpaper once per ~20h (or immediately if triggered manually)
+    val elapsedSinceDaily = System.currentTimeMillis() - config.dailyFreshLastGeneratedAt
+    val shouldRunDailyFresh = config.dailyFreshEnabled && (forceDailyFresh || elapsedSinceDaily >= TWENTY_HOURS_MS)
+    if (shouldRunDailyFresh) {
+        val aiRepo = WallpaperAiRepository()
+        val aiConfig = AiProviderPreferencesRepository(context).getConfig()
+        val wallpaperRepo = WallpaperRepository(
+            dao = wallpaperDao,
+            appliedDao = appliedDao,
+            collectionDao = collectionDao,
+            editConfigDao = editConfigDao,
+            promptRecipeDao = db.promptRecipeDao(),
+            deviceHelper = deviceHelper,
+        )
+        val promptToUse = config.dailyFreshPrompt.trim().ifBlank {
+            CuratedCatalog.inspirationPrompts.random()
+        }
+        val genResult = aiRepo.generateWallpaper(
+            config = aiConfig,
+            userPrompt = promptToUse,
+            style = config.dailyFreshStyle,
+            aspect = WallpaperAspect.PORTRAIT_9_16,
+            resolution = WallpaperResolution.RES_2K,
+            negativePrompt = "text, watermarks, blurry details",
+        )
+        if (genResult is ImageGenerationResult.Success) {
+            val savedFresh = wallpaperRepo.saveGeneratedWallpaper(
+                bitmap = genResult.bitmap,
+                prompt = promptToUse,
+                style = config.dailyFreshStyle,
+                aspect = WallpaperAspect.PORTRAIT_9_16,
+                resolution = WallpaperResolution.RES_2K,
+                titleOverride = "Daily Fresh · ${config.dailyFreshStyle.displayName}",
+            )
+            val applyFresh = deviceHelper.setDeviceWallpaper(savedFresh, config.target, WallpaperEditParams())
+            if (applyFresh.isSuccess) {
+                runCatching {
+                    appliedDao.insert(
+                        AppliedWallpaperEntity(
+                            wallpaperId = savedFresh.id,
+                            target = config.target.name,
+                            appliedAt = System.currentTimeMillis(),
+                            title = savedFresh.title,
+                            prompt = savedFresh.prompt,
+                            style = savedFresh.style,
+                            aspectRatio = savedFresh.aspectRatio,
+                            resolution = savedFresh.resolution,
+                            localPath = savedFresh.localPath,
+                            width = savedFresh.width,
+                            height = savedFresh.height,
+                            isUserGenerated = true,
+                        ),
+                    )
+                    prefsRepo.recordRotation(savedFresh, generatedDailyFresh = true)
+                    KromellWidgetProvider.refreshAllWidgets(context)
+                }
+                return kotlin.Result.success(savedFresh)
+            }
+        } else if (forceDailyFresh && genResult is ImageGenerationResult.Error) {
+            return kotlin.Result.failure(IllegalStateException(genResult.message))
+        }
+        // In background periodic worker, fall through gracefully to pool rotation if AI was unavailable
+    }
 
     val currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
     val (activeSource, activeCollectionId) = config.activeSourceForHour(currentHour)

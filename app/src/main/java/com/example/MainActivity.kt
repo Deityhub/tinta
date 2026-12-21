@@ -107,11 +107,15 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 
 class MainActivity : ComponentActivity() {
+
+    private var pendingShortcutAction by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // Step 1: Configure Firebase App Check with launch intent before UI or Firebase operations.
         configureAppCheck(this, intent)
+        pendingShortcutAction = intent?.action
 
         enableEdgeToEdge()
 
@@ -122,6 +126,7 @@ class MainActivity : ComponentActivity() {
             appliedDao = db.appliedWallpaperDao(),
             collectionDao = db.collectionDao(),
             editConfigDao = db.editConfigDao(),
+            promptRecipeDao = db.promptRecipeDao(),
             deviceHelper = deviceHelper,
         )
         val themePreferences = ThemePreferencesRepository(applicationContext)
@@ -145,9 +150,26 @@ class MainActivity : ComponentActivity() {
             val themeSettings by viewModel.themeSettings.collectAsStateWithLifecycle()
 
             PrismWallTheme(settings = themeSettings) {
-                KromellApp(viewModel = viewModel, themeSettings = themeSettings)
+                KromellApp(
+                    viewModel = viewModel,
+                    themeSettings = themeSettings,
+                    shortcutAction = pendingShortcutAction,
+                    onShortcutConsumed = { pendingShortcutAction = null },
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingShortcutAction = intent.action
+    }
+
+    companion object {
+        const val ACTION_SHORTCUT_SHUFFLE = "com.example.action.SHORTCUT_SHUFFLE"
+        const val ACTION_SHORTCUT_STUDIO = "com.example.action.SHORTCUT_STUDIO"
+        const val ACTION_SHORTCUT_LIBRARY = "com.example.action.SHORTCUT_LIBRARY"
     }
 }
 
@@ -187,6 +209,8 @@ private val Destinations = listOf(
 private fun KromellApp(
     viewModel: PrismWallViewModel,
     themeSettings: ThemeSettings,
+    shortcutAction: String?,
+    onShortcutConsumed: () -> Unit,
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -201,6 +225,7 @@ private fun KromellApp(
 
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val studioState by viewModel.studioState.collectAsStateWithLifecycle()
+    val promptRecipes by viewModel.promptRecipes.collectAsStateWithLifecycle()
     val aiProviderConfig by viewModel.aiProviderConfig.collectAsStateWithLifecycle()
     val autoRotateConfig by viewModel.autoRotateConfig.collectAsStateWithLifecycle()
     val isRotatingNow by viewModel.isRotatingNow.collectAsStateWithLifecycle()
@@ -231,8 +256,30 @@ private fun KromellApp(
     val isApplying by viewModel.isApplying.collectAsStateWithLifecycle()
     val isSharing by viewModel.isSharing.collectAsStateWithLifecycle()
     val isSavingCopy by viewModel.isSavingCopy.collectAsStateWithLifecycle()
+    val isExpandingToFit by viewModel.isExpandingToFit.collectAsStateWithLifecycle()
     val deletingItemId by viewModel.deletingItemId.collectAsStateWithLifecycle()
     val isSavingAiConfig by viewModel.isSavingAiConfig.collectAsStateWithLifecycle()
+
+    LaunchedEffect(shortcutAction) {
+        when (shortcutAction) {
+            MainActivity.ACTION_SHORTCUT_SHUFFLE -> {
+                viewModel.rotateWallpaperNow(null)
+                onShortcutConsumed()
+            }
+            MainActivity.ACTION_SHORTCUT_STUDIO -> {
+                viewModel.closePreview()
+                viewModel.selectTab(AppTab.CREATE)
+                onShortcutConsumed()
+            }
+            MainActivity.ACTION_SHORTCUT_LIBRARY -> {
+                viewModel.closePreview()
+                viewModel.selectTab(AppTab.FAVORITES)
+                onShortcutConsumed()
+            }
+            null -> Unit
+            else -> onShortcutConsumed()
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -324,6 +371,7 @@ private fun KromellApp(
                             when (tab) {
                                 AppTab.CREATE -> CreateScreen(
                                     state = studioState,
+                                    recipes = promptRecipes,
                                     aiProviderConfig = aiProviderConfig,
                                     isDownloading = isDownloading,
                                     isApplying = isApplying,
@@ -338,6 +386,18 @@ private fun KromellApp(
                                     onRemixCustomInstructionChange = viewModel::updateRemixCustomInstruction,
                                     onImportPhotoForRemix = viewModel::importPhotoForRemix,
                                     onClearRemixSource = viewModel::clearRemixSource,
+                                    onSelectProceduralPattern = viewModel::selectProceduralPattern,
+                                    onSelectProceduralPalettePreset = viewModel::selectProceduralPalettePreset,
+                                    onProceduralHexStopChange = viewModel::updateProceduralHexStop,
+                                    onRandomizeProceduralSeed = viewModel::randomizeProceduralSeed,
+                                    onProceduralGrainChange = viewModel::updateProceduralGrain,
+                                    onProceduralScaleChange = viewModel::updateProceduralScale,
+                                    onToggleNegativePreset = viewModel::toggleNegativePreset,
+                                    onCustomNegativeChange = viewModel::updateCustomNegative,
+                                    onToggleGeneratePairMode = viewModel::toggleGeneratePairMode,
+                                    onSaveRecipe = viewModel::saveCurrentAsRecipe,
+                                    onApplyRecipe = viewModel::applyRecipe,
+                                    onDeleteRecipe = viewModel::deleteRecipe,
                                     onRandomizeBuilder = viewModel::randomizeBuilder,
                                     onEditBuilderAsCustomPrompt = viewModel::editBuilderAsCustomPrompt,
                                     onPromptChange = viewModel::updatePrompt,
@@ -354,6 +414,7 @@ private fun KromellApp(
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onDownload = viewModel::downloadWallpaper,
                                     onApplyWallpaper = viewModel::applyWallpaper,
+                                    onApplyWallpaperPair = viewModel::applyWallpaperPair,
                                 )
                                 AppTab.EXPLORE -> ExploreScreen(
                                     items = exploreCatalog,
@@ -430,6 +491,7 @@ private fun KromellApp(
                 isSharing = isSharing,
                 isSavingCopy = isSavingCopy,
                 isPreparingRemix = studioState.isImportingRemixImage,
+                isExpandingToFit = isExpandingToFit,
                 onBack = viewModel::closePreview,
                 onToggleFavorite = { viewModel.toggleFavorite(item) },
                 onDownload = { params -> viewModel.downloadWallpaper(item, params) },
@@ -439,6 +501,8 @@ private fun KromellApp(
                     viewModel.applyWallpaper(item, target, editParams)
                 },
                 onGenerateVariations = { viewModel.generateVariations(item, count = 2) },
+                onExpandToFit = { viewModel.expandWallpaperToFit(item) },
+                onUsePaletteInStudio = viewModel::openProceduralWithPalette,
                 onToggleInCollection = { colId -> viewModel.toggleItemInCollection(colId, item) },
                 onCreateCollectionWithItem = { name -> viewModel.createCollection(name, addItem = item) },
                 onShare = { viewModel.shareWallpaper(item) },
@@ -532,6 +596,7 @@ private fun KromellApp(
         AutoRotateSettingsSheet(
             currentConfig = autoRotateConfig,
             collections = collections,
+            recipes = promptRecipes,
             isRotatingNow = isRotatingNow,
             onSaveConfig = viewModel::saveAutoRotateConfig,
             onRotateNow = viewModel::rotateWallpaperNow,

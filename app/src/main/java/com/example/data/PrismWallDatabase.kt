@@ -92,6 +92,26 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `prompt_recipes` (
+                `id` TEXT NOT NULL,
+                `name` TEXT NOT NULL,
+                `promptMode` TEXT NOT NULL,
+                `promptText` TEXT NOT NULL,
+                `styleName` TEXT NOT NULL,
+                `negativePresetsCsv` TEXT NOT NULL,
+                `customNegative` TEXT NOT NULL,
+                `createdAt` INTEGER NOT NULL,
+                PRIMARY KEY(`id`)
+            )
+            """.trimIndent(),
+        )
+    }
+}
+
 @Database(
     entities = [
         WallpaperEntity::class,
@@ -99,8 +119,9 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         CollectionEntity::class,
         WallpaperCollectionCrossRef::class,
         WallpaperEditConfigEntity::class,
+        PromptRecipeEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class PrismWallDatabase : RoomDatabase() {
@@ -108,6 +129,7 @@ abstract class PrismWallDatabase : RoomDatabase() {
     abstract fun appliedWallpaperDao(): AppliedWallpaperDao
     abstract fun collectionDao(): CollectionDao
     abstract fun editConfigDao(): WallpaperEditConfigDao
+    abstract fun promptRecipeDao(): PromptRecipeDao
 
     companion object {
         @Volatile
@@ -120,7 +142,7 @@ abstract class PrismWallDatabase : RoomDatabase() {
                     PrismWallDatabase::class.java,
                     "prismwall.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { instance = it }
             }

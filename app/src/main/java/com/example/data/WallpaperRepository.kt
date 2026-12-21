@@ -11,9 +11,14 @@ class WallpaperRepository(
     private val appliedDao: AppliedWallpaperDao,
     private val collectionDao: CollectionDao,
     private val editConfigDao: WallpaperEditConfigDao,
+    private val promptRecipeDao: PromptRecipeDao,
     private val deviceHelper: WallpaperDeviceHelper,
 ) {
     val allSavedFlow: Flow<List<WallpaperItem>> = dao.observeAll().map { entities ->
+        entities.map { it.toDomain() }
+    }
+
+    val promptRecipesFlow: Flow<List<PromptRecipe>> = promptRecipeDao.observeAll().map { entities ->
         entities.map { it.toDomain() }
     }
 
@@ -63,10 +68,11 @@ class WallpaperRepository(
         style: WallpaperStyle,
         aspect: WallpaperAspect,
         resolution: WallpaperResolution,
+        titleOverride: String? = null,
     ): WallpaperItem {
         val id = "gen_${UUID.randomUUID().toString().take(12)}"
         val file = deviceHelper.saveInternalBitmap(id, bitmap)
-        val title = deriveTitle(prompt)
+        val title = titleOverride?.trim()?.takeIf { it.isNotEmpty() } ?: deriveTitle(prompt)
         val item = WallpaperItem(
             id = id,
             title = title,
@@ -83,6 +89,70 @@ class WallpaperRepository(
         )
         dao.upsert(item.toEntity())
         return item
+    }
+
+    suspend fun ensureStarterRecipes() {
+        if (promptRecipeDao.count() > 0) return
+        val now = System.currentTimeMillis()
+        val starters = listOf(
+            PromptRecipeEntity(
+                id = "recipe_starter_glass",
+                name = "Obsidian Refraction",
+                promptMode = PromptMode.CUSTOM.name,
+                promptText = "Sculpted translucent smoked glass ribbons floating over pure obsidian black, delicate electric violet and cyan caustic light refractions, generous calm space near the top clock zone",
+                styleName = WallpaperStyle.OLED_DARK.name,
+                negativePresetsCsv = "${NegativePromptPreset.NO_TEXT.name},${NegativePromptPreset.NO_BLUR.name},${NegativePromptPreset.MINIMAL_CLUTTER.name}",
+                customNegative = "",
+                createdAt = now,
+            ),
+            PromptRecipeEntity(
+                id = "recipe_starter_morning",
+                name = "Morning Alpine Mist",
+                promptMode = PromptMode.CUSTOM.name,
+                promptText = "Serene snow-dusted dolomite peaks emerging above soft pearl valley fog at golden sunrise, clean atmospheric sky in upper third, fine medium format film grain",
+                styleName = WallpaperStyle.EDITORIAL_PHOTO.name,
+                negativePresetsCsv = "${NegativePromptPreset.NO_TEXT.name},${NegativePromptPreset.NO_PEOPLE.name}",
+                customNegative = "",
+                createdAt = now - 1_000L,
+            ),
+            PromptRecipeEntity(
+                id = "recipe_starter_arch",
+                name = "Travertine Daylight",
+                promptMode = PromptMode.CUSTOM.name,
+                promptText = "Minimalist warm travertine architectural arches casting crisp diagonal golden hour shadows beside a tranquil turquoise reflection pool",
+                styleName = WallpaperStyle.ARCHITECTURE.name,
+                negativePresetsCsv = "${NegativePromptPreset.NO_TEXT.name},${NegativePromptPreset.NO_PEOPLE.name},${NegativePromptPreset.CLEAN_EDGES.name}",
+                customNegative = "",
+                createdAt = now - 2_000L,
+            ),
+        )
+        starters.forEach { promptRecipeDao.upsert(it) }
+    }
+
+    suspend fun savePromptRecipe(
+        name: String,
+        promptMode: PromptMode,
+        promptText: String,
+        style: WallpaperStyle,
+        negativePresets: Set<NegativePromptPreset>,
+        customNegative: String,
+    ): PromptRecipe {
+        val entity = PromptRecipeEntity(
+            id = "recipe_${UUID.randomUUID().toString().take(10)}",
+            name = name.trim().ifBlank { "Untitled Recipe" },
+            promptMode = promptMode.name,
+            promptText = promptText.trim(),
+            styleName = style.name,
+            negativePresetsCsv = negativePresets.joinToString(",") { it.name },
+            customNegative = customNegative.trim(),
+            createdAt = System.currentTimeMillis(),
+        )
+        promptRecipeDao.upsert(entity)
+        return entity.toDomain()
+    }
+
+    suspend fun deletePromptRecipe(id: String) {
+        promptRecipeDao.deleteById(id)
     }
 
     suspend fun toggleFavorite(item: WallpaperItem): Boolean {

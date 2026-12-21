@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_prismwall_fg_1797787688178"
+        android:drawable="@drawable/ic_kromell_fg"
         android:gravity="center" />
 </layer-list>

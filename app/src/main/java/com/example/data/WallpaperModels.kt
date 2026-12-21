@@ -29,9 +29,21 @@ data class ThemeSettings(
 )
 
 enum class PromptMode(val label: String) {
-    BUILDER("Builder"),
+    BUILDER("Build"),
     CUSTOM("Prompt"),
     REMIX("Remix"),
+    PROCEDURAL("Design"),
+}
+
+enum class NegativePromptPreset(
+    val label: String,
+    val avoidPhrase: String,
+) {
+    NO_TEXT("No Text", "text, letters, typography, watermarks, logos, signatures"),
+    NO_BLUR("No Blur", "blurry, out of focus, smeared details, compression artifacts"),
+    MINIMAL_CLUTTER("No Clutter", "cluttered objects, busy messy background, overcrowded elements"),
+    NO_PEOPLE("No People", "people, human faces, portraits, silhouettes"),
+    CLEAN_EDGES("No Borders", "frames, borders, split panels, polaroid edges"),
 }
 
 enum class RemixPreset(

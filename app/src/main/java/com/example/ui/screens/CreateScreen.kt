@@ -40,11 +40,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Gradient
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shuffle
@@ -64,6 +67,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -93,7 +97,12 @@ import com.example.data.BuilderPalette
 import com.example.data.BuilderState
 import com.example.data.BuilderSubject
 import com.example.data.CuratedCatalog
+import com.example.data.NegativePromptPreset
+import com.example.data.ProceduralConfig
+import com.example.data.ProceduralPalettePreset
+import com.example.data.ProceduralPattern
 import com.example.data.PromptMode
+import com.example.data.PromptRecipe
 import com.example.data.RemixPreset
 import com.example.data.WallpaperAspect
 import com.example.data.WallpaperItem
@@ -105,6 +114,10 @@ import com.example.ui.StudioUiState
 import com.example.ui.components.InlineErrorBanner
 import com.example.ui.components.KromellFilterPill
 import com.example.ui.components.KromellPillSegmentedRow
+import com.example.ui.components.NegativePromptsBar
+import com.example.ui.components.ProceduralControlsSection
+import com.example.ui.components.RecipeBookSheet
+import com.example.ui.components.SaveRecipeDialog
 import com.example.ui.components.SetWallpaperSheet
 import com.example.ui.components.StudioShimmerCanvas
 import com.example.ui.components.WallpaperImage
@@ -113,6 +126,7 @@ import com.example.ui.components.WallpaperImage
 @Composable
 fun CreateScreen(
     state: StudioUiState,
+    recipes: List<PromptRecipe>,
     aiProviderConfig: AiProviderConfig,
     isDownloading: Boolean,
     isApplying: Boolean,
@@ -127,6 +141,18 @@ fun CreateScreen(
     onRemixCustomInstructionChange: (String) -> Unit,
     onImportPhotoForRemix: (Uri) -> Unit,
     onClearRemixSource: () -> Unit,
+    onSelectProceduralPattern: (ProceduralPattern) -> Unit,
+    onSelectProceduralPalettePreset: (ProceduralPalettePreset) -> Unit,
+    onProceduralHexStopChange: (Int, String) -> Unit,
+    onRandomizeProceduralSeed: () -> Unit,
+    onProceduralGrainChange: (Float) -> Unit,
+    onProceduralScaleChange: (Float) -> Unit,
+    onToggleNegativePreset: (NegativePromptPreset) -> Unit,
+    onCustomNegativeChange: (String) -> Unit,
+    onToggleGeneratePairMode: () -> Unit,
+    onSaveRecipe: (String) -> Unit,
+    onApplyRecipe: (PromptRecipe) -> Unit,
+    onDeleteRecipe: (String) -> Unit,
     onRandomizeBuilder: () -> Unit,
     onEditBuilderAsCustomPrompt: () -> Unit,
     onPromptChange: (String) -> Unit,
@@ -143,9 +169,12 @@ fun CreateScreen(
     onToggleFavorite: (WallpaperItem) -> Unit,
     onDownload: (WallpaperItem) -> Unit,
     onApplyWallpaper: (WallpaperItem, WallpaperTarget) -> Unit,
+    onApplyWallpaperPair: (WallpaperItem, WallpaperItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var pendingApplyItem by remember { mutableStateOf<WallpaperItem?>(null) }
+    var showRecipeBookSheet by remember { mutableStateOf(false) }
+    var showSaveRecipeDialog by remember { mutableStateOf(false) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -197,11 +226,21 @@ fun CreateScreen(
                                     modifier = Modifier
                                         .size(7.dp)
                                         .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary),
+                                        .background(
+                                            if (state.promptMode == PromptMode.PROCEDURAL) {
+                                                MaterialTheme.colorScheme.tertiary
+                                            } else {
+                                                MaterialTheme.colorScheme.primary
+                                            },
+                                        ),
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = aiProviderConfig.summaryLabel(),
+                                    text = if (state.promptMode == PromptMode.PROCEDURAL) {
+                                        "Offline Procedural Engine"
+                                    } else {
+                                        aiProviderConfig.summaryLabel()
+                                    },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -211,24 +250,51 @@ fun CreateScreen(
                         }
                     }
                 }
-                FilledTonalButton(
-                    onClick = onRandomizeBuilder,
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("surprise_me_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Shuffle,
-                        contentDescription = "Surprise preset combo",
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Surprise",
-                        style = MaterialTheme.typography.labelLarge,
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IconButton(
+                        onClick = { showRecipeBookSheet = true },
+                        modifier = Modifier.testTag("open_recipe_book_button"),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Bookmarks,
+                                    contentDescription = "Open Prompt Recipe Book",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                        }
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            if (state.promptMode == PromptMode.PROCEDURAL) {
+                                onRandomizeProceduralSeed()
+                            } else {
+                                onRandomizeBuilder()
+                            }
+                        },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("surprise_me_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Shuffle,
+                            contentDescription = "Surprise preset combo",
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Surprise",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
                 }
             }
 
@@ -246,11 +312,13 @@ fun CreateScreen(
                                 PromptMode.BUILDER -> state.builder.deriveTitle()
                                 PromptMode.CUSTOM -> "Custom Study"
                                 PromptMode.REMIX -> state.remixPreset.label
+                                PromptMode.PROCEDURAL -> state.procedural.deriveTitle()
                             },
                             aspect = state.selectedAspect,
                             resolution = state.selectedResolution,
                             style = state.selectedStyle,
                             activePalette = if (state.promptMode == PromptMode.BUILDER) state.builder.palette else null,
+                            proceduralConfig = if (state.promptMode == PromptMode.PROCEDURAL) state.procedural else null,
                             onSampleClick = {
                                 onOpenPreview(CuratedCatalog.starterWallpapers.first())
                             },
@@ -268,12 +336,19 @@ fun CreateScreen(
                     is GenerationUiState.Success -> {
                         StudioResultCard(
                             item = genState.wallpaper,
+                            companionHomeItem = genState.companionHomeWallpaper,
                             isDownloading = isDownloading,
                             isApplying = isApplying,
                             onOpenPreview = { onOpenPreview(genState.wallpaper) },
+                            onOpenHomePreview = { genState.companionHomeWallpaper?.let(onOpenPreview) },
                             onToggleFavorite = { onToggleFavorite(genState.wallpaper) },
                             onDownload = { onDownload(genState.wallpaper) },
                             onSetWallpaper = { pendingApplyItem = genState.wallpaper },
+                            onApplyPair = {
+                                genState.companionHomeWallpaper?.let { home ->
+                                    onApplyWallpaperPair(genState.wallpaper, home)
+                                }
+                            },
                         )
                     }
                     is GenerationUiState.Error -> {
@@ -300,6 +375,7 @@ fun CreateScreen(
                         PromptMode.BUILDER -> Icons.Filled.Tune
                         PromptMode.CUSTOM -> Icons.Filled.Edit
                         PromptMode.REMIX -> Icons.Filled.AutoFixHigh
+                        PromptMode.PROCEDURAL -> Icons.Filled.Gradient
                     }
                 },
             )
@@ -356,7 +432,28 @@ fun CreateScreen(
                             onCustomInstructionChange = onRemixCustomInstructionChange,
                         )
                     }
+                    PromptMode.PROCEDURAL -> {
+                        ProceduralControlsSection(
+                            config = state.procedural,
+                            onSelectPattern = onSelectProceduralPattern,
+                            onSelectPalettePreset = onSelectProceduralPalettePreset,
+                            onHexStopChange = onProceduralHexStopChange,
+                            onRandomizeSeed = onRandomizeProceduralSeed,
+                            onGrainChange = onProceduralGrainChange,
+                            onScaleChange = onProceduralScaleChange,
+                        )
+                    }
                 }
+            }
+
+            if (state.promptMode != PromptMode.PROCEDURAL) {
+                Spacer(modifier = Modifier.height(14.dp))
+                NegativePromptsBar(
+                    selectedNegatives = state.selectedNegatives,
+                    customNegative = state.customNegative,
+                    onTogglePreset = onToggleNegativePreset,
+                    onCustomNegativeChange = onCustomNegativeChange,
+                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -367,7 +464,7 @@ fun CreateScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    if (state.promptMode != PromptMode.REMIX) {
+                    if (state.promptMode != PromptMode.REMIX && state.promptMode != PromptMode.PROCEDURAL) {
                         SectionLabel("ART STYLE")
                         Spacer(modifier = Modifier.height(6.dp))
                         Row(
@@ -516,13 +613,90 @@ fun CreateScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            if (state.promptMode != PromptMode.REMIX) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Surface(
+                    onClick = onToggleGeneratePairMode,
+                    shape = RoundedCornerShape(22.dp),
+                    color = if (state.generatePairMode) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("generate_pair_toggle"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (state.generatePairMode) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Layers,
+                                    contentDescription = null,
+                                    tint = if (state.generatePairMode) {
+                                        MaterialTheme.colorScheme.onSecondary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Cohesive Lock + Home Pair",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (state.generatePairMode) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                            Text(
+                                text = "Create a hero Lock Screen + calm matching Home backdrop",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (state.generatePairMode) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                        Switch(
+                            checked = state.generatePairMode,
+                            onCheckedChange = { onToggleGeneratePairMode() },
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             val isGenerating = state.generationState is GenerationUiState.Loading
             val ctaLabel = when {
                 isGenerating && state.promptMode == PromptMode.REMIX -> "Remixing Wallpaper…"
+                isGenerating && state.generatePairMode -> "Generating Lock + Home Pair…"
                 isGenerating -> "Generating Wallpaper…"
+                state.promptMode == PromptMode.PROCEDURAL && state.generatePairMode ->
+                    "Craft Instant Pair (${state.selectedResolution.label})"
+                state.promptMode == PromptMode.PROCEDURAL ->
+                    "Craft Instant ${state.selectedResolution.label} Design"
                 state.promptMode == PromptMode.REMIX -> "Remix into ${state.selectedResolution.label} Wallpaper"
+                state.generatePairMode -> "Generate Lock + Home Pair"
                 else -> "Generate ${state.selectedResolution.label} Wallpaper"
             }
             Button(
@@ -543,10 +717,10 @@ fun CreateScreen(
                     )
                 } else {
                     Icon(
-                        imageVector = if (state.promptMode == PromptMode.REMIX) {
-                            Icons.Filled.AutoFixHigh
-                        } else {
-                            Icons.Filled.AutoAwesome
+                        imageVector = when (state.promptMode) {
+                            PromptMode.REMIX -> Icons.Filled.AutoFixHigh
+                            PromptMode.PROCEDURAL -> Icons.Filled.Gradient
+                            else -> Icons.Filled.AutoAwesome
                         },
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
@@ -566,6 +740,26 @@ fun CreateScreen(
             isApplying = isApplying,
             onSelectTarget = { target -> onApplyWallpaper(item, target) },
             onDismiss = { pendingApplyItem = null },
+        )
+    }
+
+    if (showRecipeBookSheet) {
+        RecipeBookSheet(
+            recipes = recipes,
+            onSelectRecipe = onApplyRecipe,
+            onDeleteRecipe = onDeleteRecipe,
+            onSaveCurrentClick = {
+                showRecipeBookSheet = false
+                showSaveRecipeDialog = true
+            },
+            onDismiss = { showRecipeBookSheet = false },
+        )
+    }
+
+    if (showSaveRecipeDialog) {
+        SaveRecipeDialog(
+            onConfirm = onSaveRecipe,
+            onDismiss = { showSaveRecipeDialog = false },
         )
     }
 }
@@ -1155,18 +1349,26 @@ private fun StudioIdleStage(
     resolution: WallpaperResolution,
     style: WallpaperStyle,
     activePalette: BuilderPalette?,
+    proceduralConfig: ProceduralConfig? = null,
     onSampleClick: () -> Unit,
 ) {
     val heroSample = CuratedCatalog.starterWallpapers.first()
+    val procColors = proceduralConfig?.parsedColors().orEmpty()
     val tintPrimary by animateColorAsState(
-        targetValue = activePalette?.let { Color(it.swatchPrimary).copy(alpha = 0.85f) }
-            ?: Color(0xFF0A0912).copy(alpha = 0.88f),
+        targetValue = when {
+            procColors.isNotEmpty() -> Color(procColors.first()).copy(alpha = 0.92f)
+            activePalette != null -> Color(activePalette.swatchPrimary).copy(alpha = 0.85f)
+            else -> Color(0xFF0A0912).copy(alpha = 0.88f)
+        },
         animationSpec = spring(stiffness = Spring.StiffnessLow),
         label = "idle_tint_primary",
     )
     val tintSecondary by animateColorAsState(
-        targetValue = activePalette?.let { Color(it.swatchSecondary).copy(alpha = 0.36f) }
-            ?: Color(0xFF0A0912).copy(alpha = 0.28f),
+        targetValue = when {
+            procColors.size >= 2 -> Color(procColors[1]).copy(alpha = 0.72f)
+            activePalette != null -> Color(activePalette.swatchSecondary).copy(alpha = 0.36f)
+            else -> Color(0xFF0A0912).copy(alpha = 0.28f)
+        },
         animationSpec = spring(stiffness = Spring.StiffnessLow),
         label = "idle_tint_secondary",
     )
@@ -1218,7 +1420,11 @@ private fun StudioIdleStage(
                     color = Color.White.copy(alpha = 0.18f),
                 ) {
                     Text(
-                        text = "${aspect.label} · ${resolution.label} · ${style.displayName}",
+                        text = if (proceduralConfig != null) {
+                            "${aspect.label} · ${resolution.label} · Instant Offline"
+                        } else {
+                            "${aspect.label} · ${resolution.label} · ${style.displayName}"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
                         modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
@@ -1232,7 +1438,11 @@ private fun StudioIdleStage(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Customize options below and tap Generate",
+                    text = if (proceduralConfig != null) {
+                        "Pick a pattern & color stops, then tap Craft Instant"
+                    } else {
+                        "Customize options below and tap Generate"
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.84f),
                 )
@@ -1244,12 +1454,15 @@ private fun StudioIdleStage(
 @Composable
 private fun StudioResultCard(
     item: WallpaperItem,
+    companionHomeItem: WallpaperItem?,
     isDownloading: Boolean,
     isApplying: Boolean,
     onOpenPreview: () -> Unit,
+    onOpenHomePreview: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDownload: () -> Unit,
     onSetWallpaper: () -> Unit,
+    onApplyPair: () -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(30.dp),
@@ -1260,58 +1473,126 @@ private fun StudioResultCard(
             .testTag("studio_result_card"),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(340.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .clickable(onClick = onOpenPreview),
-            ) {
-                WallpaperImage(
-                    item = item,
-                    contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            if (companionHomeItem != null) {
                 Row(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp),
+                        .fillMaxWidth()
+                        .height(300.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    IconButton(onClick = onToggleFavorite) {
-                        Box(
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable(onClick = onOpenPreview)
+                            .testTag("pair_lock_preview"),
+                    ) {
+                        WallpaperImage(
+                            item = item,
+                            contentDescription = "${item.title} Lock Screen",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.56f),
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.48f)),
-                            contentAlignment = Alignment.Center,
+                                .align(Alignment.TopStart)
+                                .padding(10.dp),
                         ) {
-                            Icon(
-                                imageVector = if (item.isFavorite) {
-                                    Icons.Filled.Favorite
-                                } else {
-                                    Icons.Outlined.FavoriteBorder
-                                },
-                                contentDescription = stringResource(R.string.cd_favorite),
-                                tint = if (item.isFavorite) Color(0xFFFF6B81) else Color.White,
-                                modifier = Modifier.size(18.dp),
+                            Text(
+                                text = "Lock Hero",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             )
                         }
                     }
-                    IconButton(onClick = onOpenPreview) {
-                        Box(
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable(onClick = onOpenHomePreview)
+                            .testTag("pair_home_preview"),
+                    ) {
+                        WallpaperImage(
+                            item = companionHomeItem,
+                            contentDescription = "${companionHomeItem.title} Home Screen",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.56f),
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.48f)),
-                            contentAlignment = Alignment.Center,
+                                .align(Alignment.TopStart)
+                                .padding(10.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.OpenInFull,
-                                contentDescription = "Open full preview",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp),
+                            Text(
+                                text = "Calm Home",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             )
+                        }
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable(onClick = onOpenPreview),
+                ) {
+                    WallpaperImage(
+                        item = item,
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp),
+                    ) {
+                        IconButton(onClick = onToggleFavorite) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.48f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (item.isFavorite) {
+                                        Icons.Filled.Favorite
+                                    } else {
+                                        Icons.Outlined.FavoriteBorder
+                                    },
+                                    contentDescription = stringResource(R.string.cd_favorite),
+                                    tint = if (item.isFavorite) Color(0xFFFF6B81) else Color.White,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        IconButton(onClick = onOpenPreview) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.48f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.OpenInFull,
+                                    contentDescription = "Open full preview",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -1350,7 +1631,9 @@ private fun StudioResultCard(
                 }
 
                 Button(
-                    onClick = onSetWallpaper,
+                    onClick = {
+                        if (companionHomeItem != null) onApplyPair() else onSetWallpaper()
+                    },
                     enabled = !isApplying,
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
@@ -1358,7 +1641,7 @@ private fun StudioResultCard(
                         contentColor = MaterialTheme.colorScheme.onSecondary,
                     ),
                     modifier = Modifier
-                        .weight(1.2f)
+                        .weight(1.3f)
                         .height(50.dp)
                         .testTag("studio_apply_button"),
                 ) {
@@ -1376,7 +1659,13 @@ private fun StudioResultCard(
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = if (isApplying) "Applying…" else "Set Wallpaper")
+                    Text(
+                        text = when {
+                            isApplying -> "Applying…"
+                            companionHomeItem != null -> "Apply Lock + Home"
+                            else -> "Set Wallpaper"
+                        },
+                    )
                 }
             }
         }

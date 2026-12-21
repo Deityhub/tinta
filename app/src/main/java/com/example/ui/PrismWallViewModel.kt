@@ -31,8 +31,14 @@ import com.example.data.ColorPaletteExtractor
 import com.example.data.CuratedCatalog
 import com.example.data.ExtractedPalette
 import com.example.data.LocalBackupManager
+import com.example.data.NegativePromptPreset
 import com.example.data.PrismWallDatabase
+import com.example.data.ProceduralConfig
+import com.example.data.ProceduralPalettePreset
+import com.example.data.ProceduralPattern
+import com.example.data.ProceduralWallpaperEngine
 import com.example.data.PromptMode
+import com.example.data.PromptRecipe
 import com.example.data.RemixPreset
 import com.example.data.StorageStats
 import com.example.data.ThemeMode
@@ -50,6 +56,7 @@ import com.example.data.WallpaperTarget
 import com.example.ui.components.VariationsState
 import com.example.work.KromellWidgetProvider
 import com.example.work.WallpaperRotationScheduler
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -75,7 +82,10 @@ enum class AppTab {
 sealed interface GenerationUiState {
     data object Idle : GenerationUiState
     data class Loading(val elapsedSeconds: Int) : GenerationUiState
-    data class Success(val wallpaper: WallpaperItem) : GenerationUiState
+    data class Success(
+        val wallpaper: WallpaperItem,
+        val companionHomeWallpaper: WallpaperItem? = null,
+    ) : GenerationUiState
     data class Error(val message: String) : GenerationUiState
 }
 
@@ -87,6 +97,13 @@ data class StudioUiState(
     val remixSourceLabel: String = "",
     val remixPreset: RemixPreset = RemixPreset.OLED_DARKROOM,
     val remixCustomInstruction: String = "",
+    val procedural: ProceduralConfig = ProceduralConfig(),
+    val selectedNegatives: Set<NegativePromptPreset> = setOf(
+        NegativePromptPreset.NO_TEXT,
+        NegativePromptPreset.NO_BLUR,
+    ),
+    val customNegative: String = "",
+    val generatePairMode: Boolean = false,
     val selectedStyle: WallpaperStyle = WallpaperStyle.ABSTRACT_3D,
     val selectedAspect: WallpaperAspect = WallpaperAspect.PORTRAIT_9_16,
     val selectedResolution: WallpaperResolution = WallpaperResolution.RES_2K,
@@ -108,7 +125,15 @@ data class StudioUiState(
                     append(extra)
                 }
             }
+            PromptMode.PROCEDURAL -> procedural.describePrompt()
         }
+
+    val effectiveNegativePrompt: String
+        get() = buildList {
+            selectedNegatives.forEach { add(it.avoidPhrase) }
+            val extra = customNegative.trim()
+            if (extra.isNotEmpty()) add(extra)
+        }.joinToString(", ")
 }
 
 sealed interface UiEvent {
@@ -199,6 +224,9 @@ class PrismWallViewModel(
     private val _isSavingAiConfig = MutableStateFlow(false)
     val isSavingAiConfig: StateFlow<Boolean> = _isSavingAiConfig.asStateFlow()
 
+    private val _isExpandingToFit = MutableStateFlow(false)
+    val isExpandingToFit: StateFlow<Boolean> = _isExpandingToFit.asStateFlow()
+
     private val _variationsState = MutableStateFlow(VariationsState())
     val variationsState: StateFlow<VariationsState> = _variationsState.asStateFlow()
 
@@ -215,6 +243,18 @@ class PrismWallViewModel(
     private var generationJob: Job? = null
     private var variationsJob: Job? = null
     private var paletteJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            runCatching { wallpaperRepository.ensureStarterRecipes() }
+        }
+    }
+
+    val promptRecipes: StateFlow<List<PromptRecipe>> = wallpaperRepository.promptRecipesFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList(),
+    )
 
     val editConfigs: StateFlow<Map<String, WallpaperEditParams>> = wallpaperRepository.editConfigsFlow.stateIn(
         scope = viewModelScope,
@@ -663,6 +703,151 @@ class PrismWallViewModel(
         _studioState.update { it.copy(selectedResolution = resolution) }
     }
 
+    fun selectProceduralPattern(pattern: ProceduralPattern) {
+        _studioState.update { it.copy(procedural = it.procedural.copy(pattern = pattern)) }
+    }
+
+    fun selectProceduralPalettePreset(preset: ProceduralPalettePreset) {
+        _studioState.update {
+            it.copy(
+                procedural = it.procedural.copy(
+                    hexStops = preset.hexColors,
+                    seed = Random.nextLong(10_000L, 999_999L),
+                ),
+            )
+        }
+    }
+
+    fun updateProceduralHexStop(index: Int, hex: String) {
+        _studioState.update { state ->
+            val updated = state.procedural.hexStops.toMutableList()
+            if (index in updated.indices) {
+                updated[index] = hex
+            }
+            state.copy(procedural = state.procedural.copy(hexStops = updated))
+        }
+    }
+
+    fun randomizeProceduralSeed() {
+        _studioState.update {
+            it.copy(
+                procedural = it.procedural.copy(
+                    seed = Random.nextLong(10_000L, 999_999L),
+                ),
+            )
+        }
+    }
+
+    fun updateProceduralGrain(grain: Float) {
+        _studioState.update {
+            it.copy(procedural = it.procedural.copy(softGrain = grain.coerceIn(0f, 0.35f)))
+        }
+    }
+
+    fun updateProceduralScale(scale: Float) {
+        _studioState.update {
+            it.copy(procedural = it.procedural.copy(patternScale = scale.coerceIn(0.2f, 1f)))
+        }
+    }
+
+    fun openProceduralWithPalette(hexStops: List<String>) {
+        val cleaned = hexStops.filter { ProceduralConfig.parseHexOrNull(it) != null }.take(4)
+        if (cleaned.size < 2) return
+        val normalizedStops = if (cleaned.size < 4) {
+            cleaned + List(4 - cleaned.size) { cleaned.last() }
+        } else {
+            cleaned
+        }
+        _studioState.update {
+            it.copy(
+                promptMode = PromptMode.PROCEDURAL,
+                procedural = it.procedural.copy(
+                    hexStops = normalizedStops,
+                    seed = Random.nextLong(10_000L, 999_999L),
+                ),
+            )
+        }
+        closePreview()
+        _selectedTab.value = AppTab.CREATE
+        _events.tryEmit(UiEvent.ShowMessage("Loaded wallpaper colors into Design Studio"))
+    }
+
+    fun toggleNegativePreset(preset: NegativePromptPreset) {
+        _studioState.update { state ->
+            val next = if (preset in state.selectedNegatives) {
+                state.selectedNegatives - preset
+            } else {
+                state.selectedNegatives + preset
+            }
+            state.copy(selectedNegatives = next)
+        }
+    }
+
+    fun updateCustomNegative(text: String) {
+        _studioState.update { it.copy(customNegative = text) }
+    }
+
+    fun toggleGeneratePairMode() {
+        _studioState.update { it.copy(generatePairMode = !it.generatePairMode) }
+    }
+
+    fun saveCurrentAsRecipe(name: String) {
+        val current = _studioState.value
+        val promptText = when (current.promptMode) {
+            PromptMode.BUILDER -> current.builder.buildPrompt()
+            PromptMode.CUSTOM -> current.prompt.trim()
+            PromptMode.REMIX -> current.effectivePrompt
+            PromptMode.PROCEDURAL -> current.builder.buildPrompt()
+        }
+        if (promptText.isBlank()) {
+            _events.tryEmit(UiEvent.ShowMessage("Enter or build a prompt before saving a recipe.", isError = true))
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                wallpaperRepository.savePromptRecipe(
+                    name = name,
+                    promptMode = PromptMode.CUSTOM,
+                    promptText = promptText,
+                    style = current.selectedStyle,
+                    negativePresets = current.selectedNegatives,
+                    customNegative = current.customNegative,
+                )
+            }.onSuccess { saved ->
+                _events.tryEmit(UiEvent.ShowMessage("Saved recipe \"${saved.name}\""))
+            }.onFailure { err ->
+                _events.tryEmit(
+                    UiEvent.ShowMessage(
+                        err.localizedMessage ?: "Failed to save recipe.",
+                        isError = true,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun applyRecipe(recipe: PromptRecipe) {
+        _studioState.update {
+            it.copy(
+                promptMode = PromptMode.CUSTOM,
+                prompt = recipe.promptText,
+                selectedStyle = recipe.style,
+                selectedNegatives = recipe.negativePresets,
+                customNegative = recipe.customNegative,
+                enhanceError = null,
+            )
+        }
+        _selectedTab.value = AppTab.CREATE
+        _events.tryEmit(UiEvent.ShowMessage("Loaded recipe \"${recipe.name}\""))
+    }
+
+    fun deleteRecipe(id: String) {
+        viewModelScope.launch {
+            runCatching { wallpaperRepository.deletePromptRecipe(id) }
+                .onSuccess { _events.tryEmit(UiEvent.ShowMessage("Removed recipe")) }
+        }
+    }
+
     fun setExploreFilter(style: WallpaperStyle) {
         _exploreFilter.value = style
     }
@@ -892,6 +1077,86 @@ class PrismWallViewModel(
         val current = _studioState.value
         if (current.generationState is GenerationUiState.Loading) return
 
+        // Fast offline Instant Procedural Studio path
+        if (current.promptMode == PromptMode.PROCEDURAL) {
+            timerJob?.cancel()
+            generationJob?.cancel()
+            generationJob = viewModelScope.launch {
+                runCatching {
+                    val heroBitmap = ProceduralWallpaperEngine.generate(
+                        config = current.procedural,
+                        aspect = current.selectedAspect,
+                        resolution = current.selectedResolution,
+                        calmHomeVariant = false,
+                    )
+                    val styleTag = if (current.procedural.pattern == ProceduralPattern.AMOLED_DOT_GRID) {
+                        WallpaperStyle.OLED_DARK
+                    } else {
+                        WallpaperStyle.ABSTRACT_3D
+                    }
+                    val heroItem = wallpaperRepository.saveGeneratedWallpaper(
+                        bitmap = heroBitmap,
+                        prompt = current.procedural.describePrompt(),
+                        style = styleTag,
+                        aspect = current.selectedAspect,
+                        resolution = current.selectedResolution,
+                        titleOverride = current.procedural.deriveTitle(),
+                    )
+                    heroBitmap.recycle()
+
+                    val companionItem = if (current.generatePairMode) {
+                        val homeBitmap = ProceduralWallpaperEngine.generate(
+                            config = current.procedural,
+                            aspect = current.selectedAspect,
+                            resolution = current.selectedResolution,
+                            calmHomeVariant = true,
+                        )
+                        val homeSaved = wallpaperRepository.saveGeneratedWallpaper(
+                            bitmap = homeBitmap,
+                            prompt = "${current.procedural.describePrompt()} (Calm Home companion)",
+                            style = styleTag,
+                            aspect = current.selectedAspect,
+                            resolution = current.selectedResolution,
+                            titleOverride = "${current.procedural.deriveTitle()} (Home)",
+                        )
+                        homeBitmap.recycle()
+                        homeSaved
+                    } else {
+                        null
+                    }
+
+                    heroItem to companionItem
+                }.onSuccess { (hero, companion) ->
+                    _studioState.update {
+                        it.copy(
+                            generationState = GenerationUiState.Success(
+                                wallpaper = hero,
+                                companionHomeWallpaper = companion,
+                            ),
+                        )
+                    }
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            if (companion != null) {
+                                "Crafted Lock + Home pair in Design Studio"
+                            } else {
+                                "Crafted \"${hero.title}\" instantly"
+                            },
+                        ),
+                    )
+                }.onFailure { err ->
+                    _studioState.update {
+                        it.copy(
+                            generationState = GenerationUiState.Error(
+                                err.localizedMessage ?: "Failed to render procedural wallpaper.",
+                            ),
+                        )
+                    }
+                }
+            }
+            return
+        }
+
         if (current.promptMode == PromptMode.REMIX && current.remixSourceBitmap == null) {
             _studioState.update {
                 it.copy(remixError = "Pick a photo or tap Remix on any wallpaper first.")
@@ -906,6 +1171,8 @@ class PrismWallViewModel(
             }
             return
         }
+
+        val negativePrompt = current.effectiveNegativePrompt
 
         timerJob?.cancel()
         generationJob?.cancel()
@@ -941,6 +1208,7 @@ class PrismWallViewModel(
                         instruction = promptText,
                         aspect = current.selectedAspect,
                         resolution = current.selectedResolution,
+                        negativePrompt = negativePrompt,
                     )
                 } else {
                     aiRepository.generateWallpaper(
@@ -949,9 +1217,9 @@ class PrismWallViewModel(
                         style = current.selectedStyle,
                         aspect = current.selectedAspect,
                         resolution = current.selectedResolution,
+                        negativePrompt = negativePrompt,
                     )
                 }
-                timerJob?.cancel()
                 when (result) {
                     is ImageGenerationResult.Success -> {
                         val savedItem = wallpaperRepository.saveGeneratedWallpaper(
@@ -961,11 +1229,45 @@ class PrismWallViewModel(
                             aspect = current.selectedAspect,
                             resolution = current.selectedResolution,
                         )
+
+                        var companionHome: WallpaperItem? = null
+                        if (current.generatePairMode && current.promptMode != PromptMode.REMIX) {
+                            val homePrompt =
+                                "Calm minimal atmospheric color-field and soft gradient companion matching the palette and mood of: $promptText. Generous uncluttered negative space behind home screen app icons, serene texture"
+                            val homeResult = aiRepository.generateWallpaper(
+                                config = activeConfig,
+                                userPrompt = homePrompt,
+                                style = current.selectedStyle,
+                                aspect = current.selectedAspect,
+                                resolution = current.selectedResolution,
+                                negativePrompt = "$negativePrompt, busy center detail, harsh contrast",
+                            )
+                            if (homeResult is ImageGenerationResult.Success) {
+                                companionHome = wallpaperRepository.saveGeneratedWallpaper(
+                                    bitmap = homeResult.bitmap,
+                                    prompt = homePrompt,
+                                    style = current.selectedStyle,
+                                    aspect = current.selectedAspect,
+                                    resolution = current.selectedResolution,
+                                    titleOverride = "${savedItem.title} (Home)",
+                                )
+                            }
+                        }
+                        timerJob?.cancel()
                         _studioState.update {
-                            it.copy(generationState = GenerationUiState.Success(savedItem))
+                            it.copy(
+                                generationState = GenerationUiState.Success(
+                                    wallpaper = savedItem,
+                                    companionHomeWallpaper = companionHome,
+                                ),
+                            )
+                        }
+                        if (current.generatePairMode && companionHome == null) {
+                            _events.tryEmit(UiEvent.ShowMessage("Saved hero wallpaper (Home companion skipped)"))
                         }
                     }
                     is ImageGenerationResult.Error -> {
+                        timerJob?.cancel()
                         _studioState.update {
                             it.copy(generationState = GenerationUiState.Error(result.message))
                         }
@@ -1138,6 +1440,84 @@ class PrismWallViewModel(
                     )
                 },
             )
+        }
+    }
+
+    fun applyWallpaperPair(lockItem: WallpaperItem, homeItem: WallpaperItem) {
+        if (_isApplying.value) return
+        viewModelScope.launch {
+            _isApplying.value = true
+            val result = deviceHelper.setPairedWallpapers(lockItem, homeItem)
+            _isApplying.value = false
+            result.fold(
+                onSuccess = { msg ->
+                    runCatching {
+                        wallpaperRepository.recordAppliedWallpaper(lockItem, WallpaperTarget.LOCK)
+                        wallpaperRepository.recordAppliedWallpaper(homeItem, WallpaperTarget.HOME)
+                        KromellWidgetProvider.refreshAllWidgets(appContext)
+                    }
+                    _events.tryEmit(UiEvent.ShowMessage(msg))
+                },
+                onFailure = { err ->
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            err.localizedMessage ?: "Could not apply wallpaper pair.",
+                            isError = true,
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    fun expandWallpaperToFit(item: WallpaperItem) {
+        if (_isExpandingToFit.value) return
+        viewModelScope.launch {
+            _isExpandingToFit.value = true
+            val activeConfig = aiProviderPreferences.getConfig()
+            val outpaintCanvas = runCatching {
+                deviceHelper.prepareOutpaintCanvas(item, WallpaperAspect.PORTRAIT_9_16)
+            }.getOrNull()
+
+            if (outpaintCanvas == null) {
+                _isExpandingToFit.value = false
+                _events.tryEmit(UiEvent.ShowMessage("Could not prepare image for expansion.", isError = true))
+                return@launch
+            }
+
+            val instruction =
+                "AI outpainting expansion into a seamless 9:16 portrait phone wallpaper. Keep the sharp center artwork intact and naturally extend the sky, ceiling, or atmosphere upward into the top area and extend the ground, surface, or foreground downward into the bottom area with completely consistent lighting, texture, and color palette. Zero borders, zero seams, zero text."
+            val result = aiRepository.remixWallpaper(
+                config = activeConfig,
+                sourceBitmap = outpaintCanvas,
+                instruction = instruction,
+                aspect = WallpaperAspect.PORTRAIT_9_16,
+                resolution = WallpaperResolution.RES_2K,
+                negativePrompt = "borders, blurry horizontal seam line, split frame, text",
+            )
+            outpaintCanvas.recycle()
+            _isExpandingToFit.value = false
+
+            when (result) {
+                is ImageGenerationResult.Success -> {
+                    val matchedStyle = WallpaperStyle.entries.firstOrNull { it.displayName == item.style }
+                        ?: WallpaperStyle.ABSTRACT_3D
+                    val saved = wallpaperRepository.saveGeneratedWallpaper(
+                        bitmap = result.bitmap,
+                        prompt = "${item.prompt} (Expanded 9:16)",
+                        style = matchedStyle,
+                        aspect = WallpaperAspect.PORTRAIT_9_16,
+                        resolution = WallpaperResolution.RES_2K,
+                        titleOverride = "${item.title} (9:16)",
+                    )
+                    refreshStorageStats()
+                    openPreview(saved)
+                    _events.tryEmit(UiEvent.ShowMessage("Expanded to 9:16 portrait"))
+                }
+                is ImageGenerationResult.Error -> {
+                    _events.tryEmit(UiEvent.ShowMessage(result.message, isError = true))
+                }
+            }
         }
     }
 

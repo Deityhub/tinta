@@ -26,4 +26,13 @@
     <string name="widget_description">Preview and shuffle your active wallpaper</string>
     <string name="cd_storage_manager">Storage and local backup</string>
     <string name="cd_control_hub">Open Control Hub</string>
+    <string name="cd_toggle_system_preview">Toggle Material You system accent preview</string>
+    <string name="cd_toggle_safe_guides">Toggle camera punch-hole and safe-zone guides</string>
+    <string name="shortcut_shuffle_short">Shuffle</string>
+    <string name="shortcut_shuffle_long">Shuffle Wallpaper</string>
+    <string name="shortcut_studio_short">Studio</string>
+    <string name="shortcut_studio_long">Open Studio</string>
+    <string name="shortcut_library_short">Library</string>
+    <string name="shortcut_library_long">Open Library</string>
+    <string name="shortcut_disabled">Shortcut unavailable</string>
 </resources>

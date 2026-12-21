@@ -72,6 +72,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -104,32 +106,38 @@ fun PrismLogoMark(
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
-        val prismPath = Path().apply {
-            moveTo(w * 0.5f, h * 0.08f)
-            lineTo(w * 0.90f, h * 0.84f)
-            lineTo(w * 0.10f, h * 0.84f)
-            close()
+
+        // Left vertical crystal pillar of the K monogram
+        drawLine(
+            brush = Brush.verticalGradient(
+                colors = listOf(primary, primary.copy(alpha = 0.85f), secondary),
+                startY = h * 0.10f,
+                endY = h * 0.90f,
+            ),
+            start = Offset(w * 0.23f, h * 0.17f),
+            end = Offset(w * 0.23f, h * 0.83f),
+            strokeWidth = w * 0.20f,
+            cap = StrokeCap.Round,
+        )
+
+        // Right refracting chevron blade of the K monogram
+        val wingPath = Path().apply {
+            moveTo(w * 0.77f, h * 0.17f)
+            lineTo(w * 0.44f, h * 0.50f)
+            lineTo(w * 0.78f, h * 0.83f)
         }
         drawPath(
-            path = prismPath,
+            path = wingPath,
             brush = Brush.linearGradient(
-                colors = listOf(primary, secondary, tertiary),
-                start = Offset(0f, 0f),
-                end = Offset(w, h),
+                colors = listOf(tertiary, secondary, tertiary),
+                start = Offset(w * 0.44f, h * 0.16f),
+                end = Offset(w * 0.80f, h * 0.84f),
             ),
-            style = Stroke(width = w * 0.095f),
-        )
-        drawLine(
-            color = secondary,
-            start = Offset(w * 0.50f, h * 0.44f),
-            end = Offset(w * 0.94f, h * 0.56f),
-            strokeWidth = w * 0.07f,
-        )
-        drawLine(
-            color = tertiary,
-            start = Offset(w * 0.50f, h * 0.44f),
-            end = Offset(w * 0.92f, h * 0.72f),
-            strokeWidth = w * 0.06f,
+            style = Stroke(
+                width = w * 0.19f,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
+            ),
         )
     }
 }
@@ -940,6 +948,7 @@ fun <T> KromellPillSegmentedRow(
                     label = "pill_seg_fg",
                 )
 
+                val compact = options.size > 3
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -953,20 +962,23 @@ fun <T> KromellPillSegmentedRow(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(
+                            horizontal = if (compact) 4.dp else 8.dp,
+                            vertical = 10.dp,
+                        ),
                     ) {
                         if (icon != null) {
                             Icon(
                                 imageVector = icon(option),
                                 contentDescription = null,
                                 tint = contentColor,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(if (compact) 14.dp else 16.dp),
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(if (compact) 4.dp else 6.dp))
                         }
                         Text(
                             text = label(option),
-                            style = MaterialTheme.typography.labelLarge,
+                            style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
                             color = contentColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

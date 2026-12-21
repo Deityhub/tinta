@@ -261,6 +261,81 @@ class WallpaperDeviceHelper(private val context: Context) {
         }.onFailure { Log.e(TAG, "Failed to set wallpaper", it) }
     }
 
+    suspend fun setPairedWallpapers(
+        lockItem: WallpaperItem,
+        homeItem: WallpaperItem,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val metrics = context.resources.displayMetrics
+            val screenW = metrics.widthPixels.coerceAtLeast(1080)
+            val screenH = metrics.heightPixels.coerceAtLeast(1920)
+            val wallpaperManager = WallpaperManager.getInstance(context)
+
+            val lockSrc = loadBitmap(lockItem)
+            val homeSrc = loadBitmap(homeItem)
+
+            val lockFinal = processBitmapForWallpaper(lockSrc, screenW, screenH, WallpaperEditParams())
+            val homeFinal = processBitmapForWallpaper(homeSrc, screenW, screenH, WallpaperEditParams())
+
+            wallpaperManager.setBitmap(lockFinal, null, true, WallpaperManager.FLAG_LOCK)
+            wallpaperManager.setBitmap(homeFinal, null, true, WallpaperManager.FLAG_SYSTEM)
+            saveWidgetPreview(lockFinal)
+
+            if (lockFinal !== lockSrc) lockFinal.recycle()
+            if (homeFinal !== homeSrc) homeFinal.recycle()
+            if (lockSrc !== homeSrc) {
+                lockSrc.recycle()
+                homeSrc.recycle()
+            }
+            "Applied Lock & Home companion pair"
+        }.onFailure { Log.e(TAG, "Failed to set wallpaper pair", it) }
+    }
+
+    suspend fun prepareOutpaintCanvas(
+        item: WallpaperItem,
+        targetAspect: WallpaperAspect = WallpaperAspect.PORTRAIT_9_16,
+    ): Bitmap = withContext(Dispatchers.IO) {
+        val src = loadBitmap(item)
+        val outW = 1080
+        val outH = when (targetAspect) {
+            WallpaperAspect.PORTRAIT_9_16 -> 1920
+            WallpaperAspect.PORTRAIT_3_4 -> 1440
+            WallpaperAspect.SQUARE_1_1 -> 1080
+            WallpaperAspect.LANDSCAPE_16_9 -> 1920
+        }
+        val targetRatio = outW.toFloat() / outH.toFloat()
+        val srcRatio = src.width.toFloat() / src.height.coerceAtLeast(1).toFloat()
+
+        val fitW: Int
+        val fitH: Int
+        if (srcRatio > targetRatio) {
+            fitW = outW
+            fitH = (outW / srcRatio).toInt().coerceIn(1, outH)
+        } else {
+            fitH = outH
+            fitW = (outH * srcRatio).toInt().coerceIn(1, outW)
+        }
+
+        val canvasBitmap = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(canvasBitmap)
+
+        // Draw heavily blurred ambient backdrop first to hint seamless color & lighting transitions
+        val bgScaled = src.scale(outW, outH)
+        val blurredBg = applyFastBoxBlur(bgScaled, 22)
+        if (bgScaled !== blurredBg) bgScaled.recycle()
+        canvas.drawBitmap(blurredBg, 0f, 0f, null)
+        blurredBg.recycle()
+
+        val scaledCenter = src.scale(fitW, fitH)
+        val left = (outW - fitW) / 2f
+        val top = (outH - fitH) / 2f
+        canvas.drawBitmap(scaledCenter, left, top, Paint(Paint.FILTER_BITMAP_FLAG))
+        if (scaledCenter !== src) scaledCenter.recycle()
+        src.recycle()
+
+        canvasBitmap
+    }
+
     private fun saveWidgetPreview(bitmap: Bitmap) {
         runCatching {
             val w = 360

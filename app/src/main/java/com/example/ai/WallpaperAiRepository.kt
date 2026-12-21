@@ -126,6 +126,7 @@ class WallpaperAiRepository(
         style: WallpaperStyle,
         aspect: WallpaperAspect,
         resolution: WallpaperResolution,
+        negativePrompt: String = "",
     ): ImageGenerationResult {
         val composedPrompt = buildString {
             append(userPrompt.trim())
@@ -134,6 +135,11 @@ class WallpaperAiRepository(
                 append(style.promptSuffix)
             } else {
                 append(", ultra high-fidelity phone wallpaper, crisp detail, balanced negative space, zero text")
+            }
+            val neg = negativePrompt.trim()
+            if (neg.isNotEmpty()) {
+                append(". Strictly avoid: ")
+                append(neg)
             }
         }
 
@@ -173,8 +179,16 @@ class WallpaperAiRepository(
         instruction: String,
         aspect: WallpaperAspect,
         resolution: WallpaperResolution,
+        negativePrompt: String = "",
     ): ImageGenerationResult {
-        val cleanInstruction = instruction.trim()
+        val cleanInstruction = buildString {
+            append(instruction.trim())
+            val neg = negativePrompt.trim()
+            if (neg.isNotEmpty()) {
+                append(". Strictly avoid: ")
+                append(neg)
+            }
+        }
         return when (config.activeProvider) {
             AiProviderType.FIREBASE_AI_LOGIC -> remixWithFirebase(
                 sourceBitmap = sourceBitmap,

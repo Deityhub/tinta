@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.Gradient
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Wallpaper
@@ -47,10 +49,12 @@ import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LockClock
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Public
@@ -107,6 +111,8 @@ import com.example.data.WallpaperEditParams
 import com.example.data.WallpaperItem
 import com.example.data.WallpaperTarget
 import com.example.ui.components.CollectionPickerSheet
+import com.example.ui.components.MaterialYouSystemPreviewOverlay
+import com.example.ui.components.SafeZoneGuidesOverlay
 import com.example.ui.components.SetWallpaperSheet
 import com.example.ui.components.WallpaperEditorPanel
 import com.example.ui.components.WallpaperImage
@@ -119,6 +125,7 @@ private enum class PreviewOverlayMode {
     NONE,
     LOCK,
     HOME,
+    SYSTEM,
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -133,6 +140,7 @@ fun WallpaperPreviewScreen(
     isSharing: Boolean,
     isSavingCopy: Boolean,
     isPreparingRemix: Boolean,
+    isExpandingToFit: Boolean,
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDownload: (WallpaperEditParams) -> Unit,
@@ -140,6 +148,8 @@ fun WallpaperPreviewScreen(
     onSaveEditedCopy: (WallpaperEditParams) -> Unit,
     onApplyWallpaper: (WallpaperTarget, WallpaperEditParams) -> Unit,
     onGenerateVariations: () -> Unit,
+    onExpandToFit: () -> Unit,
+    onUsePaletteInStudio: (List<String>) -> Unit,
     onToggleInCollection: (String) -> Unit,
     onCreateCollectionWithItem: (String) -> Unit,
     onShare: () -> Unit,
@@ -151,6 +161,7 @@ fun WallpaperPreviewScreen(
     val context = LocalContext.current
 
     var overlayMode by remember { mutableStateOf(PreviewOverlayMode.NONE) }
+    var showSafeGuides by remember { mutableStateOf(false) }
     var showAdjustPanel by remember { mutableStateOf(false) }
     var showApplySheet by remember { mutableStateOf(false) }
     var showInfoSheet by remember { mutableStateOf(false) }
@@ -344,6 +355,26 @@ fun WallpaperPreviewScreen(
             HomeScreenPreviewOverlay()
         }
 
+        // Material You System Accent Preview
+        AnimatedVisibility(
+            visible = overlayMode == PreviewOverlayMode.SYSTEM,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            MaterialYouSystemPreviewOverlay(palette = extractedPalette)
+        }
+
+        // Punch-Hole & Safe-Zone Framing Guides
+        AnimatedVisibility(
+            visible = showSafeGuides,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            SafeZoneGuidesOverlay()
+        }
+
         // Top Bar Chrome
         AnimatedVisibility(
             visible = chromeVisible,
@@ -414,6 +445,40 @@ fun WallpaperPreviewScreen(
                         imageVector = Icons.Outlined.Apps,
                         contentDescription = null,
                         tint = if (overlayMode == PreviewOverlayMode.HOME) Color(0xFF13121A) else Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+
+                PreviewCircleIconButton(
+                    onClick = {
+                        overlayMode = if (overlayMode == PreviewOverlayMode.SYSTEM) {
+                            PreviewOverlayMode.NONE
+                        } else {
+                            PreviewOverlayMode.SYSTEM
+                        }
+                    },
+                    contentDescription = stringResource(R.string.cd_toggle_system_preview),
+                    tag = "toggle_system_preview_button",
+                    highlighted = overlayMode == PreviewOverlayMode.SYSTEM,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Palette,
+                        contentDescription = null,
+                        tint = if (overlayMode == PreviewOverlayMode.SYSTEM) Color(0xFF13121A) else Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+
+                PreviewCircleIconButton(
+                    onClick = { showSafeGuides = !showSafeGuides },
+                    contentDescription = stringResource(R.string.cd_toggle_safe_guides),
+                    tag = "toggle_safe_guides_button",
+                    highlighted = showSafeGuides,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.GridOn,
+                        contentDescription = null,
+                        tint = if (showSafeGuides) Color(0xFF13121A) else Color.White,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -490,6 +555,8 @@ fun WallpaperPreviewScreen(
                     WallpaperEditorPanel(
                         params = editParams,
                         isSavingCopy = isSavingCopy,
+                        showSafeGuides = showSafeGuides,
+                        onToggleSafeGuides = { showSafeGuides = !showSafeGuides },
                         onParamsChange = { editParams = it },
                         onSaveConfig = { onSaveEditConfig(editParams) },
                         onSaveCopy = { onSaveEditedCopy(editParams) },
@@ -752,6 +819,33 @@ fun WallpaperPreviewScreen(
                             }
                         }
                     }
+                    if (extractedPalette.dominantColors.size >= 2) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        FilledTonalButton(
+                            onClick = {
+                                showInfoSheet = false
+                                onUsePaletteInStudio(
+                                    extractedPalette.dominantColors.map { ColorPaletteExtractor.colorToHex(it) },
+                                )
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("use_palette_procedural_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Gradient,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Design Gradient from These Colors",
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.height(20.dp))
                 Button(
@@ -782,6 +876,37 @@ fun WallpaperPreviewScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (isPreparingRemix) "Preparing Image…" else "Remix This Image",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                FilledTonalButton(
+                    onClick = {
+                        showInfoSheet = false
+                        onExpandToFit()
+                    },
+                    enabled = !isExpandingToFit,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("expand_to_fit_button"),
+                ) {
+                    if (isExpandingToFit) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.FitScreen,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isExpandingToFit) "Expanding Canvas…" else "Expand to Fit (9:16 Outpaint)",
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }

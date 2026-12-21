@@ -118,4 +118,85 @@ object ColorPaletteExtractor {
         val db = (c1 and 0xFF) - (c2 and 0xFF)
         return kotlin.math.sqrt((dr * dr + dg * dg + db * db).toDouble()).toInt()
     }
+
+    fun deriveSystemColors(
+        palette: ExtractedPalette,
+        isDark: Boolean,
+    ): SimulatedSystemColors {
+        val hsv = FloatArray(3)
+        var bestHue = 252f
+        var bestSat = 0.55f
+        var foundChromatic = false
+
+        for (argb in palette.dominantColors) {
+            Color.colorToHSV(argb, hsv)
+            if (hsv[1] > 0.16f && hsv[2] in 0.15f..0.95f) {
+                bestHue = hsv[0]
+                bestSat = hsv[1].coerceIn(0.32f, 0.80f)
+                foundChromatic = true
+                break
+            }
+        }
+        if (!foundChromatic && palette.dominantColors.isNotEmpty()) {
+            Color.colorToHSV(palette.dominantColors.first(), hsv)
+            bestHue = hsv[0]
+            bestSat = 0.25f
+        }
+
+        val secondaryHue = (bestHue + 34f) % 360f
+        val tertiaryHue = (bestHue + 115f) % 360f
+
+        return if (isDark) {
+            SimulatedSystemColors(
+                isDark = true,
+                seedColor = Color.HSVToColor(floatArrayOf(bestHue, bestSat, 0.72f)),
+                primary = Color.HSVToColor(floatArrayOf(bestHue, (bestSat * 0.58f).coerceIn(0.22f, 0.58f), 0.96f)),
+                onPrimary = Color.HSVToColor(floatArrayOf(bestHue, (bestSat * 0.85f).coerceIn(0.30f, 0.85f), 0.26f)),
+                primaryContainer = Color.HSVToColor(floatArrayOf(bestHue, (bestSat * 0.75f).coerceIn(0.25f, 0.72f), 0.42f)),
+                onPrimaryContainer = Color.HSVToColor(floatArrayOf(bestHue, 0.24f, 0.97f)),
+                secondaryContainer = Color.HSVToColor(floatArrayOf(secondaryHue, 0.36f, 0.34f)),
+                onSecondaryContainer = Color.HSVToColor(floatArrayOf(secondaryHue, 0.22f, 0.94f)),
+                tertiaryContainer = Color.HSVToColor(floatArrayOf(tertiaryHue, 0.42f, 0.34f)),
+                onTertiaryContainer = Color.HSVToColor(floatArrayOf(tertiaryHue, 0.22f, 0.94f)),
+                surface = Color.HSVToColor(floatArrayOf(bestHue, 0.14f, 0.11f)),
+                surfaceContainerHigh = Color.HSVToColor(floatArrayOf(bestHue, 0.16f, 0.20f)),
+                onSurface = Color.HSVToColor(floatArrayOf(bestHue, 0.08f, 0.94f)),
+                onSurfaceVariant = Color.HSVToColor(floatArrayOf(bestHue, 0.12f, 0.74f)),
+            )
+        } else {
+            SimulatedSystemColors(
+                isDark = false,
+                seedColor = Color.HSVToColor(floatArrayOf(bestHue, bestSat, 0.65f)),
+                primary = Color.HSVToColor(floatArrayOf(bestHue, (bestSat * 0.85f).coerceIn(0.35f, 0.80f), 0.56f)),
+                onPrimary = Color.WHITE,
+                primaryContainer = Color.HSVToColor(floatArrayOf(bestHue, 0.24f, 0.95f)),
+                onPrimaryContainer = Color.HSVToColor(floatArrayOf(bestHue, 0.75f, 0.24f)),
+                secondaryContainer = Color.HSVToColor(floatArrayOf(secondaryHue, 0.20f, 0.92f)),
+                onSecondaryContainer = Color.HSVToColor(floatArrayOf(secondaryHue, 0.60f, 0.22f)),
+                tertiaryContainer = Color.HSVToColor(floatArrayOf(tertiaryHue, 0.24f, 0.92f)),
+                onTertiaryContainer = Color.HSVToColor(floatArrayOf(tertiaryHue, 0.62f, 0.22f)),
+                surface = Color.HSVToColor(floatArrayOf(bestHue, 0.06f, 0.98f)),
+                surfaceContainerHigh = Color.HSVToColor(floatArrayOf(bestHue, 0.10f, 0.91f)),
+                onSurface = Color.HSVToColor(floatArrayOf(bestHue, 0.14f, 0.14f)),
+                onSurfaceVariant = Color.HSVToColor(floatArrayOf(bestHue, 0.12f, 0.38f)),
+            )
+        }
+    }
 }
+
+data class SimulatedSystemColors(
+    val isDark: Boolean,
+    val seedColor: Int,
+    val primary: Int,
+    val onPrimary: Int,
+    val primaryContainer: Int,
+    val onPrimaryContainer: Int,
+    val secondaryContainer: Int,
+    val onSecondaryContainer: Int,
+    val tertiaryContainer: Int,
+    val onTertiaryContainer: Int,
+    val surface: Int,
+    val surfaceContainerHigh: Int,
+    val onSurface: Int,
+    val onSurfaceVariant: Int,
+)

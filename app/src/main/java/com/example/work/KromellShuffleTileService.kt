@@ -1,8 +1,10 @@
 package com.example.work
 
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import com.example.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,6 +17,7 @@ class KromellShuffleTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
         qsTile?.let { tile ->
+            tile.icon = Icon.createWithResource(this, R.drawable.ic_qs_shuffle)
             tile.state = Tile.STATE_INACTIVE
             tile.label = "Kromell Shuffle"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -27,6 +30,7 @@ class KromellShuffleTileService : TileService() {
     override fun onClick() {
         super.onClick()
         val tile = qsTile ?: return
+        tile.icon = Icon.createWithResource(this, R.drawable.ic_qs_shuffle)
         tile.state = Tile.STATE_ACTIVE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = "Shuffling…"

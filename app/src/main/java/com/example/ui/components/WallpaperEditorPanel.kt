@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.outlined.CopyAll
@@ -57,6 +58,8 @@ private enum class EditorTab(val label: String) {
 fun WallpaperEditorPanel(
     params: WallpaperEditParams,
     isSavingCopy: Boolean,
+    showSafeGuides: Boolean,
+    onToggleSafeGuides: () -> Unit,
     onParamsChange: (WallpaperEditParams) -> Unit,
     onSaveConfig: () -> Unit,
     onSaveCopy: () -> Unit,
@@ -386,6 +389,34 @@ fun WallpaperEditorPanel(
                                         color = if (params.flipHorizontal) Color(0xFF13121A) else Color.White,
                                     )
                                 }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Surface(
+                            onClick = onToggleSafeGuides,
+                            shape = CircleShape,
+                            color = if (showSafeGuides) Color.White else Color.White.copy(alpha = 0.16f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("editor_safe_guides_button"),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.GridOn,
+                                    contentDescription = null,
+                                    tint = if (showSafeGuides) Color(0xFF13121A) else Color.White,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (showSafeGuides) "Safe & Cutout Guides: On" else "Show Punch-Hole & Safe Guides",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (showSafeGuides) Color(0xFF13121A) else Color.White,
+                                )
                             }
                         }
                     }

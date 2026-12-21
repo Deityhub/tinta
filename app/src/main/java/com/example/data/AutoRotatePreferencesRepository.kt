@@ -38,6 +38,11 @@ data class AutoRotateConfig(
     val dayCollectionId: String? = null,
     val nightSource: AutoRotateSource = AutoRotateSource.OLED_DARK,
     val nightCollectionId: String? = null,
+    val dailyFreshEnabled: Boolean = false,
+    val dailyFreshPrompt: String = "",
+    val dailyFreshStyle: WallpaperStyle = WallpaperStyle.ABSTRACT_3D,
+    val dailyFreshRequireWifiCharging: Boolean = true,
+    val dailyFreshLastGeneratedAt: Long = 0L,
     val lastRotatedAt: Long = 0L,
     val lastRotatedTitle: String? = null,
     val lastRotatedWallpaperId: String? = null,
@@ -73,6 +78,11 @@ class AutoRotatePreferencesRepository(private val context: Context) {
     private val dayCollectionIdKey = stringPreferencesKey("day_collection_id")
     private val nightSourceKey = stringPreferencesKey("night_source")
     private val nightCollectionIdKey = stringPreferencesKey("night_collection_id")
+    private val dailyFreshEnabledKey = booleanPreferencesKey("daily_fresh_enabled")
+    private val dailyFreshPromptKey = stringPreferencesKey("daily_fresh_prompt")
+    private val dailyFreshStyleKey = stringPreferencesKey("daily_fresh_style")
+    private val dailyFreshWifiChargingKey = booleanPreferencesKey("daily_fresh_wifi_charging")
+    private val dailyFreshLastGenAtKey = longPreferencesKey("daily_fresh_last_gen_at")
     private val lastRotatedAtKey = longPreferencesKey("last_rotated_at")
     private val lastRotatedTitleKey = stringPreferencesKey("last_rotated_title")
     private val lastRotatedWallpaperIdKey = stringPreferencesKey("last_rotated_wallpaper_id")
@@ -84,6 +94,10 @@ class AutoRotatePreferencesRepository(private val context: Context) {
         val target = runCatching {
             WallpaperTarget.valueOf(prefs[targetKey] ?: WallpaperTarget.BOTH.name)
         }.getOrDefault(WallpaperTarget.BOTH)
+
+        val dailyStyle = runCatching {
+            WallpaperStyle.valueOf(prefs[dailyFreshStyleKey] ?: WallpaperStyle.ABSTRACT_3D.name)
+        }.getOrDefault(WallpaperStyle.ABSTRACT_3D)
 
         AutoRotateConfig(
             enabled = prefs[enabledKey] ?: false,
@@ -98,6 +112,11 @@ class AutoRotatePreferencesRepository(private val context: Context) {
             dayCollectionId = prefs[dayCollectionIdKey]?.takeIf { it.isNotBlank() },
             nightSource = parseSource(nightSourceKey, AutoRotateSource.OLED_DARK),
             nightCollectionId = prefs[nightCollectionIdKey]?.takeIf { it.isNotBlank() },
+            dailyFreshEnabled = prefs[dailyFreshEnabledKey] ?: false,
+            dailyFreshPrompt = prefs[dailyFreshPromptKey].orEmpty(),
+            dailyFreshStyle = dailyStyle,
+            dailyFreshRequireWifiCharging = prefs[dailyFreshWifiChargingKey] ?: true,
+            dailyFreshLastGeneratedAt = prefs[dailyFreshLastGenAtKey] ?: 0L,
             lastRotatedAt = prefs[lastRotatedAtKey] ?: 0L,
             lastRotatedTitle = prefs[lastRotatedTitleKey]?.takeIf { it.isNotBlank() },
             lastRotatedWallpaperId = prefs[lastRotatedWallpaperIdKey]?.takeIf { it.isNotBlank() },
@@ -120,14 +139,22 @@ class AutoRotatePreferencesRepository(private val context: Context) {
             if (config.dayCollectionId.isNullOrBlank()) prefs.remove(dayCollectionIdKey) else prefs[dayCollectionIdKey] = config.dayCollectionId
             prefs[nightSourceKey] = config.nightSource.name
             if (config.nightCollectionId.isNullOrBlank()) prefs.remove(nightCollectionIdKey) else prefs[nightCollectionIdKey] = config.nightCollectionId
+            prefs[dailyFreshEnabledKey] = config.dailyFreshEnabled
+            prefs[dailyFreshPromptKey] = config.dailyFreshPrompt.trim()
+            prefs[dailyFreshStyleKey] = config.dailyFreshStyle.name
+            prefs[dailyFreshWifiChargingKey] = config.dailyFreshRequireWifiCharging
         }
     }
 
-    suspend fun recordRotation(wallpaper: WallpaperItem) {
+    suspend fun recordRotation(wallpaper: WallpaperItem, generatedDailyFresh: Boolean = false) {
+        val now = System.currentTimeMillis()
         context.autoRotateDataStore.edit { prefs ->
-            prefs[lastRotatedAtKey] = System.currentTimeMillis()
+            prefs[lastRotatedAtKey] = now
             prefs[lastRotatedTitleKey] = wallpaper.title
             prefs[lastRotatedWallpaperIdKey] = wallpaper.id
+            if (generatedDailyFresh) {
+                prefs[dailyFreshLastGenAtKey] = now
+            }
         }
     }
 }
