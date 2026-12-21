@@ -2,7 +2,7 @@
     <string name="app_name">Kromell</string>
     <string name="tab_create">Create</string>
     <string name="tab_explore">Explore</string>
-    <string name="tab_favorites">Favorites</string>
+    <string name="tab_favorites">Library</string>
     <string name="cd_toggle_theme">Switch appearance theme</string>
     <string name="cd_favorite">Toggle favorite</string>
     <string name="cd_download">Download wallpaper</string>
@@ -25,4 +25,5 @@
     <string name="widget_label">Kromell Wallpaper</string>
     <string name="widget_description">Preview and shuffle your active wallpaper</string>
     <string name="cd_storage_manager">Storage and local backup</string>
+    <string name="cd_control_hub">Open Control Hub</string>
 </resources>

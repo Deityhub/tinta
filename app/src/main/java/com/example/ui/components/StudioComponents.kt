@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Favorite
@@ -56,14 +55,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -76,6 +73,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -446,10 +444,10 @@ fun WallpaperGridCard(
 
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(26.dp))
+            .clip(RoundedCornerShape(24.dp))
             .clickable(onClick = onClick)
             .testTag("wallpaper_card_${item.id}"),
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 1.dp,
     ) {
@@ -611,38 +609,24 @@ fun ThemePickerSheet(
             Spacer(modifier = Modifier.height(8.dp))
 
             val modes = listOf(
-                ThemeMode.SYSTEM to Icons.Outlined.BrightnessAuto,
-                ThemeMode.LIGHT to Icons.Filled.LightMode,
-                ThemeMode.DARK to Icons.Filled.DarkMode,
+                ThemeMode.SYSTEM,
+                ThemeMode.LIGHT,
+                ThemeMode.DARK,
             )
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                modes.forEachIndexed { index, (mode, icon) ->
-                    val isSelected = mode == settings.mode
-                    SegmentedButton(
-                        selected = isSelected,
-                        onClick = { onSelectMode(mode) },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = modes.size,
-                        ),
-                        icon = {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("theme_option_${mode.name.lowercase()}"),
-                    ) {
-                        Text(
-                            text = mode.label,
-                            style = MaterialTheme.typography.labelLarge,
-                        )
+            KromellPillSegmentedRow(
+                options = modes,
+                selected = settings.mode,
+                label = { it.label },
+                tagFor = { "theme_option_${it.name.lowercase()}" },
+                onSelect = onSelectMode,
+                icon = { mode ->
+                    when (mode) {
+                        ThemeMode.SYSTEM -> Icons.Outlined.BrightnessAuto
+                        ThemeMode.LIGHT -> Icons.Filled.LightMode
+                        ThemeMode.DARK -> Icons.Filled.DarkMode
                     }
-                }
-            }
+                },
+            )
 
             Spacer(modifier = Modifier.height(18.dp))
 
@@ -782,7 +766,7 @@ fun ThemePickerSheet(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(36.dp)
                                     .clip(CircleShape)
                                     .background(
                                         Brush.linearGradient(
@@ -795,7 +779,7 @@ fun ThemePickerSheet(
                                     .then(
                                         if (isSelected) {
                                             Modifier.border(
-                                                width = 2.dp,
+                                                width = 2.5.dp,
                                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                 shape = CircleShape,
                                             )
@@ -803,17 +787,7 @@ fun ThemePickerSheet(
                                             Modifier
                                         },
                                     ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Check,
-                                        contentDescription = "Selected palette",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
+                            )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = palette.label,
@@ -926,3 +900,171 @@ fun SetWallpaperSheet(
         }
     }
 }
+
+@Composable
+fun <T> KromellPillSegmentedRow(
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    tagFor: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ((T) -> ImageVector)? = null,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    selectedContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    selectedContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    unselectedContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    Surface(
+        shape = CircleShape,
+        color = trackColor,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            options.forEach { option ->
+                val isSelected = option == selected
+                val containerColor by animateColorAsState(
+                    targetValue = if (isSelected) selectedContainerColor else Color.Transparent,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "pill_seg_bg",
+                )
+                val contentColor by animateColorAsState(
+                    targetValue = if (isSelected) selectedContentColor else unselectedContentColor,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "pill_seg_fg",
+                )
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .background(containerColor)
+                        .clickable { onSelect(option) }
+                        .testTag(tagFor(option)),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                    ) {
+                        if (icon != null) {
+                            Icon(
+                                imageVector = icon(option),
+                                contentDescription = null,
+                                tint = contentColor,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        Text(
+                            text = label(option),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = contentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun KromellFilterPill(
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingDotColor: Color? = null,
+    leadingGradient: Pair<Color, Color>? = null,
+    selectedContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    selectedContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    unselectedContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    unselectedContentColor: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) selectedContainerColor else unselectedContainerColor,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "pill_bg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) selectedContentColor else unselectedContentColor,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "pill_fg",
+    )
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = containerColor,
+            tonalElevation = if (selected) 1.dp else 0.dp,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                if (leadingGradient != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(leadingGradient.first, leadingGradient.second),
+                                ),
+                            )
+                            .border(
+                                width = if (selected) 1.5.dp else 0.75.dp,
+                                color = if (selected) {
+                                    contentColor
+                                } else {
+                                    Color.White.copy(alpha = 0.35f)
+                                },
+                                shape = CircleShape,
+                            ),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                } else if (leadingDotColor != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(11.dp)
+                            .clip(CircleShape)
+                            .background(leadingDotColor)
+                            .border(
+                                width = if (selected) 1.5.dp else 0.5.dp,
+                                color = if (selected) {
+                                    contentColor.copy(alpha = 0.75f)
+                                } else {
+                                    Color.White.copy(alpha = 0.28f)
+                                },
+                                shape = CircleShape,
+                            ),
+                    )
+                    Spacer(modifier = Modifier.width(7.dp))
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = contentColor,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+

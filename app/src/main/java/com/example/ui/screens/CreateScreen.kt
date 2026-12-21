@@ -6,6 +6,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -54,20 +57,16 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -104,6 +103,8 @@ import com.example.data.WallpaperTarget
 import com.example.ui.GenerationUiState
 import com.example.ui.StudioUiState
 import com.example.ui.components.InlineErrorBanner
+import com.example.ui.components.KromellFilterPill
+import com.example.ui.components.KromellPillSegmentedRow
 import com.example.ui.components.SetWallpaperSheet
 import com.example.ui.components.StudioShimmerCanvas
 import com.example.ui.components.WallpaperImage
@@ -176,15 +177,39 @@ fun CreateScreen(
                         style = MaterialTheme.typography.displayMedium,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
-                    Text(
-                        text = "Engine: ${aiProviderConfig.summaryLabel()} · Tap to switch",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                    Box(
+                        contentAlignment = Alignment.CenterStart,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
                             .clickable(onClick = onOpenAiSettings)
-                            .padding(vertical = 2.dp)
                             .testTag("studio_provider_link"),
-                    )
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = aiProviderConfig.summaryLabel(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                 }
                 FilledTonalButton(
                     onClick = onRandomizeBuilder,
@@ -207,7 +232,7 @@ fun CreateScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             AnimatedContent(
                 targetState = state.generationState,
@@ -225,6 +250,7 @@ fun CreateScreen(
                             aspect = state.selectedAspect,
                             resolution = state.selectedResolution,
                             style = state.selectedStyle,
+                            activePalette = if (state.promptMode == PromptMode.BUILDER) state.builder.palette else null,
                             onSampleClick = {
                                 onOpenPreview(CuratedCatalog.starterWallpapers.first())
                             },
@@ -261,41 +287,22 @@ fun CreateScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                PromptMode.entries.forEachIndexed { index, mode ->
-                    val selected = mode == state.promptMode
-                    val icon = when (mode) {
+            KromellPillSegmentedRow(
+                options = PromptMode.entries,
+                selected = state.promptMode,
+                label = { it.label },
+                tagFor = { "prompt_mode_${it.name.lowercase()}" },
+                onSelect = onSetPromptMode,
+                icon = { mode ->
+                    when (mode) {
                         PromptMode.BUILDER -> Icons.Filled.Tune
                         PromptMode.CUSTOM -> Icons.Filled.Edit
                         PromptMode.REMIX -> Icons.Filled.AutoFixHigh
                     }
-                    SegmentedButton(
-                        selected = selected,
-                        onClick = { onSetPromptMode(mode) },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = PromptMode.entries.size,
-                        ),
-                        icon = {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("prompt_mode_${mode.name.lowercase()}"),
-                    ) {
-                        Text(
-                            text = mode.label,
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
-                }
-            }
+                },
+            )
 
             Spacer(modifier = Modifier.height(18.dp))
 
@@ -352,159 +359,164 @@ fun CreateScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            if (state.promptMode != PromptMode.REMIX) {
-                SectionLabel("ART STYLE")
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    WallpaperStyle.entries.filter { it != WallpaperStyle.ALL }.forEach { style ->
-                        val selected = style == state.selectedStyle
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onSelectStyle(style) },
-                            label = {
-                                Text(
-                                    text = style.displayName,
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                            },
-                            shape = CircleShape,
-                            border = null,
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                labelColor = MaterialTheme.colorScheme.onSurface,
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("style_chip_${style.name.lowercase()}"),
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-            }
-
-            SectionLabel("ASPECT RATIO")
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                WallpaperAspect.entries.forEach { aspect ->
-                    val selected = aspect == state.selectedAspect
-                    Surface(
-                        onClick = { onSelectAspect(aspect) },
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainer
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 56.dp)
-                            .testTag("aspect_chip_${aspect.name.lowercase()}"),
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(vertical = 8.dp),
+                Column(modifier = Modifier.padding(16.dp)) {
+                    if (state.promptMode != PromptMode.REMIX) {
+                        SectionLabel("ART STYLE")
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            val (glyphW, glyphH) = when (aspect) {
-                                WallpaperAspect.PORTRAIT_9_16 -> 10.dp to 17.dp
-                                WallpaperAspect.PORTRAIT_3_4 -> 12.dp to 16.dp
-                                WallpaperAspect.SQUARE_1_1 -> 14.dp to 14.dp
-                                WallpaperAspect.LANDSCAPE_16_9 -> 18.dp to 10.dp
+                            WallpaperStyle.entries.filter { it != WallpaperStyle.ALL }.forEach { style ->
+                                val selected = style == state.selectedStyle
+                                KromellFilterPill(
+                                    selected = selected,
+                                    label = style.displayName,
+                                    onClick = { onSelectStyle(style) },
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedContentColor = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.testTag("style_chip_${style.name.lowercase()}"),
+                                )
                             }
-                            Box(
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                    }
+
+                    SectionLabel("ASPECT RATIO")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        WallpaperAspect.entries.forEach { aspect ->
+                            val selected = aspect == state.selectedAspect
+                            val cardColor by animateColorAsState(
+                                targetValue = if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                label = "aspect_bg",
+                            )
+                            Surface(
+                                onClick = { onSelectAspect(aspect) },
+                                shape = RoundedCornerShape(18.dp),
+                                color = cardColor,
                                 modifier = Modifier
-                                    .size(width = glyphW, height = glyphH)
-                                    .border(
-                                        width = 1.8.dp,
+                                    .weight(1f)
+                                    .heightIn(min = 54.dp)
+                                    .testTag("aspect_chip_${aspect.name.lowercase()}"),
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                ) {
+                                    val (glyphW, glyphH) = when (aspect) {
+                                        WallpaperAspect.PORTRAIT_9_16 -> 10.dp to 17.dp
+                                        WallpaperAspect.PORTRAIT_3_4 -> 12.dp to 16.dp
+                                        WallpaperAspect.SQUARE_1_1 -> 14.dp to 14.dp
+                                        WallpaperAspect.LANDSCAPE_16_9 -> 18.dp to 10.dp
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = glyphW, height = glyphH)
+                                            .border(
+                                                width = 1.8.dp,
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                shape = RoundedCornerShape(3.dp),
+                                            ),
+                                    )
+                                    Spacer(modifier = Modifier.height(5.dp))
+                                    Text(
+                                        text = aspect.label,
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = if (selected) {
                                             MaterialTheme.colorScheme.onPrimaryContainer
                                         } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    SectionLabel("FIDELITY")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        WallpaperResolution.entries.forEach { res ->
+                            val selected = res == state.selectedResolution
+                            val cardColor by animateColorAsState(
+                                targetValue = if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                label = "res_bg",
+                            )
+                            Surface(
+                                onClick = { onSelectResolution(res) },
+                                shape = RoundedCornerShape(18.dp),
+                                color = cardColor,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("resolution_chip_${res.label.lowercase()}"),
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(vertical = 12.dp),
+                                ) {
+                                    Text(
+                                        text = res.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = res.detail,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant
                                         },
-                                        shape = RoundedCornerShape(3.dp),
-                                    ),
-                            )
-                            Spacer(modifier = Modifier.height(5.dp))
-                            Text(
-                                text = aspect.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                            )
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
-
-            SectionLabel("FIDELITY")
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                WallpaperResolution.entries.forEach { res ->
-                    val selected = res == state.selectedResolution
-                    Surface(
-                        onClick = { onSelectResolution(res) },
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainer
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 50.dp)
-                            .testTag("resolution_chip_${res.label.lowercase()}"),
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(vertical = 12.dp),
-                        ) {
-                            Text(
-                                text = res.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = res.detail,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             val isGenerating = state.generationState is GenerationUiState.Loading
             val ctaLabel = when {
@@ -724,7 +736,7 @@ private fun RemixControlsSection(
         Spacer(modifier = Modifier.height(16.dp))
 
         SectionLabel("TRANSFORM PRESET")
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -733,21 +745,11 @@ private fun RemixControlsSection(
         ) {
             RemixPreset.entries.forEach { preset ->
                 val selected = preset == selectedPreset
-                FilterChip(
+                KromellFilterPill(
                     selected = selected,
+                    label = preset.label,
                     onClick = { onSelectPreset(preset) },
-                    label = { Text(preset.label, style = MaterialTheme.typography.labelMedium) },
-                    shape = CircleShape,
-                    border = null,
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        labelColor = MaterialTheme.colorScheme.onSurface,
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("remix_preset_${preset.name.lowercase()}"),
+                    modifier = Modifier.testTag("remix_preset_${preset.name.lowercase()}"),
                 )
             }
         }
@@ -797,182 +799,121 @@ private fun BuilderControlsSection(
             )
             Spacer(modifier = Modifier.height(12.dp))
         }
-        SectionLabel("SUBJECT")
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            BuilderSubject.entries.forEach { subject ->
-                val selected = subject == builder.subject
-                FilterChip(
-                    selected = selected,
-                    onClick = { onSelectSubject(subject) },
-                    label = { Text(subject.label, style = MaterialTheme.typography.labelMedium) },
-                    shape = CircleShape,
-                    border = null,
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        labelColor = MaterialTheme.colorScheme.onSurface,
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
+            Column(modifier = Modifier.padding(16.dp)) {
+                SectionLabel("SUBJECT")
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("subject_chip_${subject.name.lowercase()}"),
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        SectionLabel("COLOR PALETTE")
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            BuilderPalette.entries.forEach { palette ->
-                val selected = palette == builder.palette
-                Surface(
-                    onClick = { onSelectPalette(palette) },
-                    shape = CircleShape,
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("palette_chip_${palette.name.lowercase()}"),
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(20.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        colors = listOf(
-                                            Color(palette.swatchPrimary),
-                                            Color(palette.swatchSecondary),
-                                        ),
-                                    ),
-                                )
-                                .border(
-                                    width = if (selected) 2.dp else 1.dp,
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        Color.White.copy(alpha = 0.35f)
-                                    },
-                                    shape = CircleShape,
-                                ),
+                    BuilderSubject.entries.forEach { subject ->
+                        KromellFilterPill(
+                            selected = subject == builder.subject,
+                            label = subject.label,
+                            onClick = { onSelectSubject(subject) },
+                            modifier = Modifier.testTag("subject_chip_${subject.name.lowercase()}"),
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = palette.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                SectionLabel("COLOR PALETTE")
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BuilderPalette.entries.forEach { palette ->
+                        KromellFilterPill(
+                            selected = palette == builder.palette,
+                            label = palette.label,
+                            leadingGradient = Color(palette.swatchPrimary) to Color(palette.swatchSecondary),
+                            onClick = { onSelectPalette(palette) },
+                            modifier = Modifier.testTag("palette_chip_${palette.name.lowercase()}"),
                         )
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        SectionLabel("LIGHTING & ATMOSPHERE")
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            BuilderLighting.entries.forEach { lighting ->
-                val selected = lighting == builder.lighting
-                FilterChip(
-                    selected = selected,
-                    onClick = { onSelectLighting(lighting) },
-                    label = { Text(lighting.label, style = MaterialTheme.typography.labelMedium) },
-                    shape = CircleShape,
-                    border = null,
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        labelColor = MaterialTheme.colorScheme.onSurface,
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            Column(modifier = Modifier.padding(16.dp)) {
+                SectionLabel("LIGHTING & ATMOSPHERE")
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BuilderLighting.entries.forEach { lighting ->
+                        KromellFilterPill(
+                            selected = lighting == builder.lighting,
+                            label = lighting.label,
+                            onClick = { onSelectLighting(lighting) },
+                            modifier = Modifier.testTag("lighting_chip_${lighting.name.lowercase()}"),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                SectionLabel("COMPOSITION")
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BuilderComposition.entries.forEach { comp ->
+                        KromellFilterPill(
+                            selected = comp == builder.composition,
+                            label = comp.label,
+                            onClick = { onSelectComposition(comp) },
+                            modifier = Modifier.testTag("composition_chip_${comp.name.lowercase()}"),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                OutlinedTextField(
+                    value = builder.customDetail,
+                    onValueChange = onCustomDetailChange,
+                    label = { Text("Add extra detail (optional)") },
+                    placeholder = { Text("e.g., delicate water droplets, tiny crescent moon") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        unfocusedBorderColor = Color.Transparent,
                     ),
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("lighting_chip_${lighting.name.lowercase()}"),
+                        .fillMaxWidth()
+                        .testTag("builder_extra_input"),
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
-
-        SectionLabel("COMPOSITION")
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            BuilderComposition.entries.forEach { comp ->
-                val selected = comp == builder.composition
-                FilterChip(
-                    selected = selected,
-                    onClick = { onSelectComposition(comp) },
-                    label = { Text(comp.label, style = MaterialTheme.typography.labelMedium) },
-                    shape = CircleShape,
-                    border = null,
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        labelColor = MaterialTheme.colorScheme.onSurface,
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("composition_chip_${comp.name.lowercase()}"),
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        OutlinedTextField(
-            value = builder.customDetail,
-            onValueChange = onCustomDetailChange,
-            label = { Text("Add extra detail (optional)") },
-            placeholder = { Text("e.g., delicate water droplets, tiny crescent moon") },
-            singleLine = true,
-            shape = RoundedCornerShape(20.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                unfocusedBorderColor = Color.Transparent,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("builder_extra_input"),
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -1213,16 +1154,30 @@ private fun StudioIdleStage(
     aspect: WallpaperAspect,
     resolution: WallpaperResolution,
     style: WallpaperStyle,
+    activePalette: BuilderPalette?,
     onSampleClick: () -> Unit,
 ) {
     val heroSample = CuratedCatalog.starterWallpapers.first()
+    val tintPrimary by animateColorAsState(
+        targetValue = activePalette?.let { Color(it.swatchPrimary).copy(alpha = 0.85f) }
+            ?: Color(0xFF0A0912).copy(alpha = 0.88f),
+        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        label = "idle_tint_primary",
+    )
+    val tintSecondary by animateColorAsState(
+        targetValue = activePalette?.let { Color(it.swatchSecondary).copy(alpha = 0.36f) }
+            ?: Color(0xFF0A0912).copy(alpha = 0.28f),
+        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        label = "idle_tint_secondary",
+    )
+
     Surface(
         onClick = onSampleClick,
-        shape = RoundedCornerShape(30.dp),
+        shape = RoundedCornerShape(28.dp),
         tonalElevation = 2.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .height(216.dp)
+            .height(210.dp)
             .testTag("studio_idle_stage"),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -1237,9 +1192,18 @@ private fun StudioIdleStage(
                     .fillMaxSize()
                     .background(
                         Brush.horizontalGradient(
+                            colors = listOf(tintPrimary, tintSecondary),
+                        ),
+                    ),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
                             colors = listOf(
-                                Color(0xFF0A0912).copy(alpha = 0.90f),
-                                Color(0xFF0A0912).copy(alpha = 0.28f),
+                                Color.Transparent,
+                                Color(0xFF09080F).copy(alpha = 0.72f),
                             ),
                         ),
                     ),
@@ -1270,7 +1234,7 @@ private fun StudioIdleStage(
                 Text(
                     text = "Customize options below and tap Generate",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.82f),
+                    color = Color.White.copy(alpha = 0.84f),
                 )
             }
         }

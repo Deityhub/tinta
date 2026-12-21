@@ -28,14 +28,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -231,18 +226,13 @@ fun AutoRotateSettingsSheet(
 
             Text("INTERVAL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(modifier = Modifier.height(8.dp))
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                RotationIntervals.forEachIndexed { index, hours ->
-                    SegmentedButton(
-                        selected = intervalHours == hours,
-                        onClick = { intervalHours = hours },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = RotationIntervals.size),
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("autorotate_interval_${hours}h"),
-                    ) {
-                        Text(text = "${hours}h", style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-            }
+            KromellPillSegmentedRow(
+                options = RotationIntervals,
+                selected = intervalHours,
+                label = { "${it}h" },
+                tagFor = { "autorotate_interval_${it}h" },
+                onSelect = { intervalHours = it },
+            )
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -259,14 +249,15 @@ fun AutoRotateSettingsSheet(
             } else {
                 Text("DAY STARTS AT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     DayStartHours.forEach { h ->
-                        FilterChip(
+                        KromellFilterPill(
                             selected = dayStartHour == h,
+                            label = "$h:00 AM",
                             onClick = { dayStartHour = h },
-                            label = { Text("$h:00 AM") },
-                            shape = CircleShape,
-                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                 }
@@ -284,14 +275,15 @@ fun AutoRotateSettingsSheet(
                 Spacer(modifier = Modifier.height(14.dp))
                 Text("NIGHT STARTS AT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     NightStartHours.forEach { h ->
-                        FilterChip(
+                        KromellFilterPill(
                             selected = nightStartHour == h,
+                            label = "${h - 12}:00 PM",
                             onClick = { nightStartHour = h },
-                            label = { Text("${h - 12}:00 PM") },
-                            shape = CircleShape,
-                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                 }
@@ -311,24 +303,20 @@ fun AutoRotateSettingsSheet(
 
             Text("APPLY TO", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(modifier = Modifier.height(8.dp))
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                val targets = listOf(
-                    WallpaperTarget.HOME to "Home",
-                    WallpaperTarget.LOCK to "Lock",
-                    WallpaperTarget.BOTH to "Both",
-                    WallpaperTarget.PAIRED to "Paired",
-                )
-                targets.forEachIndexed { index, (t, label) ->
-                    SegmentedButton(
-                        selected = target == t,
-                        onClick = { target = t },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = targets.size),
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("autorotate_target_${t.name.lowercase()}"),
-                    ) {
-                        Text(label, style = MaterialTheme.typography.labelMedium)
+            KromellPillSegmentedRow(
+                options = WallpaperTarget.entries,
+                selected = target,
+                label = {
+                    when (it) {
+                        WallpaperTarget.HOME -> "Home"
+                        WallpaperTarget.LOCK -> "Lock"
+                        WallpaperTarget.BOTH -> "Both"
+                        WallpaperTarget.PAIRED -> "Paired"
                     }
-                }
-            }
+                },
+                tagFor = { "autorotate_target_${it.name.lowercase()}" },
+                onSelect = { target = it },
+            )
 
             if (currentConfig.lastRotatedAt > 0L) {
                 Spacer(modifier = Modifier.height(14.dp))
@@ -419,19 +407,13 @@ private fun SourcePoolPicker(
     ) {
         AutoRotateSource.entries.forEach { option ->
             val selected = selectedSource == option
-            FilterChip(
+            KromellFilterPill(
                 selected = selected,
+                label = option.label,
                 onClick = { onSelectSource(option) },
-                label = { Text(option.label, style = MaterialTheme.typography.labelMedium) },
-                shape = CircleShape,
-                border = null,
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    labelColor = MaterialTheme.colorScheme.onSurface,
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-                modifier = Modifier.heightIn(min = 48.dp).testTag("${tagPrefix}_source_${option.name.lowercase()}"),
+                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                selectedContentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.testTag("${tagPrefix}_source_${option.name.lowercase()}"),
             )
         }
     }
@@ -442,12 +424,10 @@ private fun SourcePoolPicker(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             collections.forEach { col ->
-                FilterChip(
+                KromellFilterPill(
                     selected = selectedCollectionId == col.id,
+                    label = "${col.name} (${col.itemCount})",
                     onClick = { onSelectCollection(col.id) },
-                    label = { Text("${col.name} (${col.itemCount})") },
-                    shape = CircleShape,
-                    modifier = Modifier.heightIn(min = 48.dp),
                 )
             }
         }

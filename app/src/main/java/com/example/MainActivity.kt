@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,26 +25,24 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -56,6 +55,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -92,6 +92,7 @@ import com.example.ui.UiEvent
 import com.example.ui.components.AiProviderSettingsSheet
 import com.example.ui.components.AppliedHistorySheet
 import com.example.ui.components.AutoRotateSettingsSheet
+import com.example.ui.components.KromellControlHubSheet
 import com.example.ui.components.KromellSnackbarHost
 import com.example.ui.components.PrismLogoMark
 import com.example.ui.components.StorageManagerSheet
@@ -192,6 +193,7 @@ private fun KromellApp(
     val coroutineScope = rememberCoroutineScope()
     var snackbarIsError by remember { mutableStateOf(false) }
     var showThemeSheet by remember { mutableStateOf(false) }
+    var showControlHubSheet by remember { mutableStateOf(false) }
     var showAiSettingsSheet by remember { mutableStateOf(false) }
     var showHistorySheet by remember { mutableStateOf(false) }
     var showAutoRotateSheet by remember { mutableStateOf(false) }
@@ -269,12 +271,12 @@ private fun KromellApp(
                     KromellTopBar(
                         themeSettings = themeSettings,
                         aiProviderConfig = aiProviderConfig,
-                        hasAppliedHistory = appliedHistory.isNotEmpty(),
                         isAutoRotateEnabled = autoRotateConfig.enabled,
-                        onOpenAutoRotate = { showAutoRotateSheet = true },
-                        onOpenHistory = { showHistorySheet = true },
                         onOpenThemeSheet = { showThemeSheet = true },
-                        onOpenAiSettings = { showAiSettingsSheet = true },
+                        onOpenControlHub = {
+                            viewModel.refreshStorageStats()
+                            showControlHubSheet = true
+                        },
                     )
                 },
             ) { innerPadding ->
@@ -461,6 +463,36 @@ private fun KromellApp(
         }
     }
 
+    if (showControlHubSheet) {
+        KromellControlHubSheet(
+            activeWallpapers = activeWallpapers,
+            autoRotateConfig = autoRotateConfig,
+            aiProviderConfig = aiProviderConfig,
+            appliedHistoryCount = appliedHistory.size,
+            storageStats = storageStats,
+            isRotatingNow = isRotatingNow,
+            onRotateNow = { viewModel.rotateWallpaperNow(autoRotateConfig) },
+            onOpenAutoRotate = {
+                showControlHubSheet = false
+                showAutoRotateSheet = true
+            },
+            onOpenHistory = {
+                showControlHubSheet = false
+                showHistorySheet = true
+            },
+            onOpenAiSettings = {
+                showControlHubSheet = false
+                showAiSettingsSheet = true
+            },
+            onOpenStorage = {
+                showControlHubSheet = false
+                viewModel.refreshStorageStats()
+                showStorageSheet = true
+            },
+            onDismiss = { showControlHubSheet = false },
+        )
+    }
+
     if (showThemeSheet) {
         ThemePickerSheet(
             settings = themeSettings,
@@ -542,17 +574,19 @@ private fun FloatingNavDock(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .widthIn(max = 420.dp)
+            .fillMaxWidth(),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 10.dp,
+        shadowElevation = 6.dp,
         tonalElevation = 4.dp,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+                .padding(horizontal = 6.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Destinations.forEach { dest ->
@@ -563,6 +597,7 @@ private fun FloatingNavDock(
                     } else {
                         MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0f)
                     },
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "dock_item_bg",
                 )
                 val contentColor by animateColorAsState(
@@ -571,10 +606,11 @@ private fun FloatingNavDock(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "dock_item_fg",
                 )
                 val iconScale by animateFloatAsState(
-                    targetValue = if (selected) 1.08f else 1f,
+                    targetValue = if (selected) 1.06f else 1f,
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioMediumBouncy,
                         stiffness = Spring.StiffnessMedium,
@@ -588,13 +624,13 @@ private fun FloatingNavDock(
                     color = containerColor,
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp)
+                        .height(48.dp)
                         .testTag(dest.testTag),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.padding(horizontal = 12.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp),
                     ) {
                         Box(modifier = Modifier.scale(iconScale)) {
                             DestinationIcon(
@@ -622,24 +658,22 @@ private fun FloatingNavDock(
 private fun KromellTopBar(
     themeSettings: ThemeSettings,
     aiProviderConfig: AiProviderConfig,
-    hasAppliedHistory: Boolean,
     isAutoRotateEnabled: Boolean,
-    onOpenAutoRotate: () -> Unit,
-    onOpenHistory: () -> Unit,
     onOpenThemeSheet: () -> Unit,
-    onOpenAiSettings: () -> Unit,
+    onOpenControlHub: () -> Unit,
 ) {
     val usingCustomProvider = aiProviderConfig.activeProvider != AiProviderType.FIREBASE_AI_LOGIC
+    val hasActiveAutomation = isAutoRotateEnabled || usingCustomProvider
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PrismLogoMark(size = 24.dp)
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(10.dp))
         Text(
             text = stringResource(R.string.app_name),
             style = MaterialTheme.typography.titleLarge,
@@ -648,11 +682,52 @@ private fun KromellTopBar(
         Spacer(modifier = Modifier.weight(1f))
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(0.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(CircleShape)
+                    .clickable(onClick = onOpenThemeSheet)
+                    .testTag("theme_toggle_button"),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        val icon = when (themeSettings.mode) {
+                            ThemeMode.DARK -> Icons.Filled.DarkMode
+                            ThemeMode.LIGHT -> Icons.Filled.LightMode
+                            ThemeMode.SYSTEM -> Icons.Outlined.BrightnessAuto
+                        }
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = stringResource(R.string.cd_toggle_theme),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (themeSettings.useAmoledBlack && themeSettings.mode == ThemeMode.DARK) {
+                                "OLED"
+                            } else {
+                                themeSettings.mode.label
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+
             IconButton(
-                onClick = onOpenAutoRotate,
-                modifier = Modifier.testTag("auto_rotate_button"),
+                onClick = onOpenControlHub,
+                modifier = Modifier.testTag("control_hub_button"),
             ) {
                 Box {
                     Surface(
@@ -662,9 +737,9 @@ private fun KromellTopBar(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Outlined.Autorenew,
-                                contentDescription = stringResource(R.string.cd_auto_rotate),
-                                tint = if (isAutoRotateEnabled) {
+                                imageVector = Icons.Outlined.Tune,
+                                contentDescription = stringResource(R.string.cd_control_hub),
+                                tint = if (hasActiveAutomation) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
                                     MaterialTheme.colorScheme.onSurface
@@ -673,7 +748,7 @@ private fun KromellTopBar(
                             )
                         }
                     }
-                    if (isAutoRotateEnabled) {
+                    if (hasActiveAutomation) {
                         Box(
                             modifier = Modifier
                                 .size(8.dp)
@@ -682,104 +757,6 @@ private fun KromellTopBar(
                                 .background(MaterialTheme.colorScheme.tertiary),
                         )
                     }
-                }
-            }
-
-            IconButton(
-                onClick = onOpenHistory,
-                modifier = Modifier.testTag("applied_history_button"),
-            ) {
-                Box {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.size(38.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.History,
-                                contentDescription = stringResource(R.string.cd_applied_history),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                    }
-                    if (hasAppliedHistory) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .align(Alignment.TopEnd)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
-                        )
-                    }
-                }
-            }
-
-            IconButton(
-                onClick = onOpenAiSettings,
-                modifier = Modifier.testTag("ai_settings_button"),
-            ) {
-                Box {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Filled.Key,
-                                contentDescription = "AI provider and API key settings",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                    }
-                    if (usingCustomProvider) {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .align(Alignment.TopEnd)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.tertiary),
-                        )
-                    }
-                }
-            }
-
-            Surface(
-                onClick = onOpenThemeSheet,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("theme_toggle_button"),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                ) {
-                    val icon = when (themeSettings.mode) {
-                        ThemeMode.DARK -> Icons.Filled.DarkMode
-                        ThemeMode.LIGHT -> Icons.Filled.LightMode
-                        ThemeMode.SYSTEM -> Icons.Outlined.BrightnessAuto
-                    }
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = stringResource(R.string.cd_toggle_theme),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (themeSettings.useAmoledBlack && themeSettings.mode == ThemeMode.DARK) {
-                            "OLED"
-                        } else {
-                            themeSettings.mode.label
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
                 }
             }
         }

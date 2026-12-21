@@ -28,8 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -49,6 +47,7 @@ import com.example.data.CuratedCatalog
 import com.example.data.WallpaperItem
 import com.example.data.WallpaperSortOrder
 import com.example.data.WallpaperStyle
+import com.example.ui.components.KromellFilterPill
 import com.example.ui.components.SearchAndSortBar
 import com.example.ui.components.WallpaperGridCard
 import com.example.ui.components.WallpaperImage
@@ -108,12 +107,12 @@ fun ExploreScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     Surface(
-                        shape = RoundedCornerShape(30.dp),
+                        shape = RoundedCornerShape(28.dp),
                         tonalElevation = 2.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(220.dp)
-                            .clip(RoundedCornerShape(30.dp))
+                            .height(212.dp)
+                            .clip(RoundedCornerShape(28.dp))
                             .clickable { onOpenPreview(spotlight) }
                             .testTag("explore_hero_banner"),
                     ) {
@@ -178,7 +177,7 @@ fun ExploreScreen(
                         testTagPrefix = "explore",
                     )
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Row(
                         modifier = Modifier
@@ -188,31 +187,16 @@ fun ExploreScreen(
                     ) {
                         WallpaperStyle.entries.forEach { style ->
                             val selected = style == selectedFilter
-                            FilterChip(
+                            KromellFilterPill(
                                 selected = selected,
+                                label = style.displayName,
                                 onClick = { onSelectFilter(style) },
-                                label = {
-                                    Text(
-                                        text = style.displayName,
-                                        style = MaterialTheme.typography.labelMedium,
-                                    )
-                                },
-                                shape = CircleShape,
-                                border = null,
-                                colors = FilterChipDefaults.filterChipColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    labelColor = MaterialTheme.colorScheme.onSurface,
-                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                ),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("explore_filter_${style.name.lowercase()}"),
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedContentColor = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.testTag("explore_filter_${style.name.lowercase()}"),
                             )
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(6.dp))
 
                     Row(
                         modifier = Modifier
@@ -222,34 +206,15 @@ fun ExploreScreen(
                     ) {
                         ColorFamily.entries.forEach { family ->
                             val selected = family == selectedColorFilter
-                            FilterChip(
+                            KromellFilterPill(
                                 selected = selected,
+                                label = family.label,
+                                leadingDotColor = Color(family.swatchHex),
                                 onClick = { onSelectColorFilter(family) },
-                                leadingIcon = {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(12.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(family.swatchHex)),
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = family.label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                    )
-                                },
-                                shape = CircleShape,
-                                border = null,
-                                colors = FilterChipDefaults.filterChipColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                    labelColor = MaterialTheme.colorScheme.onSurface,
-                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                ),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("explore_color_${family.name.lowercase()}"),
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.testTag("explore_color_${family.name.lowercase()}"),
                             )
                         }
                     }

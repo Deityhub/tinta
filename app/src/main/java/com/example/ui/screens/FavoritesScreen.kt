@@ -45,9 +45,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,6 +69,7 @@ import com.example.data.CollectionSummary
 import com.example.data.WallpaperItem
 import com.example.data.WallpaperSortOrder
 import com.example.ui.components.CreateEditCollectionDialog
+import com.example.ui.components.KromellPillSegmentedRow
 import com.example.ui.components.SearchAndSortBar
 import com.example.ui.components.WallpaperGridCard
 import com.example.ui.components.WallpaperImage
@@ -236,34 +234,18 @@ fun FavoritesScreen(
                             }
                         }
                     } else {
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            LibraryFilter.entries.forEachIndexed { index, tab ->
-                                val selected = tab == activeFilter
-                                SegmentedButton(
-                                    selected = selected,
-                                    onClick = {
-                                        activeFilter = tab
-                                        if (tab != LibraryFilter.COLLECTIONS) {
-                                            onSelectCollection(null)
-                                        }
-                                    },
-                                    shape = SegmentedButtonDefaults.itemShape(
-                                        index = index,
-                                        count = LibraryFilter.entries.size,
-                                    ),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("library_tab_${tab.name.lowercase()}"),
-                                ) {
-                                    Text(
-                                        text = tab.label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                        KromellPillSegmentedRow(
+                            options = LibraryFilter.entries,
+                            selected = activeFilter,
+                            label = { it.label },
+                            tagFor = { "library_tab_${it.name.lowercase()}" },
+                            onSelect = { tab ->
+                                activeFilter = tab
+                                if (tab != LibraryFilter.COLLECTIONS) {
+                                    onSelectCollection(null)
                                 }
-                            }
-                        }
+                            },
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
