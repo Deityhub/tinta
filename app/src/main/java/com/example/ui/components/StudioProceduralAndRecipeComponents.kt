@@ -34,6 +34,9 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.MotionPhotosOn
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -92,6 +95,9 @@ fun ProceduralControlsSection(
     onResetDesign: () -> Unit,
     onGrainChange: (Float) -> Unit,
     onScaleChange: (Float) -> Unit,
+    onOpenPresetTransfer: (() -> Unit)? = null,
+    onOpenExportSizes: (() -> Unit)? = null,
+    onOpenLiveWallpaper: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     @Suppress("DEPRECATION")
@@ -498,6 +504,65 @@ fun ProceduralControlsSection(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.width(40.dp),
                     )
+                }
+
+                if (onOpenPresetTransfer != null || onOpenExportSizes != null || onOpenLiveWallpaper != null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (onOpenPresetTransfer != null) {
+                            FilledTonalButton(
+                                onClick = onOpenPresetTransfer,
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                modifier = Modifier.testTag("design_preset_transfer_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Share,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Preset Code", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        if (onOpenExportSizes != null) {
+                            FilledTonalButton(
+                                onClick = onOpenExportSizes,
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                modifier = Modifier.testTag("design_export_sizes_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Devices,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Export Sizes", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        if (onOpenLiveWallpaper != null) {
+                            FilledTonalButton(
+                                onClick = onOpenLiveWallpaper,
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                modifier = Modifier.testTag("design_live_wallpaper_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.MotionPhotosOn,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Live Motion", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
                 }
             }
         }

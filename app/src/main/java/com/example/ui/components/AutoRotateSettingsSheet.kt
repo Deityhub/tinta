@@ -24,18 +24,23 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.WbTwilight
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,6 +56,8 @@ import com.example.data.AutoRotateConfig
 import com.example.data.AutoRotateSource
 import com.example.data.CollectionSummary
 import com.example.data.PromptRecipe
+import com.example.data.SolarLatitudeBand
+import com.example.data.SolarScheduleHelper
 import com.example.data.WallpaperStyle
 import com.example.data.WallpaperTarget
 
@@ -67,6 +74,8 @@ fun AutoRotateSettingsSheet(
     isRotatingNow: Boolean,
     onSaveConfig: (AutoRotateConfig) -> Unit,
     onRotateNow: (AutoRotateConfig) -> Unit,
+    onSkipCurrent: () -> Unit = {},
+    onClearSkipped: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     var enabled by remember(currentConfig) { mutableStateOf(currentConfig.enabled) }
@@ -77,7 +86,20 @@ fun AutoRotateSettingsSheet(
     }
     var target by remember(currentConfig) { mutableStateOf(currentConfig.target) }
 
+    var rotateOnUnlock by remember(currentConfig) { mutableStateOf(currentConfig.rotateOnUnlock) }
+    var separateScreenTargets by remember(currentConfig) { mutableStateOf(currentConfig.separateScreenTargets) }
+    var homeSource by remember(currentConfig) { mutableStateOf(currentConfig.homeSource) }
+    var homeCollectionId by remember(currentConfig, collections) {
+        mutableStateOf(currentConfig.homeCollectionId ?: collections.firstOrNull()?.id)
+    }
+    var lockSource by remember(currentConfig) { mutableStateOf(currentConfig.lockSource) }
+    var lockCollectionId by remember(currentConfig, collections) {
+        mutableStateOf(currentConfig.lockCollectionId ?: collections.firstOrNull()?.id)
+    }
+
     var dayNightEnabled by remember(currentConfig) { mutableStateOf(currentConfig.dayNightEnabled) }
+    var useSolarSchedule by remember(currentConfig) { mutableStateOf(currentConfig.useSolarSchedule) }
+    var solarBand by remember(currentConfig) { mutableStateOf(currentConfig.solarBand) }
     var dayStartHour by remember(currentConfig) { mutableIntStateOf(currentConfig.dayStartHour) }
     var nightStartHour by remember(currentConfig) { mutableIntStateOf(currentConfig.nightStartHour) }
     var daySource by remember(currentConfig) { mutableStateOf(currentConfig.daySource) }
@@ -96,6 +118,10 @@ fun AutoRotateSettingsSheet(
         mutableStateOf(currentConfig.dailyFreshRequireWifiCharging)
     }
 
+    val solarTimes = remember(solarBand) {
+        SolarScheduleHelper.computeSolarTimes(solarBand)
+    }
+
     val draftConfig = AutoRotateConfig(
         enabled = enabled,
         intervalHours = intervalHours,
@@ -103,12 +129,21 @@ fun AutoRotateSettingsSheet(
         collectionId = if (source == AutoRotateSource.COLLECTION) selectedCollectionId else null,
         target = target,
         dayNightEnabled = dayNightEnabled,
+        useSolarSchedule = useSolarSchedule,
+        solarBand = solarBand,
         dayStartHour = dayStartHour,
         nightStartHour = nightStartHour,
         daySource = daySource,
         dayCollectionId = if (daySource == AutoRotateSource.COLLECTION) dayCollectionId else null,
         nightSource = nightSource,
         nightCollectionId = if (nightSource == AutoRotateSource.COLLECTION) nightCollectionId else null,
+        separateScreenTargets = separateScreenTargets,
+        homeSource = homeSource,
+        homeCollectionId = if (homeSource == AutoRotateSource.COLLECTION) homeCollectionId else null,
+        lockSource = lockSource,
+        lockCollectionId = if (lockSource == AutoRotateSource.COLLECTION) lockCollectionId else null,
+        rotateOnUnlock = rotateOnUnlock,
+        skippedWallpaperIds = currentConfig.skippedWallpaperIds,
         dailyFreshEnabled = dailyFreshEnabled,
         dailyFreshPrompt = dailyFreshPrompt,
         dailyFreshStyle = dailyFreshStyle,
@@ -119,11 +154,15 @@ fun AutoRotateSettingsSheet(
         lastRotatedWallpaperId = currentConfig.lastRotatedWallpaperId,
     )
 
-    val canSave = if (!dayNightEnabled) {
-        source != AutoRotateSource.COLLECTION || !selectedCollectionId.isNullOrBlank()
-    } else {
-        (daySource != AutoRotateSource.COLLECTION || !dayCollectionId.isNullOrBlank()) &&
-            (nightSource != AutoRotateSource.COLLECTION || !nightCollectionId.isNullOrBlank())
+    val canSave = when {
+        separateScreenTargets ->
+            (homeSource != AutoRotateSource.COLLECTION || !homeCollectionId.isNullOrBlank()) &&
+                (lockSource != AutoRotateSource.COLLECTION || !lockCollectionId.isNullOrBlank())
+        !dayNightEnabled ->
+            source != AutoRotateSource.COLLECTION || !selectedCollectionId.isNullOrBlank()
+        else ->
+            (daySource != AutoRotateSource.COLLECTION || !dayCollectionId.isNullOrBlank()) &&
+                (nightSource != AutoRotateSource.COLLECTION || !nightCollectionId.isNullOrBlank())
     }
 
     TintaModalBottomSheet(
@@ -232,6 +271,80 @@ fun AutoRotateSettingsSheet(
                             checked = dayNightEnabled,
                             onCheckedChange = { dayNightEnabled = it },
                             modifier = Modifier.testTag("day_night_switch"),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { rotateOnUnlock = !rotateOnUnlock }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (rotateOnUnlock) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.LockOpen,
+                                    contentDescription = null,
+                                    tint = if (rotateOnUnlock) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Rotate on Unlock", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = if (rotateOnUnlock) "Refreshes when due (15m cooldown)" else "Only rotate on schedule",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = rotateOnUnlock,
+                            onCheckedChange = { rotateOnUnlock = it },
+                            modifier = Modifier.testTag("rotate_on_unlock_switch"),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { separateScreenTargets = !separateScreenTargets }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (separateScreenTargets) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.WbTwilight,
+                                    contentDescription = null,
+                                    tint = if (separateScreenTargets) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Separate Home & Lock Pools", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = if (separateScreenTargets) "Independent pools per screen" else "Shared pool for chosen target",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = separateScreenTargets,
+                            onCheckedChange = { separateScreenTargets = it },
+                            modifier = Modifier.testTag("separate_screen_pools_switch"),
                         )
                     }
 
@@ -384,7 +497,27 @@ fun AutoRotateSettingsSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            if (!dayNightEnabled) {
+            if (separateScreenTargets) {
+                SourcePoolPicker(
+                    title = "HOME SCREEN POOL",
+                    selectedSource = homeSource,
+                    selectedCollectionId = homeCollectionId,
+                    collections = collections,
+                    tagPrefix = "home_pool",
+                    onSelectSource = { homeSource = it },
+                    onSelectCollection = { homeCollectionId = it },
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                SourcePoolPicker(
+                    title = "LOCK SCREEN POOL",
+                    selectedSource = lockSource,
+                    selectedCollectionId = lockCollectionId,
+                    collections = collections,
+                    tagPrefix = "lock_pool",
+                    onSelectSource = { lockSource = it },
+                    onSelectCollection = { lockCollectionId = it },
+                )
+            } else if (!dayNightEnabled) {
                 SourcePoolPicker(
                     title = "SOURCE POOL",
                     selectedSource = source,
@@ -395,21 +528,75 @@ fun AutoRotateSettingsSheet(
                     onSelectCollection = { selectedCollectionId = it },
                 )
             } else {
-                Text("DAY STARTS AT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    DayStartHours.forEach { h ->
-                        KromellFilterPill(
-                            selected = dayStartHour == h,
-                            label = "$h:00 AM",
-                            onClick = { dayStartHour = h },
-                        )
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { useSolarSchedule = !useSolarSchedule },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Solar Sunrise / Sunset", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = if (useSolarSchedule) {
+                                        "Today: ${solarTimes.formatSunrise()} – ${solarTimes.formatSunset()} (no GPS)"
+                                    } else {
+                                        "Use fixed hours instead"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = useSolarSchedule,
+                                onCheckedChange = { useSolarSchedule = it },
+                                modifier = Modifier.testTag("use_solar_schedule_switch"),
+                            )
+                        }
+                        if (useSolarSchedule) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                SolarLatitudeBand.entries.forEach { band ->
+                                    KromellFilterPill(
+                                        selected = solarBand == band,
+                                        label = band.label,
+                                        onClick = { solarBand = band },
+                                        modifier = Modifier.testTag("solar_band_${band.name.lowercase()}"),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (!useSolarSchedule) {
+                    Text("DAY STARTS AT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        DayStartHours.forEach { h ->
+                            KromellFilterPill(
+                                selected = dayStartHour == h,
+                                label = "$h:00 AM",
+                                onClick = { dayStartHour = h },
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
                 SourcePoolPicker(
                     title = "DAY POOL",
                     selectedSource = daySource,
@@ -421,21 +608,23 @@ fun AutoRotateSettingsSheet(
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
-                Text("NIGHT STARTS AT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    NightStartHours.forEach { h ->
-                        KromellFilterPill(
-                            selected = nightStartHour == h,
-                            label = "${h - 12}:00 PM",
-                            onClick = { nightStartHour = h },
-                        )
+                if (!useSolarSchedule) {
+                    Text("NIGHT STARTS AT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        NightStartHours.forEach { h ->
+                            KromellFilterPill(
+                                selected = nightStartHour == h,
+                                label = "${h - 12}:00 PM",
+                                onClick = { nightStartHour = h },
+                            )
+                        }
                     }
+                    Spacer(modifier = Modifier.height(10.dp))
                 }
-                Spacer(modifier = Modifier.height(10.dp))
                 SourcePoolPicker(
                     title = "NIGHT POOL",
                     selectedSource = nightSource,
@@ -447,24 +636,56 @@ fun AutoRotateSettingsSheet(
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            if (!separateScreenTargets) {
+                Spacer(modifier = Modifier.height(16.dp))
 
-            Text("APPLY TO", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(modifier = Modifier.height(8.dp))
-            KromellPillSegmentedRow(
-                options = WallpaperTarget.entries,
-                selected = target,
-                label = {
-                    when (it) {
-                        WallpaperTarget.HOME -> "Home"
-                        WallpaperTarget.LOCK -> "Lock"
-                        WallpaperTarget.BOTH -> "Both"
-                        WallpaperTarget.PAIRED -> "Paired"
+                Text("APPLY TO", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(modifier = Modifier.height(8.dp))
+                KromellPillSegmentedRow(
+                    options = WallpaperTarget.entries,
+                    selected = target,
+                    label = {
+                        when (it) {
+                            WallpaperTarget.HOME -> "Home"
+                            WallpaperTarget.LOCK -> "Lock"
+                            WallpaperTarget.BOTH -> "Both"
+                            WallpaperTarget.PAIRED -> "Paired"
+                        }
+                    },
+                    tagFor = { "autorotate_target_${it.name.lowercase()}" },
+                    onSelect = { target = it },
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = onSkipCurrent,
+                    enabled = !isRotatingNow,
+                    shape = CircleShape,
+                    modifier = Modifier.weight(1f).testTag("autorotate_skip_current_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.SkipNext,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Skip Current")
+                }
+                if (currentConfig.skippedWallpaperIds.isNotEmpty()) {
+                    TextButton(
+                        onClick = onClearSkipped,
+                        modifier = Modifier.testTag("autorotate_clear_skipped_button"),
+                    ) {
+                        Text("Reset Skipped (${currentConfig.skippedWallpaperIds.size})")
                     }
-                },
-                tagFor = { "autorotate_target_${it.name.lowercase()}" },
-                onSelect = { target = it },
-            )
+                }
+            }
 
             if (currentConfig.lastRotatedAt > 0L) {
                 Spacer(modifier = Modifier.height(14.dp))

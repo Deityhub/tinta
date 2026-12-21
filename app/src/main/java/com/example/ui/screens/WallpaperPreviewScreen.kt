@@ -90,11 +90,13 @@ import com.example.R
 import com.example.data.CollectionSummary
 import com.example.data.ColorPaletteExtractor
 import com.example.data.CropAlignment
+import com.example.data.ExportAspectSize
 import com.example.data.ExtractedPalette
 import com.example.data.WallpaperEditParams
 import com.example.data.WallpaperItem
 import com.example.data.WallpaperTarget
 import com.example.ui.components.CollectionPickerSheet
+import com.example.ui.components.MultiAspectExportSheet
 import com.example.ui.components.SetWallpaperSheet
 import com.example.ui.components.TintaModalBottomSheet
 import com.example.ui.components.WallpaperEditorPanel
@@ -120,6 +122,9 @@ fun WallpaperPreviewScreen(
     onSaveEditedCopy: (WallpaperEditParams) -> Unit,
     onApplyWallpaper: (WallpaperTarget, WallpaperEditParams) -> Unit,
     onOpenSystemWallpaperPicker: (WallpaperEditParams) -> Unit = {},
+    isExportingMultiSizes: Boolean = false,
+    onSetAsLiveParallax: () -> Unit = {},
+    onExportMultipleSizes: (List<ExportAspectSize>, WallpaperEditParams) -> Unit = { _, _ -> },
     onGenerateVariations: () -> Unit,
     onExpandToFit: () -> Unit,
     onUsePaletteInStudio: (List<String>) -> Unit,
@@ -135,6 +140,7 @@ fun WallpaperPreviewScreen(
 
     var showAdjustPanel by remember { mutableStateOf(false) }
     var showApplySheet by remember { mutableStateOf(false) }
+    var showMultiExportSheet by remember { mutableStateOf(false) }
     var showInfoSheet by remember { mutableStateOf(false) }
     var showColorsSheet by remember { mutableStateOf(false) }
     var showCollectionPicker by remember { mutableStateOf(false) }
@@ -551,7 +557,21 @@ fun WallpaperPreviewScreen(
             isApplying = isApplying,
             onSelectTarget = { target -> onApplyWallpaper(target, editParams) },
             onOpenSystemPicker = { onOpenSystemWallpaperPicker(editParams) },
+            onSetAsLiveParallax = onSetAsLiveParallax,
+            onExportMultiSizes = { showMultiExportSheet = true },
             onDismiss = { showApplySheet = false },
+        )
+    }
+
+    if (showMultiExportSheet) {
+        MultiAspectExportSheet(
+            title = item.title,
+            isExporting = isExportingMultiSizes,
+            onExportSizes = { sizes ->
+                onExportMultipleSizes(sizes, editParams)
+                showMultiExportSheet = false
+            },
+            onDismiss = { showMultiExportSheet = false },
         )
     }
 

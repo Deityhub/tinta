@@ -37,6 +37,7 @@ private const val TAG = "WallpaperRotateWorker"
 private const val UNIQUE_WORK_NAME = "kromell_wallpaper_auto_rotate"
 private const val UNIQUE_DAY_NIGHT_WORK_NAME = "kromell_wallpaper_day_night_transition"
 private const val TWENTY_HOURS_MS = 20L * 60L * 60L * 1000L
+private const val UNLOCK_COOLDOWN_MS = 15L * 60L * 1000L
 
 class WallpaperRotateWorker(
     appContext: Context,
@@ -85,7 +86,8 @@ object WallpaperRotationScheduler {
 
         if (config.dayNightEnabled) {
             workManager.cancelUniqueWork(UNIQUE_WORK_NAME)
-            val delayMs = millisUntilNextBoundary(config.dayStartHour, config.nightStartHour)
+            val (dayMins, nightMins) = config.effectiveDayNightMinutes()
+            val delayMs = millisUntilNextMinuteBoundary(dayMins, nightMins)
             val builder = OneTimeWorkRequestBuilder<WallpaperRotateWorker>()
                 .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
 
@@ -144,13 +146,13 @@ object WallpaperRotationScheduler {
         )
     }
 
-    private fun millisUntilNextBoundary(dayStartHour: Int, nightStartHour: Int): Long {
+    private fun millisUntilNextMinuteBoundary(dayStartMins: Int, nightStartMins: Int): Long {
         val now = Calendar.getInstance()
         val nowMs = now.timeInMillis
-        val candidates = listOf(dayStartHour, nightStartHour).map { hour ->
+        val candidates = listOf(dayStartMins, nightStartMins).map { totalMins ->
             (now.clone() as Calendar).apply {
-                set(Calendar.HOUR_OF_DAY, hour)
-                set(Calendar.MINUTE, 0)
+                set(Calendar.HOUR_OF_DAY, (totalMins / 60).coerceIn(0, 23))
+                set(Calendar.MINUTE, (totalMins % 60).coerceIn(0, 59))
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
                 if (timeInMillis <= nowMs + 60_000L) {
@@ -174,6 +176,70 @@ object WallpaperRotationScheduler {
             forceDailyFresh = config.dailyFreshEnabled,
         )
     }
+
+    suspend fun skipAndRotateNow(context: Context): kotlin.Result<WallpaperItem> {
+        val prefsRepo = AutoRotatePreferencesRepository(context.applicationContext)
+        val currentConfig = prefsRepo.getConfig()
+        val currentId = currentConfig.lastRotatedWallpaperId
+        if (!currentId.isNullOrBlank()) {
+            prefsRepo.addSkippedWallpaper(currentId)
+        }
+        val updatedConfig = prefsRepo.getConfig()
+        return performWallpaperRotation(
+            context = context.applicationContext,
+            config = updatedConfig,
+            prefsRepo = prefsRepo,
+            forceDailyFresh = false,
+        )
+    }
+
+    suspend fun rotateOnUnlockIfDue(context: Context) {
+        val prefsRepo = AutoRotatePreferencesRepository(context.applicationContext)
+        val config = prefsRepo.getConfig()
+        if (!config.enabled || !config.rotateOnUnlock) return
+        val elapsed = System.currentTimeMillis() - config.lastRotatedAt
+        if (elapsed < UNLOCK_COOLDOWN_MS) return
+        performWallpaperRotation(
+            context = context.applicationContext,
+            config = config,
+            prefsRepo = prefsRepo,
+            forceDailyFresh = false,
+        )
+    }
+}
+
+private suspend fun resolvePool(
+    source: AutoRotateSource,
+    collectionId: String?,
+    skippedIds: Set<String>,
+    wallpaperDao: com.example.data.WallpaperDao,
+    collectionDao: com.example.data.CollectionDao,
+): List<WallpaperItem> {
+    val rawPool: List<WallpaperItem> = when (source) {
+        AutoRotateSource.FAVORITES -> wallpaperDao.observeFavorites().first().map { it.toDomain() }
+        AutoRotateSource.CREATIONS -> wallpaperDao.observeGenerated().first().map { it.toDomain() }
+        AutoRotateSource.CURATED -> CuratedCatalog.starterWallpapers
+        AutoRotateSource.OLED_DARK -> {
+            val savedOled = wallpaperDao.getAllSnapshot()
+                .filter { it.style == WallpaperStyle.OLED_DARK.displayName }
+                .map { it.toDomain() }
+            val curatedOled = CuratedCatalog.starterWallpapers
+                .filter { it.style == WallpaperStyle.OLED_DARK.displayName }
+            (savedOled + curatedOled).distinctBy { it.id }
+        }
+        AutoRotateSource.COLLECTION -> {
+            if (collectionId.isNullOrBlank()) {
+                emptyList()
+            } else {
+                val ids = collectionDao.getWallpaperIdsInCollection(collectionId)
+                val savedById = wallpaperDao.getAllSnapshot().associateBy { it.id }
+                val curatedById = CuratedCatalog.starterWallpapers.associateBy { it.id }
+                ids.mapNotNull { id -> savedById[id]?.toDomain() ?: curatedById[id] }
+            }
+        }
+    }
+    if (rawPool.isEmpty() || skippedIds.isEmpty()) return rawPool
+    return rawPool.filterNot { it.id in skippedIds }.ifEmpty { rawPool }
 }
 
 private suspend fun performWallpaperRotation(
@@ -250,36 +316,68 @@ private suspend fun performWallpaperRotation(
         } else if (forceDailyFresh && genResult is ImageGenerationResult.Error) {
             return kotlin.Result.failure(IllegalStateException(genResult.message))
         }
-        // In background periodic worker, fall through gracefully to pool rotation if AI was unavailable
     }
 
-    val currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    val (activeSource, activeCollectionId) = config.activeSourceForHour(currentHour)
-
-    val pool: List<WallpaperItem> = when (activeSource) {
-        AutoRotateSource.FAVORITES -> wallpaperDao.observeFavorites().first().map { it.toDomain() }
-        AutoRotateSource.CREATIONS -> wallpaperDao.observeGenerated().first().map { it.toDomain() }
-        AutoRotateSource.CURATED -> CuratedCatalog.starterWallpapers
-        AutoRotateSource.OLED_DARK -> {
-            val savedOled = wallpaperDao.getAllSnapshot()
-                .filter { it.style == WallpaperStyle.OLED_DARK.displayName }
-                .map { it.toDomain() }
-            val curatedOled = CuratedCatalog.starterWallpapers
-                .filter { it.style == WallpaperStyle.OLED_DARK.displayName }
-            (savedOled + curatedOled).distinctBy { it.id }
+    // Separate Home & Lock screen pool rotation path
+    if (config.separateScreenTargets && !config.dayNightEnabled) {
+        val homePool = resolvePool(config.homeSource, config.homeCollectionId, config.skippedWallpaperIds, wallpaperDao, collectionDao)
+        val lockPool = resolvePool(config.lockSource, config.lockCollectionId, config.skippedWallpaperIds, wallpaperDao, collectionDao)
+        if (homePool.isEmpty() || lockPool.isEmpty()) {
+            return kotlin.Result.failure(
+                IllegalStateException("Add wallpapers to both your Home and Lock pools before rotating."),
+            )
         }
-        AutoRotateSource.COLLECTION -> {
-            if (activeCollectionId.isNullOrBlank()) {
-                emptyList()
-            } else {
-                val ids = collectionDao.getWallpaperIdsInCollection(activeCollectionId)
-                val savedById = wallpaperDao.getAllSnapshot().associateBy { it.id }
-                val curatedById = CuratedCatalog.starterWallpapers.associateBy { it.id }
-                ids.mapNotNull { id -> savedById[id]?.toDomain() ?: curatedById[id] }
+        val homeChoice = homePool.filterNot { it.id == config.lastRotatedWallpaperId }.ifEmpty { homePool }.random()
+        val lockChoice = lockPool.filterNot { it.id == homeChoice.id }.ifEmpty { lockPool }.random()
+        val applyPair = deviceHelper.setPairedWallpapers(lockItem = lockChoice, homeItem = homeChoice)
+        return applyPair.map {
+            runCatching {
+                val now = System.currentTimeMillis()
+                appliedDao.insert(
+                    AppliedWallpaperEntity(
+                        wallpaperId = homeChoice.id,
+                        target = com.example.data.WallpaperTarget.HOME.name,
+                        appliedAt = now,
+                        title = homeChoice.title,
+                        prompt = homeChoice.prompt,
+                        style = homeChoice.style,
+                        aspectRatio = homeChoice.aspectRatio,
+                        resolution = homeChoice.resolution,
+                        localPath = homeChoice.localPath,
+                        width = homeChoice.width,
+                        height = homeChoice.height,
+                        isUserGenerated = homeChoice.isUserGenerated,
+                    ),
+                )
+                appliedDao.insert(
+                    AppliedWallpaperEntity(
+                        wallpaperId = lockChoice.id,
+                        target = com.example.data.WallpaperTarget.LOCK.name,
+                        appliedAt = now + 1,
+                        title = lockChoice.title,
+                        prompt = lockChoice.prompt,
+                        style = lockChoice.style,
+                        aspectRatio = lockChoice.aspectRatio,
+                        resolution = lockChoice.resolution,
+                        localPath = lockChoice.localPath,
+                        width = lockChoice.width,
+                        height = lockChoice.height,
+                        isUserGenerated = lockChoice.isUserGenerated,
+                    ),
+                )
+                prefsRepo.recordRotation(lockChoice)
+                KromellWidgetProvider.refreshAllWidgets(context)
             }
+            lockChoice
         }
     }
 
+    val nowCal = Calendar.getInstance()
+    val currentHour = nowCal.get(Calendar.HOUR_OF_DAY)
+    val currentMin = nowCal.get(Calendar.MINUTE)
+    val (activeSource, activeCollectionId) = config.activeSourceForHour(currentHour, currentMin)
+
+    val pool = resolvePool(activeSource, activeCollectionId, config.skippedWallpaperIds, wallpaperDao, collectionDao)
     if (pool.isEmpty()) {
         return kotlin.Result.failure(
             IllegalStateException("No wallpapers found in ${activeSource.label} to rotate."),

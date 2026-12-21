@@ -186,9 +186,43 @@ fun WallpaperEditorPanel(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 210.dp)
+                            .heightIn(max = 240.dp)
                             .verticalScroll(rememberScrollState()),
                     ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(bottom = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(
+                                Triple("OLED Off", 0f, 0f),
+                                Triple("Subtle OLED", 0.12f, 0.15f),
+                                Triple("Deep Black", 0.24f, 0.28f),
+                                Triple("True Night", 0.36f, 0.42f),
+                            ).forEach { (label, boost, vig) ->
+                                val active = kotlin.math.abs(params.oledBlackBoost - boost) < 0.03f
+                                KromellFilterPill(
+                                    selected = active,
+                                    label = label,
+                                    onClick = {
+                                        onParamsChange(
+                                            params.copy(
+                                                oledBlackBoost = boost,
+                                                vignette = maxOf(params.vignette, vig).let { if (boost == 0f) 0f else it },
+                                                presetName = "CUSTOM",
+                                            ),
+                                        )
+                                    },
+                                    selectedContainerColor = Color.White,
+                                    selectedContentColor = Color(0xFF13121A),
+                                    unselectedContainerColor = Color.White.copy(alpha = 0.14f),
+                                    unselectedContentColor = Color.White,
+                                    modifier = Modifier.testTag("oled_quick_${label.lowercase().replace(' ', '_')}"),
+                                )
+                            }
+                        }
                         EditorSliderRow(
                             label = "Bright",
                             valueText = "${(params.brightness * 100).roundToInt()}",
@@ -251,9 +285,43 @@ fun WallpaperEditorPanel(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 190.dp)
+                            .heightIn(max = 228.dp)
                             .verticalScroll(rememberScrollState()),
                     ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(bottom = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(
+                                Triple("Clear", 0f, 0f),
+                                Triple("Clock Safe", 0.42f, 0f),
+                                Triple("Icon Safe", 0f, 0.42f),
+                                Triple("Both", 0.38f, 0.38f),
+                            ).forEach { (label, topA, botA) ->
+                                val active = kotlin.math.abs(params.topScrimAlpha - topA) < 0.03f &&
+                                    kotlin.math.abs(params.bottomScrimAlpha - botA) < 0.03f
+                                KromellFilterPill(
+                                    selected = active,
+                                    label = label,
+                                    onClick = {
+                                        onParamsChange(
+                                            params.copy(
+                                                topScrimAlpha = topA,
+                                                bottomScrimAlpha = botA,
+                                            ),
+                                        )
+                                    },
+                                    selectedContainerColor = Color.White,
+                                    selectedContentColor = Color(0xFF13121A),
+                                    unselectedContainerColor = Color.White.copy(alpha = 0.14f),
+                                    unselectedContentColor = Color.White,
+                                    modifier = Modifier.testTag("scrim_quick_${label.lowercase().replace(' ', '_')}"),
+                                )
+                            }
+                        }
                         EditorSliderRow(
                             label = "Dim",
                             valueText = "${(params.dimAlpha * 100).roundToInt()}%",

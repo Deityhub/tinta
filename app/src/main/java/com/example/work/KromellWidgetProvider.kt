@@ -39,14 +39,27 @@ class KromellWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ACTION_SHUFFLE_WALLPAPER) {
-            val pending = goAsync()
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                try {
-                    WallpaperRotationScheduler.rotateNow(context)
-                    refreshAllWidgets(context)
-                } finally {
-                    pending.finish()
+        when (intent.action) {
+            ACTION_SHUFFLE_WALLPAPER -> {
+                val pending = goAsync()
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    try {
+                        WallpaperRotationScheduler.rotateNow(context)
+                        refreshAllWidgets(context)
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
+            ACTION_SKIP_WALLPAPER -> {
+                val pending = goAsync()
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    try {
+                        WallpaperRotationScheduler.skipAndRotateNow(context)
+                        refreshAllWidgets(context)
+                    } finally {
+                        pending.finish()
+                    }
                 }
             }
         }
@@ -54,6 +67,7 @@ class KromellWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_SHUFFLE_WALLPAPER = "com.example.action.WIDGET_SHUFFLE_WALLPAPER"
+        const val ACTION_SKIP_WALLPAPER = "com.example.action.WIDGET_SKIP_WALLPAPER"
 
         fun refreshAllWidgets(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
@@ -97,6 +111,18 @@ class KromellWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             views.setOnClickPendingIntent(R.id.widget_shuffle_button, shufflePending)
+
+            // Skip broadcast intent on Skip button tap
+            val skipIntent = Intent(context, KromellWidgetProvider::class.java).apply {
+                action = ACTION_SKIP_WALLPAPER
+            }
+            val skipPending = PendingIntent.getBroadcast(
+                context,
+                2,
+                skipIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            views.setOnClickPendingIntent(R.id.widget_skip_button, skipPending)
 
             // Load latest applied title and thumbnail
             val db = PrismWallDatabase.getInstance(context)

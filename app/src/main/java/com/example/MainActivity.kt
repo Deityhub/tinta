@@ -80,6 +80,7 @@ import com.example.ai.WallpaperAiRepository
 import com.example.data.AiProviderConfig
 import com.example.data.AiProviderPreferencesRepository
 import com.example.data.AutoRotatePreferencesRepository
+import com.example.data.LiveWallpaperPreferencesRepository
 import com.example.data.PrismWallDatabase
 import com.example.data.SnackbarActionType
 import com.example.data.ThemeMode
@@ -97,6 +98,7 @@ import com.example.ui.components.AutoRotateSettingsSheet
 import com.example.ui.components.KromellControlHubSheet
 import com.example.ui.components.KromellSnackbarHost
 import com.example.ui.components.KromellSplashScreen
+import com.example.ui.components.LiveWallpaperSheet
 import com.example.ui.components.LocalDialogStyle
 import com.example.ui.components.PrismLogoMark
 import com.example.ui.components.StorageManagerSheet
@@ -135,6 +137,7 @@ class MainActivity : ComponentActivity() {
         val themePreferences = ThemePreferencesRepository(applicationContext)
         val aiProviderPreferences = AiProviderPreferencesRepository(applicationContext)
         val autoRotatePreferences = AutoRotatePreferencesRepository(applicationContext)
+        val liveWallpaperPreferences = LiveWallpaperPreferencesRepository(applicationContext)
         val aiRepository = WallpaperAiRepository()
 
         setContent {
@@ -148,6 +151,7 @@ class MainActivity : ComponentActivity() {
                     themePreferences = themePreferences,
                     aiProviderPreferences = aiProviderPreferences,
                     autoRotatePreferences = autoRotatePreferences,
+                    liveWallpaperPreferences = liveWallpaperPreferences,
                 ),
             )
             val themeSettings by viewModel.themeSettings.collectAsStateWithLifecycle()
@@ -235,12 +239,14 @@ private fun KromellApp(
     var showHistorySheet by remember { mutableStateOf(false) }
     var showAutoRotateSheet by remember { mutableStateOf(false) }
     var showStorageSheet by remember { mutableStateOf(false) }
+    var showLiveWallpaperSheet by remember { mutableStateOf(false) }
 
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val studioState by viewModel.studioState.collectAsStateWithLifecycle()
     val promptRecipes by viewModel.promptRecipes.collectAsStateWithLifecycle()
     val aiProviderConfig by viewModel.aiProviderConfig.collectAsStateWithLifecycle()
     val autoRotateConfig by viewModel.autoRotateConfig.collectAsStateWithLifecycle()
+    val liveWallpaperConfig by viewModel.liveWallpaperConfig.collectAsStateWithLifecycle()
     val isRotatingNow by viewModel.isRotatingNow.collectAsStateWithLifecycle()
     val exploreCatalog by viewModel.exploreCatalog.collectAsStateWithLifecycle()
     val exploreFilter by viewModel.exploreFilter.collectAsStateWithLifecycle()
@@ -256,6 +262,9 @@ private fun KromellApp(
     val selectedCollectionItems by viewModel.selectedCollectionItems.collectAsStateWithLifecycle()
     val favoritesSearchQuery by viewModel.favoritesSearchQuery.collectAsStateWithLifecycle()
     val favoritesSortOrder by viewModel.favoritesSortOrder.collectAsStateWithLifecycle()
+    val favoritesColorFilter by viewModel.favoritesColorFilter.collectAsStateWithLifecycle()
+    val isImportingLibraryPhoto by viewModel.isImportingLibraryPhoto.collectAsStateWithLifecycle()
+    val isExportingMultiSizes by viewModel.isExportingMultiSizes.collectAsStateWithLifecycle()
     val appliedHistory by viewModel.appliedHistory.collectAsStateWithLifecycle()
     val activeWallpapers by viewModel.activeWallpapers.collectAsStateWithLifecycle()
     val previousAppliedEntry by viewModel.previousAppliedEntry.collectAsStateWithLifecycle()
@@ -465,6 +474,11 @@ private fun KromellApp(
                                     onDownload = viewModel::downloadWallpaper,
                                     onApplyWallpaper = viewModel::applyWallpaper,
                                     onApplyWallpaperPair = viewModel::applyWallpaperPair,
+                                    isExportingMultiSizes = isExportingMultiSizes,
+                                    onImportDesignPreset = viewModel::importDesignPreset,
+                                    onExportDesignMultipleSizes = viewModel::exportDesignMultipleSizes,
+                                    onOpenLiveFromDesign = { showLiveWallpaperSheet = true },
+                                    onShowToast = { msg, err -> viewModel.emitToast(msg, err) },
                                 )
                                 AppTab.EXPLORE -> ExploreScreen(
                                     items = exploreCatalog,
@@ -491,10 +505,17 @@ private fun KromellApp(
                                     selectedCollectionItems = selectedCollectionItems,
                                     searchQuery = favoritesSearchQuery,
                                     sortOrder = favoritesSortOrder,
+                                    selectedColorFilter = favoritesColorFilter,
+                                    isImportingPhoto = isImportingLibraryPhoto,
                                     activeWallpapers = activeWallpapers,
                                     deletingItemId = deletingItemId,
                                     onSearchQueryChange = viewModel::setFavoritesSearchQuery,
                                     onSortOrderChange = viewModel::setFavoritesSortOrder,
+                                    onColorFilterChange = viewModel::setFavoritesColorFilter,
+                                    onImportPhoto = viewModel::importPhotoToLibrary,
+                                    onBatchFavorite = { items -> viewModel.batchSetFavorites(items, true) },
+                                    onBatchAddToCollection = viewModel::batchAddToCollection,
+                                    onBatchDelete = viewModel::batchDeleteWallpapers,
                                     onSelectCollection = viewModel::selectCollection,
                                     onCreateCollection = { name -> viewModel.createCollection(name) },
                                     onRenameCollection = viewModel::renameCollection,
@@ -553,6 +574,11 @@ private fun KromellApp(
                 onOpenSystemWallpaperPicker = { editParams ->
                     viewModel.openSystemWallpaperPicker(item, editParams)
                 },
+                isExportingMultiSizes = isExportingMultiSizes,
+                onSetAsLiveParallax = { viewModel.setItemAsLiveParallax(item) },
+                onExportMultipleSizes = { sizes, editParams ->
+                    viewModel.exportWallpaperMultipleSizes(item, editParams, sizes)
+                },
                 onGenerateVariations = { viewModel.generateVariations(item, count = 2) },
                 onExpandToFit = { viewModel.expandWallpaperToFit(item) },
                 onUsePaletteInStudio = viewModel::openProceduralWithPalette,
@@ -587,6 +613,11 @@ private fun KromellApp(
             aiProviderConfig = aiProviderConfig,
             appliedHistoryCount = appliedHistory.size,
             storageStats = storageStats,
+            liveWallpaperModeLabel = liveWallpaperConfig.mode.label,
+            onOpenLiveWallpaper = {
+                showControlHubSheet = false
+                showLiveWallpaperSheet = true
+            },
             onOpenAutoRotate = {
                 showControlHubSheet = false
                 showAutoRotateSheet = true
@@ -605,6 +636,15 @@ private fun KromellApp(
                 showStorageSheet = true
             },
             onDismiss = { showControlHubSheet = false },
+        )
+    }
+
+    if (showLiveWallpaperSheet) {
+        LiveWallpaperSheet(
+            currentConfig = liveWallpaperConfig,
+            studioHexStops = studioState.procedural.hexStops,
+            onSaveAndApply = viewModel::saveAndLaunchLiveWallpaper,
+            onDismiss = { showLiveWallpaperSheet = false },
         )
     }
 
@@ -654,6 +694,8 @@ private fun KromellApp(
             isRotatingNow = isRotatingNow,
             onSaveConfig = viewModel::saveAutoRotateConfig,
             onRotateNow = viewModel::rotateWallpaperNow,
+            onSkipCurrent = viewModel::skipCurrentRotatedWallpaper,
+            onClearSkipped = viewModel::clearSkippedWallpapers,
             onDismiss = { showAutoRotateSheet = false },
         )
     }

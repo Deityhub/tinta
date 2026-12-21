@@ -60,11 +60,25 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.example.action.WIDGET_SHUFFLE_WALLPAPER" />
+                <action android:name="com.example.action.WIDGET_SKIP_WALLPAPER" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/kromell_widget_info" />
         </receiver>
+
+        <service
+            android:name=".live.TintaLiveWallpaperService"
+            android:exported="true"
+            android:label="@string/live_wallpaper_label"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/tinta_live_wallpaper" />
+        </service>
     </application>
 
 </manifest>

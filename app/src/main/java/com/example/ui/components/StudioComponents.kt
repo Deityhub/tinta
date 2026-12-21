@@ -13,10 +13,12 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -48,10 +50,12 @@ import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.Contrast
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MotionPhotosOn
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -508,6 +512,7 @@ fun KromellSnackbarHost(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WallpaperGridCard(
     item: WallpaperItem,
@@ -515,6 +520,9 @@ fun WallpaperGridCard(
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
     activeBadge: String? = null,
+    onLongClick: (() -> Unit)? = null,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
 ) {
     val heartScale by animateFloatAsState(
         targetValue = if (item.isFavorite) 1.15f else 1f,
@@ -528,10 +536,24 @@ fun WallpaperGridCard(
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(24.dp))
-            .clickable(onClick = onClick)
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                    )
+                } else {
+                    Modifier.clickable(onClick = onClick)
+                },
+            )
             .testTag("wallpaper_card_${item.id}"),
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = if (selectionMode && isSelected) {
+            BorderStroke(3.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
         tonalElevation = 1.dp,
     ) {
         Box(
@@ -591,31 +613,60 @@ fun WallpaperGridCard(
                 }
             }
 
-            IconButton(
-                onClick = onToggleFavorite,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .testTag("favorite_card_${item.id}"),
-            ) {
+            if (selectionMode) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.44f)),
+                        .background(
+                            if (isSelected) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.50f),
+                        )
+                        .border(
+                            width = 2.dp,
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else Color.White,
+                            shape = CircleShape,
+                        )
+                        .testTag("select_badge_${item.id}"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = if (item.isFavorite) {
-                            Icons.Filled.Favorite
-                        } else {
-                            Icons.Outlined.FavoriteBorder
-                        },
-                        contentDescription = stringResource(R.string.cd_favorite),
-                        tint = if (item.isFavorite) Color(0xFFFF6B81) else Color.White,
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = "Selected",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            } else {
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .testTag("favorite_card_${item.id}"),
+                ) {
+                    Box(
                         modifier = Modifier
-                            .size(18.dp)
-                            .scale(heartScale),
-                    )
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.44f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (item.isFavorite) {
+                                Icons.Filled.Favorite
+                            } else {
+                                Icons.Outlined.FavoriteBorder
+                            },
+                            contentDescription = stringResource(R.string.cd_favorite),
+                            tint = if (item.isFavorite) Color(0xFFFF6B81) else Color.White,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .scale(heartScale),
+                        )
+                    }
                 }
             }
 
@@ -909,6 +960,8 @@ fun SetWallpaperSheet(
     isApplying: Boolean,
     onSelectTarget: (WallpaperTarget) -> Unit,
     onOpenSystemPicker: (() -> Unit)? = null,
+    onSetAsLiveParallax: (() -> Unit)? = null,
+    onExportMultiSizes: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     TintaModalBottomSheet(
@@ -988,6 +1041,85 @@ fun SetWallpaperSheet(
                             )
                         }
                     }
+                }
+            }
+
+            if (onSetAsLiveParallax != null) {
+                Surface(
+                    onClick = {
+                        if (!isApplying) {
+                            onSetAsLiveParallax()
+                            onDismiss()
+                        }
+                    },
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .testTag("apply_target_live_parallax"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.secondary),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.MotionPhotosOn,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Live Gyroscope Parallax",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "Subtle 3D tilt depth that pauses on battery saver",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (onExportMultiSizes != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                FilledTonalButton(
+                    onClick = {
+                        if (!isApplying) {
+                            onExportMultiSizes()
+                            onDismiss()
+                        }
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("apply_export_multi_sizes_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Devices,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Export Multiple Screen Sizes",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
             }
 

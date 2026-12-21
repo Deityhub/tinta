@@ -1,7 +1,13 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,19 +27,25 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,6 +58,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,8 +77,10 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.ActiveWallpapersState
 import com.example.data.CollectionSummary
+import com.example.data.ColorFamily
 import com.example.data.WallpaperItem
 import com.example.data.WallpaperSortOrder
+import com.example.ui.components.KromellFilterPill
 import com.example.ui.components.KromellPopupDialog
 import com.example.ui.components.CreateEditCollectionDialog
 import com.example.ui.components.KromellPillSegmentedRow
@@ -91,10 +106,17 @@ fun FavoritesScreen(
     selectedCollectionItems: List<WallpaperItem>,
     searchQuery: String,
     sortOrder: WallpaperSortOrder,
+    selectedColorFilter: ColorFamily = ColorFamily.ALL,
+    isImportingPhoto: Boolean = false,
     activeWallpapers: ActiveWallpapersState,
     deletingItemId: String?,
     onSearchQueryChange: (String) -> Unit,
     onSortOrderChange: (WallpaperSortOrder) -> Unit,
+    onColorFilterChange: (ColorFamily) -> Unit = {},
+    onImportPhoto: (Uri) -> Unit = {},
+    onBatchFavorite: (List<WallpaperItem>) -> Unit = {},
+    onBatchAddToCollection: (String, List<WallpaperItem>) -> Unit = { _, _ -> },
+    onBatchDelete: (List<WallpaperItem>) -> Unit = {},
     onSelectCollection: (String?) -> Unit,
     onCreateCollection: (String) -> Unit,
     onRenameCollection: (String, String) -> Unit,
@@ -112,10 +134,28 @@ fun FavoritesScreen(
     var showCreateCollectionDialog by remember { mutableStateOf(false) }
     var pendingRenameCollection by remember { mutableStateOf<CollectionSummary?>(null) }
     var pendingDeleteCollection by remember { mutableStateOf<CollectionSummary?>(null) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(setOf<String>()) }
+    var showBatchDeleteConfirm by remember { mutableStateOf(false) }
+    var showBatchCollectionDialog by remember { mutableStateOf(false) }
+
+    val importPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = { uri -> if (uri != null) onImportPhoto(uri) },
+    )
 
     val selectedCollection = collections.firstOrNull { it.id == selectedCollectionId }
 
-    BackHandler(enabled = activeFilter == LibraryFilter.COLLECTIONS && selectedCollection != null) {
+    fun exitSelectionMode() {
+        selectionMode = false
+        selectedIds = emptySet()
+    }
+
+    BackHandler(enabled = selectionMode) {
+        exitSelectionMode()
+    }
+
+    BackHandler(enabled = !selectionMode && activeFilter == LibraryFilter.COLLECTIONS && selectedCollection != null) {
         onSelectCollection(null)
     }
 
@@ -123,6 +163,9 @@ fun FavoritesScreen(
         LibraryFilter.FAVORITES -> favorites
         LibraryFilter.CREATIONS -> creations
         LibraryFilter.COLLECTIONS -> selectedCollectionItems
+    }
+    val selectedItems = remember(activeItems, selectedIds) {
+        activeItems.filter { it.id in selectedIds }
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -168,6 +211,68 @@ fun FavoritesScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                        IconButton(
+                            onClick = {
+                                importPhotoLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            enabled = !isImportingPhoto,
+                            modifier = Modifier.testTag("library_import_photo_button"),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.size(42.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    if (isImportingPhoto) {
+                                        CircularProgressIndicator(
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Filled.AddPhotoAlternate,
+                                            contentDescription = stringResource(R.string.cd_import_photo),
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (!(activeFilter == LibraryFilter.COLLECTIONS && selectedCollection == null) && activeItems.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    if (selectionMode) exitSelectionMode() else selectionMode = true
+                                },
+                                modifier = Modifier.testTag("library_multi_select_button"),
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (selectionMode) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                    modifier = Modifier.size(42.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (selectionMode) Icons.Filled.Close else Icons.Outlined.SelectAll,
+                                            contentDescription = stringResource(R.string.cd_multi_select),
+                                            tint = if (selectionMode) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
                         IconButton(
                             onClick = onOpenStorageManager,
@@ -283,6 +388,26 @@ fun FavoritesScreen(
                             placeholder = "Search saved wallpapers…",
                             testTagPrefix = "library",
                         )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ColorFamily.entries.forEach { family ->
+                                KromellFilterPill(
+                                    selected = family == selectedColorFilter,
+                                    label = family.label,
+                                    leadingDotColor = Color(family.swatchHex),
+                                    onClick = { onColorFilterChange(family) },
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    modifier = Modifier.testTag("library_color_${family.name.lowercase()}"),
+                                )
+                            }
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(4.dp))
@@ -321,14 +446,33 @@ fun FavoritesScreen(
                     items = activeItems,
                     key = { "${activeFilter.name}_${selectedCollectionId.orEmpty()}_${it.id}" },
                 ) { wallpaper ->
+                    val isSelected = wallpaper.id in selectedIds
                     Box {
                         WallpaperGridCard(
                             item = wallpaper,
                             activeBadge = activeWallpapers.badgeFor(wallpaper.id),
-                            onClick = { onOpenPreview(wallpaper) },
+                            selectionMode = selectionMode,
+                            isSelected = isSelected,
+                            onClick = {
+                                if (selectionMode) {
+                                    selectedIds = if (isSelected) {
+                                        selectedIds - wallpaper.id
+                                    } else {
+                                        selectedIds + wallpaper.id
+                                    }
+                                } else {
+                                    onOpenPreview(wallpaper)
+                                }
+                            },
+                            onLongClick = {
+                                if (!selectionMode) {
+                                    selectionMode = true
+                                    selectedIds = setOf(wallpaper.id)
+                                }
+                            },
                             onToggleFavorite = { onToggleFavorite(wallpaper) },
                         )
-                        if (wallpaper.isUserGenerated && activeFilter == LibraryFilter.CREATIONS) {
+                        if (!selectionMode && wallpaper.isUserGenerated && activeFilter == LibraryFilter.CREATIONS) {
                             val isDeletingThis = deletingItemId == wallpaper.id
                             IconButton(
                                 onClick = { if (!isDeletingThis) pendingDelete = wallpaper },
@@ -362,6 +506,95 @@ fun FavoritesScreen(
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        if (selectionMode) {
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                tonalElevation = 8.dp,
+                shadowElevation = 10.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = if (maxWidth >= 600.dp) 18.dp else 82.dp)
+                    .testTag("library_batch_action_bar"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "${selectedIds.size}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                    TextButton(
+                        onClick = {
+                            selectedIds = if (selectedIds.size == activeItems.size) {
+                                emptySet()
+                            } else {
+                                activeItems.map { it.id }.toSet()
+                            }
+                        },
+                        modifier = Modifier.testTag("batch_select_all_button"),
+                    ) {
+                        Text(if (selectedIds.size == activeItems.size) "None" else "All")
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    IconButton(
+                        onClick = {
+                            if (selectedItems.isNotEmpty()) {
+                                onBatchFavorite(selectedItems)
+                                exitSelectionMode()
+                            }
+                        },
+                        enabled = selectedItems.isNotEmpty(),
+                        modifier = Modifier.testTag("batch_favorite_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Favorite,
+                            contentDescription = "Favorite selected",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            if (selectedItems.isNotEmpty()) showBatchCollectionDialog = true
+                        },
+                        enabled = selectedItems.isNotEmpty(),
+                        modifier = Modifier.testTag("batch_add_collection_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CreateNewFolder,
+                            contentDescription = "Add selected to collection",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            if (selectedItems.any { it.isUserGenerated }) showBatchDeleteConfirm = true
+                        },
+                        enabled = selectedItems.any { it.isUserGenerated },
+                        modifier = Modifier.testTag("batch_delete_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.DeleteOutline,
+                            contentDescription = "Delete selected",
+                            tint = if (selectedItems.any { it.isUserGenerated }) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                            },
+                        )
                     }
                 }
             }
@@ -424,6 +657,85 @@ fun FavoritesScreen(
                 pendingDeleteCollection = null
             },
         )
+    }
+
+    if (showBatchDeleteConfirm) {
+        val deletable = selectedItems.filter { it.isUserGenerated }
+        KromellPopupDialog(
+            onDismissRequest = { showBatchDeleteConfirm = false },
+            title = "Delete ${deletable.size} wallpapers?",
+            message = "Only saved creations and imported photos will be removed from local storage.",
+            icon = Icons.Filled.DeleteOutline,
+            isDestructive = true,
+            confirmLabel = "Delete",
+            confirmTestTag = "confirm_batch_delete_button",
+            onConfirm = {
+                onBatchDelete(deletable)
+                showBatchDeleteConfirm = false
+                exitSelectionMode()
+            },
+        )
+    }
+
+    if (showBatchCollectionDialog) {
+        KromellPopupDialog(
+            onDismissRequest = { showBatchCollectionDialog = false },
+            title = "Add to Collection",
+            message = if (collections.isEmpty()) {
+                "Create a collection folder first to organize your selection."
+            } else {
+                "Add ${selectedItems.size} selected wallpaper(s) to a folder."
+            },
+            icon = Icons.Outlined.CreateNewFolder,
+            confirmLabel = if (collections.isEmpty()) "New Folder" else "Done",
+            onConfirm = {
+                showBatchCollectionDialog = false
+                if (collections.isEmpty()) {
+                    showCreateCollectionDialog = true
+                }
+            },
+        ) {
+            if (collections.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    collections.forEach { col ->
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onBatchAddToCollection(col.id, selectedItems)
+                                    showBatchCollectionDialog = false
+                                    exitSelectionMode()
+                                },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Folder,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = col.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "${col.itemCount}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -276,62 +276,154 @@ class WallpaperDeviceHelper(private val context: Context) {
             }
 
             val suffix = if (editParams != null && editParams.isModified) "_edited" else ""
-            val sanitizedName = item.title
-                .lowercase()
-                .replace(Regex("[^a-z0-9]+"), "_")
-                .trim('_')
-                .ifBlank { "wallpaper" }
-            val fileName = "tinta_${sanitizedName}${suffix}_${System.currentTimeMillis()}.png"
+            saveBitmapToGallery(
+                bitmap = bitmap,
+                title = item.title,
+                suffix = suffix,
+                successMsg = if (suffix.isNotEmpty()) "Saved edited copy to Pictures/Tinta" else "Saved to Pictures/Tinta",
+            )
+        }.onFailure { Log.e(TAG, "Download to gallery failed", it) }
+    }
 
-            val resultMsg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(
-                        MediaStore.Images.Media.RELATIVE_PATH,
-                        "${Environment.DIRECTORY_PICTURES}/Tinta",
+    suspend fun exportMultipleSizes(
+        item: WallpaperItem,
+        editParams: WallpaperEditParams,
+        sizes: List<ExportAspectSize>,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(sizes.isNotEmpty()) { "Select at least one export size." }
+            val source = loadBitmap(item)
+            var savedCount = 0
+            try {
+                for (size in sizes) {
+                    val rendered = processBitmapForWallpaper(
+                        source = source,
+                        targetW = size.width,
+                        targetH = size.height,
+                        editParams = editParams,
                     )
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                    saveBitmapToGallery(
+                        bitmap = rendered,
+                        title = item.title,
+                        suffix = "_${size.id}",
+                        successMsg = "",
+                    )
+                    if (rendered !== source && !rendered.isRecycled) {
+                        rendered.recycle()
+                    }
+                    savedCount++
                 }
-                val resolver = context.contentResolver
-                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: throw IOException("Could not create MediaStore entry.")
-
-                try {
-                    resolver.openOutputStream(uri)?.use { out ->
-                        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
-                            throw IOException("Failed to save wallpaper bytes.")
-                        }
-                    } ?: throw IOException("Could not open output stream.")
-                    values.clear()
-                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
-                } catch (e: Exception) {
-                    resolver.delete(uri, null, null)
-                    throw e
-                }
-                if (suffix.isNotEmpty()) "Saved edited copy to Pictures/Tinta" else "Saved to Pictures/Tinta"
+            } finally {
+                if (!source.isRecycled) source.recycle()
+            }
+            if (savedCount == 1) {
+                "Exported 1 size to Pictures/Tinta"
             } else {
-                @Suppress("DEPRECATION")
-                val picturesDir = File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                    "Tinta",
-                ).apply { if (!exists()) mkdirs() }
-                val dest = File(picturesDir, fileName)
-                FileOutputStream(dest).use { out ->
+                "Exported $savedCount sizes to Pictures/Tinta"
+            }
+        }.onFailure { Log.e(TAG, "Multi-aspect export failed", it) }
+    }
+
+    suspend fun exportProceduralMultipleSizes(
+        config: ProceduralConfig,
+        sizes: List<ExportAspectSize>,
+        sourcePhoto: Bitmap? = null,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(sizes.isNotEmpty()) { "Select at least one export size." }
+            var savedCount = 0
+            for (size in sizes) {
+                val base = ProceduralWallpaperEngine.generate(
+                    config = config,
+                    aspect = size.proceduralAspect,
+                    resolution = WallpaperResolution.RES_2K,
+                    calmHomeVariant = false,
+                    sourcePhoto = sourcePhoto,
+                )
+                val finalBmp = if (base.width != size.width || base.height != size.height) {
+                    cropBitmapWithEdits(base, size.width, size.height, WallpaperEditParams()).also {
+                        if (it !== base && !base.isRecycled) base.recycle()
+                    }
+                } else {
+                    base
+                }
+                saveBitmapToGallery(
+                    bitmap = finalBmp,
+                    title = config.deriveTitle(),
+                    suffix = "_${size.id}",
+                    successMsg = "",
+                )
+                if (!finalBmp.isRecycled) finalBmp.recycle()
+                savedCount++
+            }
+            if (savedCount == 1) {
+                "Exported 1 design size to Pictures/Tinta"
+            } else {
+                "Exported $savedCount design sizes to Pictures/Tinta"
+            }
+        }.onFailure { Log.e(TAG, "Multi-aspect procedural export failed", it) }
+    }
+
+    private fun saveBitmapToGallery(
+        bitmap: Bitmap,
+        title: String,
+        suffix: String,
+        successMsg: String,
+    ): String {
+        val sanitizedName = title
+            .lowercase()
+            .replace(Regex("[^a-z0-9]+"), "_")
+            .trim('_')
+            .ifBlank { "wallpaper" }
+        val fileName = "tinta_${sanitizedName}${suffix}_${System.currentTimeMillis()}.png"
+
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    "${Environment.DIRECTORY_PICTURES}/Tinta",
+                )
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IOException("Could not create MediaStore entry.")
+
+            try {
+                resolver.openOutputStream(uri)?.use { out ->
                     if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
                         throw IOException("Failed to save wallpaper bytes.")
                     }
-                }
-                val values = ContentValues().apply {
-                    put(MediaStore.Images.Media.DATA, dest.absolutePath)
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                }
-                context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                if (suffix.isNotEmpty()) "Saved edited copy to Pictures/Tinta" else "Saved to Pictures/Tinta"
+                } ?: throw IOException("Could not open output stream.")
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } catch (e: Exception) {
+                resolver.delete(uri, null, null)
+                throw e
             }
-            resultMsg
-        }.onFailure { Log.e(TAG, "Download to gallery failed", it) }
+            successMsg
+        } else {
+            @Suppress("DEPRECATION")
+            val picturesDir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                "Tinta",
+            ).apply { if (!exists()) mkdirs() }
+            val dest = File(picturesDir, fileName)
+            FileOutputStream(dest).use { out ->
+                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                    throw IOException("Failed to save wallpaper bytes.")
+                }
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DATA, dest.absolutePath)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            }
+            context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            successMsg
+        }
     }
 
     suspend fun setDeviceWallpaper(

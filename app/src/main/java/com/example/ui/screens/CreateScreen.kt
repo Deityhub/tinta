@@ -100,6 +100,7 @@ import com.example.data.BuilderPalette
 import com.example.data.BuilderState
 import com.example.data.BuilderSubject
 import com.example.data.CuratedCatalog
+import com.example.data.ExportAspectSize
 import com.example.data.NegativePromptPreset
 import com.example.data.ProceduralConfig
 import com.example.data.ProceduralPalettePreset
@@ -114,8 +115,10 @@ import com.example.data.WallpaperStyle
 import com.example.data.WallpaperTarget
 import com.example.ui.GenerationUiState
 import com.example.ui.StudioUiState
+import com.example.ui.components.DesignPresetTransferSheet
 import com.example.ui.components.KromellFilterPill
 import com.example.ui.components.KromellPillSegmentedRow
+import com.example.ui.components.MultiAspectExportSheet
 import com.example.ui.components.NegativePromptsBar
 import com.example.ui.components.ProceduralControlsSection
 import com.example.ui.components.RecipeBookSheet
@@ -185,12 +188,19 @@ fun CreateScreen(
     onDownload: (WallpaperItem) -> Unit,
     onApplyWallpaper: (WallpaperItem, WallpaperTarget) -> Unit,
     onApplyWallpaperPair: (WallpaperItem, WallpaperItem) -> Unit,
+    isExportingMultiSizes: Boolean = false,
+    onImportDesignPreset: (ProceduralConfig) -> Unit = {},
+    onExportDesignMultipleSizes: (List<ExportAspectSize>) -> Unit = {},
+    onOpenLiveFromDesign: () -> Unit = {},
+    onShowToast: (String, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var pendingApplyItem by remember { mutableStateOf<WallpaperItem?>(null) }
     var pendingLiveDesignApply by remember { mutableStateOf(false) }
     var showRecipeBookSheet by remember { mutableStateOf(false) }
     var showSaveRecipeDialog by remember { mutableStateOf(false) }
+    var showPresetTransferSheet by remember { mutableStateOf(false) }
+    var showDesignExportSizesSheet by remember { mutableStateOf(false) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -447,6 +457,9 @@ fun CreateScreen(
                             onResetDesign = onResetProceduralDesign,
                             onGrainChange = onProceduralGrainChange,
                             onScaleChange = onProceduralScaleChange,
+                            onOpenPresetTransfer = { showPresetTransferSheet = true },
+                            onOpenExportSizes = { showDesignExportSizesSheet = true },
+                            onOpenLiveWallpaper = onOpenLiveFromDesign,
                         )
                     }
                 }
@@ -816,7 +829,31 @@ fun CreateScreen(
         SetWallpaperSheet(
             isApplying = isApplying,
             onSelectTarget = { target -> onApplyLiveDesign(target) },
+            onSetAsLiveParallax = onOpenLiveFromDesign,
+            onExportMultiSizes = { showDesignExportSizesSheet = true },
             onDismiss = { pendingLiveDesignApply = false },
+        )
+    }
+
+    if (showPresetTransferSheet) {
+        DesignPresetTransferSheet(
+            currentConfig = state.procedural,
+            onImportPreset = onImportDesignPreset,
+            onCopied = { onShowToast("Copied Tinta preset code", false) },
+            onImportError = { msg -> onShowToast(msg, true) },
+            onDismiss = { showPresetTransferSheet = false },
+        )
+    }
+
+    if (showDesignExportSizesSheet) {
+        MultiAspectExportSheet(
+            title = state.procedural.deriveTitle(),
+            isExporting = isExportingMultiSizes,
+            onExportSizes = { sizes ->
+                onExportDesignMultipleSizes(sizes)
+                showDesignExportSizesSheet = false
+            },
+            onDismiss = { showDesignExportSizesSheet = false },
         )
     }
 

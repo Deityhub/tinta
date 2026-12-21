@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MotionPhotosOn
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -51,6 +52,8 @@ fun KromellControlHubSheet(
     aiProviderConfig: AiProviderConfig,
     appliedHistoryCount: Int,
     storageStats: StorageStats,
+    liveWallpaperModeLabel: String,
+    onOpenLiveWallpaper: () -> Unit,
     onOpenAutoRotate: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenAiSettings: () -> Unit,
@@ -190,6 +193,18 @@ fun KromellControlHubSheet(
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            ControlHubRow(
+                icon = Icons.Outlined.MotionPhotosOn,
+                title = "Live & Parallax Wallpaper",
+                subtitle = "$liveWallpaperModeLabel · Gyroscope & battery saver",
+                badge = "Live",
+                highlightIcon = true,
+                onClick = onOpenLiveWallpaper,
+                testTag = "hub_live_wallpaper_button",
+            )
 
             Spacer(modifier = Modifier.height(10.dp))
 

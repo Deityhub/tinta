@@ -155,6 +155,41 @@ class WallpaperRepository(
         promptRecipeDao.deleteById(id)
     }
 
+    suspend fun saveImportedPhoto(
+        bitmap: Bitmap,
+        title: String? = null,
+    ): WallpaperItem {
+        val id = "imp_${UUID.randomUUID().toString().take(12)}"
+        val file = deviceHelper.saveInternalBitmap(id, bitmap)
+        val aspect = when {
+            bitmap.height > bitmap.width * 1.45f -> WallpaperAspect.PORTRAIT_9_16.label
+            bitmap.height > bitmap.width * 1.15f -> WallpaperAspect.PORTRAIT_3_4.label
+            bitmap.width > bitmap.height * 1.25f -> WallpaperAspect.LANDSCAPE_16_9.label
+            else -> WallpaperAspect.SQUARE_1_1.label
+        }
+        val resolution = when {
+            maxOf(bitmap.width, bitmap.height) >= 2800 -> "4K"
+            maxOf(bitmap.width, bitmap.height) >= 1400 -> "2K"
+            else -> "HD"
+        }
+        val item = WallpaperItem(
+            id = id,
+            title = title?.trim()?.takeIf { it.isNotEmpty() } ?: "Imported Photo",
+            prompt = "Imported from your device gallery",
+            style = WallpaperStyle.EDITORIAL_PHOTO.displayName,
+            aspectRatio = aspect,
+            resolution = resolution,
+            localPath = file.absolutePath,
+            isFavorite = false,
+            isUserGenerated = true,
+            width = bitmap.width,
+            height = bitmap.height,
+            createdAt = System.currentTimeMillis(),
+        )
+        dao.upsert(item.toEntity())
+        return item
+    }
+
     suspend fun toggleFavorite(item: WallpaperItem): Boolean {
         val existing = dao.getById(item.id)
         val newFavorite = !(existing?.isFavorite ?: item.isFavorite)
@@ -166,6 +201,35 @@ class WallpaperRepository(
         return newFavorite
     }
 
+    suspend fun setFavoritesBatch(items: List<WallpaperItem>, favorite: Boolean) {
+        for (item in items) {
+            val existing = dao.getById(item.id)
+            if (existing != null) {
+                dao.setFavorite(item.id, favorite)
+            } else if (favorite) {
+                dao.upsert(item.toEntity(favoriteOverride = true))
+            }
+        }
+    }
+
+    suspend fun addItemsToCollection(collectionId: String, items: List<WallpaperItem>) {
+        val now = System.currentTimeMillis()
+        items.forEachIndexed { index, item ->
+            if (dao.getById(item.id) == null) {
+                dao.upsert(item.toEntity())
+            }
+            if (collectionDao.contains(collectionId, item.id) == 0) {
+                collectionDao.insertCrossRef(
+                    WallpaperCollectionCrossRef(
+                        collectionId = collectionId,
+                        wallpaperId = item.id,
+                        addedAt = now + index,
+                    ),
+                )
+            }
+        }
+    }
+
     suspend fun deleteGenerated(item: WallpaperItem) {
         if (!item.isUserGenerated) {
             dao.setFavorite(item.id, false)
@@ -173,6 +237,12 @@ class WallpaperRepository(
         }
         dao.deleteById(item.id)
         deviceHelper.deleteInternalFile(item.localPath)
+    }
+
+    suspend fun deleteWallpapersBatch(items: List<WallpaperItem>) {
+        for (item in items) {
+            deleteGenerated(item)
+        }
     }
 
     suspend fun recordAppliedWallpaper(item: WallpaperItem, target: WallpaperTarget) {

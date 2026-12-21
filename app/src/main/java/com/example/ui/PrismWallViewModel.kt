@@ -32,7 +32,11 @@ import com.example.data.ColorPaletteExtractor
 import com.example.data.CuratedCatalog
 import com.example.data.DialogStyle
 import com.example.data.ErrorContext
+import com.example.data.ExportAspectSize
 import com.example.data.ExtractedPalette
+import com.example.data.LiveWallpaperConfig
+import com.example.data.LiveWallpaperMode
+import com.example.data.LiveWallpaperPreferencesRepository
 import com.example.data.LocalBackupManager
 import com.example.data.NegativePromptPreset
 import com.example.data.PrismWallDatabase
@@ -60,6 +64,7 @@ import com.example.data.WallpaperResolution
 import com.example.data.WallpaperSortOrder
 import com.example.data.WallpaperStyle
 import com.example.data.WallpaperTarget
+import com.example.live.TintaLiveWallpaperService
 import com.example.ui.components.ProviderConnectionUiStatus
 import com.example.ui.components.VariationsState
 import com.example.work.KromellWidgetProvider
@@ -169,6 +174,7 @@ class PrismWallViewModel(
     private val themePreferences: ThemePreferencesRepository,
     private val aiProviderPreferences: AiProviderPreferencesRepository,
     private val autoRotatePreferences: AutoRotatePreferencesRepository,
+    private val liveWallpaperPreferences: LiveWallpaperPreferencesRepository,
 ) : ViewModel() {
 
     val themeSettings: StateFlow<ThemeSettings> = themePreferences.themeSettings.stateIn(
@@ -187,6 +193,12 @@ class PrismWallViewModel(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = AutoRotateConfig(),
+    )
+
+    val liveWallpaperConfig: StateFlow<LiveWallpaperConfig> = liveWallpaperPreferences.configFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = LiveWallpaperConfig(),
     )
 
     private val _isRotatingNow = MutableStateFlow(false)
@@ -215,6 +227,15 @@ class PrismWallViewModel(
 
     private val _favoritesSortOrder = MutableStateFlow(WallpaperSortOrder.NEWEST)
     val favoritesSortOrder: StateFlow<WallpaperSortOrder> = _favoritesSortOrder.asStateFlow()
+
+    private val _favoritesColorFilter = MutableStateFlow(ColorFamily.ALL)
+    val favoritesColorFilter: StateFlow<ColorFamily> = _favoritesColorFilter.asStateFlow()
+
+    private val _isImportingLibraryPhoto = MutableStateFlow(false)
+    val isImportingLibraryPhoto: StateFlow<Boolean> = _isImportingLibraryPhoto.asStateFlow()
+
+    private val _isExportingMultiSizes = MutableStateFlow(false)
+    val isExportingMultiSizes: StateFlow<Boolean> = _isExportingMultiSizes.asStateFlow()
 
     private val _selectedCollectionId = MutableStateFlow<String?>(null)
     val selectedCollectionId: StateFlow<String?> = _selectedCollectionId.asStateFlow()
@@ -352,8 +373,14 @@ class PrismWallViewModel(
         favorites,
         _favoritesSearchQuery,
         _favoritesSortOrder,
-    ) { items, query, sort ->
-        applySearchAndSort(items, query, sort)
+        _favoritesColorFilter,
+    ) { items, query, sort, colorFilter ->
+        val colored = if (colorFilter == ColorFamily.ALL) {
+            items
+        } else {
+            items.filter { ColorPaletteExtractor.guessFamilyForCatalogItem(it) == colorFilter }
+        }
+        applySearchAndSort(colored, query, sort)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -364,8 +391,14 @@ class PrismWallViewModel(
         creations,
         _favoritesSearchQuery,
         _favoritesSortOrder,
-    ) { items, query, sort ->
-        applySearchAndSort(items, query, sort)
+        _favoritesColorFilter,
+    ) { items, query, sort, colorFilter ->
+        val colored = if (colorFilter == ColorFamily.ALL) {
+            items
+        } else {
+            items.filter { ColorPaletteExtractor.guessFamilyForCatalogItem(it) == colorFilter }
+        }
+        applySearchAndSort(colored, query, sort)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -407,9 +440,10 @@ class PrismWallViewModel(
         _selectedCollectionId,
         collections,
         savedWallpapers,
-        _favoritesSearchQuery,
-        _favoritesSortOrder,
-    ) { colId, cols, saved, query, sort ->
+        combine(_favoritesSearchQuery, _favoritesSortOrder, _favoritesColorFilter) { q, s, c ->
+            Triple(q, s, c)
+        },
+    ) { colId, cols, saved, (query, sort, colorFilter) ->
         if (colId == null) return@combine emptyList()
         val col = cols.firstOrNull { it.id == colId } ?: return@combine emptyList()
         val savedById = saved.associateBy { it.id }
@@ -419,7 +453,12 @@ class PrismWallViewModel(
         }
         val allItems = (saved.filter { it.isUserGenerated } + curatedMerged).associateBy { it.id }
         val members = col.wallpaperIds.mapNotNull { allItems[it] ?: savedById[it] }
-        applySearchAndSort(members, query, sort)
+        val colored = if (colorFilter == ColorFamily.ALL) {
+            members
+        } else {
+            members.filter { ColorPaletteExtractor.guessFamilyForCatalogItem(it) == colorFilter }
+        }
+        applySearchAndSort(colored, query, sort)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -1192,6 +1231,198 @@ class PrismWallViewModel(
 
     fun setFavoritesSortOrder(order: WallpaperSortOrder) {
         _favoritesSortOrder.value = order
+    }
+
+    fun setFavoritesColorFilter(color: ColorFamily) {
+        _favoritesColorFilter.value = color
+    }
+
+    fun importPhotoToLibrary(uri: Uri) {
+        if (_isImportingLibraryPhoto.value) return
+        viewModelScope.launch {
+            _isImportingLibraryPhoto.value = true
+            deviceHelper.loadBitmapFromUri(uri).fold(
+                onSuccess = { bitmap ->
+                    val savedResult = runCatching {
+                        wallpaperRepository.saveImportedPhoto(bitmap, "Imported Photo")
+                    }
+                    if (!bitmap.isRecycled) bitmap.recycle()
+                    _isImportingLibraryPhoto.value = false
+                    savedResult.fold(
+                        onSuccess = {
+                            _events.tryEmit(UiEvent.ShowMessage("Imported photo into Creations"))
+                        },
+                        onFailure = { err ->
+                            emitThrowableError(
+                                throwable = err,
+                                fallback = "Couldn't save the imported photo locally.",
+                                context = ErrorContext.MEDIA_IO,
+                            )
+                        },
+                    )
+                },
+                onFailure = { err ->
+                    _isImportingLibraryPhoto.value = false
+                    emitThrowableError(
+                        throwable = err,
+                        fallback = "Couldn't load the selected photo. Please try another image.",
+                        context = ErrorContext.MEDIA_IO,
+                    )
+                },
+            )
+        }
+    }
+
+    fun batchSetFavorites(items: List<WallpaperItem>, favorite: Boolean = true) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            runCatching {
+                wallpaperRepository.setFavoritesBatch(items, favorite)
+            }.onSuccess {
+                _events.tryEmit(UiEvent.ShowMessage("Updated ${items.size} favorite(s)"))
+            }.onFailure { err ->
+                emitThrowableError(err, "Couldn't update favorites.")
+            }
+        }
+    }
+
+    fun batchAddToCollection(collectionId: String, items: List<WallpaperItem>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            runCatching {
+                wallpaperRepository.addItemsToCollection(collectionId, items)
+            }.onSuccess {
+                _events.tryEmit(UiEvent.ShowMessage("Added ${items.size} wallpaper(s) to collection"))
+            }.onFailure { err ->
+                emitThrowableError(err, "Couldn't add selection to collection.")
+            }
+        }
+    }
+
+    fun batchDeleteWallpapers(items: List<WallpaperItem>) {
+        val deletable = items.filter { it.isUserGenerated }
+        if (deletable.isEmpty()) return
+        viewModelScope.launch {
+            runCatching {
+                wallpaperRepository.deleteWallpapersBatch(deletable)
+            }.onSuccess {
+                _events.tryEmit(UiEvent.ShowMessage("Deleted ${deletable.size} wallpaper(s)"))
+            }.onFailure { err ->
+                emitThrowableError(err, "Couldn't delete selected wallpapers.", ErrorContext.MEDIA_IO)
+            }
+        }
+    }
+
+    fun importDesignPreset(config: ProceduralConfig) {
+        _studioState.update { state ->
+            state.copy(
+                promptMode = PromptMode.PROCEDURAL,
+                procedural = config,
+                generationState = if (state.generationState is GenerationUiState.Success) {
+                    GenerationUiState.Idle
+                } else {
+                    state.generationState
+                },
+            )
+        }
+        _events.tryEmit(UiEvent.ShowMessage("Loaded preset \"${config.deriveTitle()}\""))
+    }
+
+    fun saveAndLaunchLiveWallpaper(config: LiveWallpaperConfig) {
+        viewModelScope.launch {
+            runCatching {
+                liveWallpaperPreferences.saveConfig(config)
+            }.onSuccess {
+                TintaLiveWallpaperService.launchLiveWallpaperPicker(appContext).onFailure { err ->
+                    emitThrowableError(err, "Couldn't open the live wallpaper preview on this device.")
+                }
+            }.onFailure { err ->
+                emitThrowableError(err, "Couldn't save live wallpaper settings.")
+            }
+        }
+    }
+
+    fun setItemAsLiveParallax(item: WallpaperItem) {
+        viewModelScope.launch {
+            val current = liveWallpaperPreferences.getConfig()
+            val updated = current.copy(
+                mode = LiveWallpaperMode.PARALLAX_PHOTO,
+                photoWallpaperId = item.id,
+                photoLocalPath = item.localPath,
+                photoDrawableRes = item.drawableRes,
+                photoTitle = item.title,
+                parallaxEnabled = true,
+            )
+            saveAndLaunchLiveWallpaper(updated)
+        }
+    }
+
+    fun exportWallpaperMultipleSizes(
+        item: WallpaperItem,
+        editParams: WallpaperEditParams,
+        sizes: List<ExportAspectSize>,
+    ) {
+        if (_isExportingMultiSizes.value || sizes.isEmpty()) return
+        viewModelScope.launch {
+            _isExportingMultiSizes.value = true
+            val result = deviceHelper.exportMultipleSizes(item, editParams, sizes)
+            _isExportingMultiSizes.value = false
+            result.fold(
+                onSuccess = { msg -> _events.tryEmit(UiEvent.ShowMessage(msg)) },
+                onFailure = { err ->
+                    emitThrowableError(err, "Couldn't export all screen sizes.", ErrorContext.MEDIA_IO)
+                },
+            )
+        }
+    }
+
+    fun exportDesignMultipleSizes(sizes: List<ExportAspectSize>) {
+        if (_isExportingMultiSizes.value || sizes.isEmpty()) return
+        val current = _studioState.value
+        viewModelScope.launch {
+            _isExportingMultiSizes.value = true
+            val result = deviceHelper.exportProceduralMultipleSizes(
+                config = current.procedural,
+                sizes = sizes,
+                sourcePhoto = current.proceduralSourceBitmap,
+            )
+            _isExportingMultiSizes.value = false
+            result.fold(
+                onSuccess = { msg -> _events.tryEmit(UiEvent.ShowMessage(msg)) },
+                onFailure = { err ->
+                    emitThrowableError(err, "Couldn't export design sizes.", ErrorContext.MEDIA_IO)
+                },
+            )
+        }
+    }
+
+    fun emitToast(message: String, isError: Boolean = false) {
+        _events.tryEmit(UiEvent.ShowMessage(message, isError = isError))
+    }
+
+    fun skipCurrentRotatedWallpaper() {
+        if (_isRotatingNow.value) return
+        viewModelScope.launch {
+            _isRotatingNow.value = true
+            val result = WallpaperRotationScheduler.skipAndRotateNow(appContext)
+            _isRotatingNow.value = false
+            result.fold(
+                onSuccess = { item ->
+                    _events.tryEmit(UiEvent.ShowMessage("Skipped · Rotated to \"${item.title}\""))
+                },
+                onFailure = { err ->
+                    emitThrowableError(err, "Couldn't skip to another wallpaper right now.")
+                },
+            )
+        }
+    }
+
+    fun clearSkippedWallpapers() {
+        viewModelScope.launch {
+            runCatching { autoRotatePreferences.clearSkippedWallpapers() }
+                .onSuccess { _events.tryEmit(UiEvent.ShowMessage("Cleared skipped wallpapers")) }
+                .onFailure { err -> emitThrowableError(err, "Couldn't reset skipped list.") }
+        }
     }
 
     fun selectCollection(id: String?) {
@@ -2155,6 +2386,7 @@ class PrismWallViewModel(
             themePreferences: ThemePreferencesRepository,
             aiProviderPreferences: AiProviderPreferencesRepository,
             autoRotatePreferences: AutoRotatePreferencesRepository,
+            liveWallpaperPreferences: LiveWallpaperPreferencesRepository,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 PrismWallViewModel(
@@ -2166,6 +2398,7 @@ class PrismWallViewModel(
                     themePreferences = themePreferences,
                     aiProviderPreferences = aiProviderPreferences,
                     autoRotatePreferences = autoRotatePreferences,
+                    liveWallpaperPreferences = liveWallpaperPreferences,
                 )
             }
         }
