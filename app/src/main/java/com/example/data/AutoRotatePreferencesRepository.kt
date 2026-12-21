@@ -22,6 +22,7 @@ enum class AutoRotateSource(val label: String) {
     CREATIONS("Creations"),
     CURATED("Curated"),
     COLLECTION("Collection"),
+    OLED_DARK("OLED Dark"),
 }
 
 data class AutoRotateConfig(
@@ -30,10 +31,34 @@ data class AutoRotateConfig(
     val source: AutoRotateSource = AutoRotateSource.CURATED,
     val collectionId: String? = null,
     val target: WallpaperTarget = WallpaperTarget.BOTH,
+    val dayNightEnabled: Boolean = false,
+    val dayStartHour: Int = 7,
+    val nightStartHour: Int = 19,
+    val daySource: AutoRotateSource = AutoRotateSource.CURATED,
+    val dayCollectionId: String? = null,
+    val nightSource: AutoRotateSource = AutoRotateSource.OLED_DARK,
+    val nightCollectionId: String? = null,
     val lastRotatedAt: Long = 0L,
     val lastRotatedTitle: String? = null,
     val lastRotatedWallpaperId: String? = null,
-)
+) {
+    fun isDaytime(hourOfDay: Int): Boolean {
+        return if (dayStartHour < nightStartHour) {
+            hourOfDay in dayStartHour until nightStartHour
+        } else {
+            hourOfDay >= dayStartHour || hourOfDay < nightStartHour
+        }
+    }
+
+    fun activeSourceForHour(hourOfDay: Int): Pair<AutoRotateSource, String?> =
+        if (!dayNightEnabled) {
+            source to collectionId
+        } else if (isDaytime(hourOfDay)) {
+            daySource to dayCollectionId
+        } else {
+            nightSource to nightCollectionId
+        }
+}
 
 class AutoRotatePreferencesRepository(private val context: Context) {
     private val enabledKey = booleanPreferencesKey("enabled")
@@ -41,23 +66,38 @@ class AutoRotatePreferencesRepository(private val context: Context) {
     private val sourceKey = stringPreferencesKey("source")
     private val collectionIdKey = stringPreferencesKey("collection_id")
     private val targetKey = stringPreferencesKey("target")
+    private val dayNightEnabledKey = booleanPreferencesKey("day_night_enabled")
+    private val dayStartHourKey = intPreferencesKey("day_start_hour")
+    private val nightStartHourKey = intPreferencesKey("night_start_hour")
+    private val daySourceKey = stringPreferencesKey("day_source")
+    private val dayCollectionIdKey = stringPreferencesKey("day_collection_id")
+    private val nightSourceKey = stringPreferencesKey("night_source")
+    private val nightCollectionIdKey = stringPreferencesKey("night_collection_id")
     private val lastRotatedAtKey = longPreferencesKey("last_rotated_at")
     private val lastRotatedTitleKey = stringPreferencesKey("last_rotated_title")
     private val lastRotatedWallpaperIdKey = stringPreferencesKey("last_rotated_wallpaper_id")
 
     val configFlow: Flow<AutoRotateConfig> = context.autoRotateDataStore.data.map { prefs ->
-        val source = runCatching {
-            AutoRotateSource.valueOf(prefs[sourceKey] ?: AutoRotateSource.CURATED.name)
-        }.getOrDefault(AutoRotateSource.CURATED)
+        fun parseSource(key: Preferences.Key<String>, default: AutoRotateSource): AutoRotateSource =
+            runCatching { AutoRotateSource.valueOf(prefs[key] ?: default.name) }.getOrDefault(default)
+
         val target = runCatching {
             WallpaperTarget.valueOf(prefs[targetKey] ?: WallpaperTarget.BOTH.name)
         }.getOrDefault(WallpaperTarget.BOTH)
+
         AutoRotateConfig(
             enabled = prefs[enabledKey] ?: false,
             intervalHours = (prefs[intervalHoursKey] ?: 6).coerceIn(1, 24),
-            source = source,
+            source = parseSource(sourceKey, AutoRotateSource.CURATED),
             collectionId = prefs[collectionIdKey]?.takeIf { it.isNotBlank() },
             target = target,
+            dayNightEnabled = prefs[dayNightEnabledKey] ?: false,
+            dayStartHour = (prefs[dayStartHourKey] ?: 7).coerceIn(0, 23),
+            nightStartHour = (prefs[nightStartHourKey] ?: 19).coerceIn(0, 23),
+            daySource = parseSource(daySourceKey, AutoRotateSource.CURATED),
+            dayCollectionId = prefs[dayCollectionIdKey]?.takeIf { it.isNotBlank() },
+            nightSource = parseSource(nightSourceKey, AutoRotateSource.OLED_DARK),
+            nightCollectionId = prefs[nightCollectionIdKey]?.takeIf { it.isNotBlank() },
             lastRotatedAt = prefs[lastRotatedAtKey] ?: 0L,
             lastRotatedTitle = prefs[lastRotatedTitleKey]?.takeIf { it.isNotBlank() },
             lastRotatedWallpaperId = prefs[lastRotatedWallpaperIdKey]?.takeIf { it.isNotBlank() },
@@ -71,12 +111,15 @@ class AutoRotatePreferencesRepository(private val context: Context) {
             prefs[enabledKey] = config.enabled
             prefs[intervalHoursKey] = config.intervalHours.coerceIn(1, 24)
             prefs[sourceKey] = config.source.name
-            if (config.collectionId.isNullOrBlank()) {
-                prefs.remove(collectionIdKey)
-            } else {
-                prefs[collectionIdKey] = config.collectionId
-            }
+            if (config.collectionId.isNullOrBlank()) prefs.remove(collectionIdKey) else prefs[collectionIdKey] = config.collectionId
             prefs[targetKey] = config.target.name
+            prefs[dayNightEnabledKey] = config.dayNightEnabled
+            prefs[dayStartHourKey] = config.dayStartHour.coerceIn(0, 23)
+            prefs[nightStartHourKey] = config.nightStartHour.coerceIn(0, 23)
+            prefs[daySourceKey] = config.daySource.name
+            if (config.dayCollectionId.isNullOrBlank()) prefs.remove(dayCollectionIdKey) else prefs[dayCollectionIdKey] = config.dayCollectionId
+            prefs[nightSourceKey] = config.nightSource.name
+            if (config.nightCollectionId.isNullOrBlank()) prefs.remove(nightCollectionIdKey) else prefs[nightCollectionIdKey] = config.nightCollectionId
         }
     }
 

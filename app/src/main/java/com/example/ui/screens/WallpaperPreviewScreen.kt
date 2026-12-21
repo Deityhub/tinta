@@ -1,13 +1,18 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,12 +28,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Refresh
@@ -59,16 +67,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -76,13 +79,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -93,17 +100,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.CollectionSummary
+import com.example.data.ColorPaletteExtractor
+import com.example.data.CropAlignment
+import com.example.data.ExtractedPalette
 import com.example.data.WallpaperEditParams
 import com.example.data.WallpaperItem
 import com.example.data.WallpaperTarget
 import com.example.ui.components.CollectionPickerSheet
 import com.example.ui.components.SetWallpaperSheet
+import com.example.ui.components.WallpaperEditorPanel
 import com.example.ui.components.WallpaperImage
 import com.example.ui.theme.OutfitFontFamily
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.roundToInt
 
 private enum class PreviewOverlayMode {
     NONE,
@@ -115,22 +125,30 @@ private enum class PreviewOverlayMode {
 @Composable
 fun WallpaperPreviewScreen(
     item: WallpaperItem,
+    savedEditConfig: WallpaperEditParams,
+    extractedPalette: ExtractedPalette,
     collections: List<CollectionSummary>,
     isDownloading: Boolean,
     isApplying: Boolean,
     isSharing: Boolean,
+    isSavingCopy: Boolean,
     isPreparingRemix: Boolean,
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onDownload: () -> Unit,
+    onDownload: (WallpaperEditParams) -> Unit,
+    onSaveEditConfig: (WallpaperEditParams) -> Unit,
+    onSaveEditedCopy: (WallpaperEditParams) -> Unit,
     onApplyWallpaper: (WallpaperTarget, WallpaperEditParams) -> Unit,
+    onGenerateVariations: () -> Unit,
     onToggleInCollection: (String) -> Unit,
     onCreateCollectionWithItem: (String) -> Unit,
     onShare: () -> Unit,
     onUsePrompt: () -> Unit,
     onRemixImage: () -> Unit,
+    onColorCopied: (String) -> Unit,
 ) {
     BackHandler(onBack = onBack)
+    val context = LocalContext.current
 
     var overlayMode by remember { mutableStateOf(PreviewOverlayMode.NONE) }
     var showAdjustPanel by remember { mutableStateOf(false) }
@@ -140,30 +158,29 @@ fun WallpaperPreviewScreen(
     var chromeVisible by remember { mutableStateOf(true) }
 
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
-    var zoomScale by remember(item.id) { mutableFloatStateOf(1f) }
-    var offsetX by remember(item.id) { mutableFloatStateOf(0f) }
-    var offsetY by remember(item.id) { mutableFloatStateOf(0f) }
-    var dimAlpha by remember(item.id) { mutableFloatStateOf(0f) }
-    var blurRadius by remember(item.id) { mutableIntStateOf(0) }
+    var editParams by remember(item.id, savedEditConfig) { mutableStateOf(savedEditConfig) }
 
-    val editParams = remember(zoomScale, offsetX, offsetY, dimAlpha, blurRadius, containerSize) {
-        val normX = if (containerSize.width > 0) offsetX / containerSize.width.toFloat() else 0f
-        val normY = if (containerSize.height > 0) offsetY / containerSize.height.toFloat() else 0f
-        WallpaperEditParams(
-            scale = zoomScale,
-            offsetXFraction = normX,
-            offsetYFraction = normY,
-            dimAlpha = dimAlpha,
-            blurRadius = blurRadius,
-        )
+    val colorFilter = remember(
+        editParams.brightness,
+        editParams.contrast,
+        editParams.saturation,
+        editParams.warmth,
+    ) {
+        val hasToneShift = kotlin.math.abs(editParams.brightness) > 0.005f ||
+            kotlin.math.abs(editParams.contrast - 1f) > 0.01f ||
+            kotlin.math.abs(editParams.saturation - 1f) > 0.01f ||
+            kotlin.math.abs(editParams.warmth) > 0.005f
+        if (hasToneShift) ColorFilter.colorMatrix(ColorMatrix(editParams.toColorMatrixArray())) else null
+    }
+
+    val cropAlignment = when (editParams.cropAlignment) {
+        CropAlignment.TOP -> Alignment.TopCenter
+        CropAlignment.CENTER -> Alignment.Center
+        CropAlignment.BOTTOM -> Alignment.BottomCenter
     }
 
     fun resetEdits() {
-        zoomScale = 1f
-        offsetX = 0f
-        offsetY = 0f
-        dimAlpha = 0f
-        blurRadius = 0
+        editParams = WallpaperEditParams()
     }
 
     val timeLabel = remember { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()) }
@@ -178,12 +195,19 @@ fun WallpaperPreviewScreen(
             .onSizeChanged { containerSize = it }
             .pointerInput(containerSize) {
                 detectTransformGestures { _, pan, zoom, _ ->
-                    val newScale = (zoomScale * zoom).coerceIn(1f, 3f)
+                    if (containerSize.width <= 0 || containerSize.height <= 0) return@detectTransformGestures
+                    val newScale = (editParams.scale * zoom).coerceIn(1f, 3f)
                     val maxX = ((containerSize.width * (newScale - 1f)) / 2f).coerceAtLeast(0f)
                     val maxY = ((containerSize.height * (newScale - 1f)) / 2f).coerceAtLeast(0f)
-                    zoomScale = newScale
-                    offsetX = (offsetX + pan.x).coerceIn(-maxX, maxX)
-                    offsetY = (offsetY + pan.y).coerceIn(-maxY, maxY)
+                    val currentX = editParams.offsetXFraction * containerSize.width
+                    val currentY = editParams.offsetYFraction * containerSize.height
+                    val nextX = (currentX + pan.x).coerceIn(-maxX, maxX)
+                    val nextY = (currentY + pan.y).coerceIn(-maxY, maxY)
+                    editParams = editParams.copy(
+                        scale = newScale,
+                        offsetXFraction = nextX / containerSize.width.toFloat(),
+                        offsetYFraction = nextY / containerSize.height.toFloat(),
+                    )
                 }
             }
             .clickable(
@@ -191,30 +215,78 @@ fun WallpaperPreviewScreen(
                 indication = null,
             ) { chromeVisible = !chromeVisible },
     ) {
-        // Wallpaper image with live pinch-to-zoom, pan, and blur preview
+        // Wallpaper image with live zoom, pan, alignment, rotation, flip, tone filter & blur preview
         WallpaperImage(
             item = item,
             contentDescription = item.title,
             contentScale = ContentScale.Crop,
+            alignment = cropAlignment,
+            colorFilter = colorFilter,
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = zoomScale
-                    scaleY = zoomScale
-                    translationX = offsetX
-                    translationY = offsetY
+                    scaleX = editParams.scale * if (editParams.flipHorizontal) -1f else 1f
+                    scaleY = editParams.scale
+                    rotationZ = editParams.rotationDegrees.toFloat()
+                    translationX = editParams.offsetXFraction * containerSize.width
+                    translationY = editParams.offsetYFraction * containerSize.height
                 }
                 .then(
-                    if (blurRadius > 0) Modifier.blur(blurRadius.dp) else Modifier,
+                    if (editParams.blurRadius > 0) Modifier.blur(editParams.blurRadius.dp) else Modifier,
                 ),
         )
 
         // Live Dim overlay
-        if (dimAlpha > 0.005f) {
+        if (editParams.dimAlpha > 0.005f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = dimAlpha)),
+                    .background(Color.Black.copy(alpha = editParams.dimAlpha)),
+            )
+        }
+
+        // Live Top Scrim (clock readability)
+        if (editParams.topScrimAlpha > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = editParams.topScrimAlpha),
+                            0.42f to Color.Transparent,
+                        ),
+                    ),
+            )
+        }
+
+        // Live Bottom Scrim (dock readability)
+        if (editParams.bottomScrimAlpha > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.62f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = editParams.bottomScrimAlpha),
+                        ),
+                    ),
+            )
+        }
+
+        // Live Vignette overlay
+        if (editParams.vignette > 0.005f) {
+            val vignetteAlpha = (editParams.vignette * 0.85f).coerceIn(0f, 0.85f)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            0.48f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = vignetteAlpha),
+                            center = Offset.Unspecified,
+                        ),
+                    ),
             )
         }
 
@@ -415,96 +487,15 @@ fun WallpaperPreviewScreen(
                     .padding(horizontal = 20.dp, vertical = 18.dp),
             ) {
                 AnimatedVisibility(visible = showAdjustPanel) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = Color.Black.copy(alpha = 0.68f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 14.dp)
-                            .testTag("adjust_panel"),
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Pinch & drag to frame",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (editParams.isModified) {
-                                    TextButton(
-                                        onClick = { resetEdits() },
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("reset_edits_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Refresh,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Reset", color = Color.White)
-                                    }
-                                }
-                            }
-                            Text(
-                                text = "Zoom: ${"%.1f".format(zoomScale)}× · Dim: ${(dimAlpha * 100).roundToInt()}% · Blur: $blurRadius",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.72f),
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "Dim",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White,
-                                    modifier = Modifier.width(42.dp),
-                                )
-                                Slider(
-                                    value = dimAlpha,
-                                    onValueChange = { dimAlpha = it },
-                                    valueRange = 0f..0.6f,
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = Color.White,
-                                        activeTrackColor = Color.White,
-                                        inactiveTrackColor = Color.White.copy(alpha = 0.25f),
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("dim_slider"),
-                                )
-                            }
-
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "Blur",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White,
-                                    modifier = Modifier.width(42.dp),
-                                )
-                                Slider(
-                                    value = blurRadius.toFloat(),
-                                    onValueChange = { blurRadius = it.roundToInt() },
-                                    valueRange = 0f..25f,
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = Color.White,
-                                        activeTrackColor = Color.White,
-                                        inactiveTrackColor = Color.White.copy(alpha = 0.25f),
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("blur_slider"),
-                                )
-                            }
-                        }
-                    }
+                    WallpaperEditorPanel(
+                        params = editParams,
+                        isSavingCopy = isSavingCopy,
+                        onParamsChange = { editParams = it },
+                        onSaveConfig = { onSaveEditConfig(editParams) },
+                        onSaveCopy = { onSaveEditedCopy(editParams) },
+                        onReset = { resetEdits() },
+                        modifier = Modifier.padding(bottom = 14.dp),
+                    )
                 }
 
                 if (!showAdjustPanel && editParams.isModified) {
@@ -578,7 +569,7 @@ fun WallpaperPreviewScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Surface(
-                        onClick = { if (!isDownloading) onDownload() },
+                        onClick = { if (!isDownloading) onDownload(editParams) },
                         shape = CircleShape,
                         color = Color.White.copy(alpha = 0.16f),
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
@@ -672,6 +663,7 @@ fun WallpaperPreviewScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = 24.dp)
                     .padding(bottom = 28.dp),
@@ -707,6 +699,60 @@ fun WallpaperPreviewScreen(
                         modifier = Modifier.padding(16.dp),
                     )
                 }
+                if (extractedPalette.dominantColors.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = "DOMINANT PALETTE (TAP TO COPY HEX)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        extractedPalette.dominantColors.forEach { argb ->
+                            val hex = ColorPaletteExtractor.colorToHex(argb)
+                            Surface(
+                                onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("hex", hex))
+                                    onColorCopied(hex)
+                                },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("palette_swatch_$hex"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(argb))
+                                            .border(
+                                                1.dp,
+                                                MaterialTheme.colorScheme.outlineVariant,
+                                                CircleShape,
+                                            ),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = hex,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 Spacer(modifier = Modifier.height(20.dp))
                 Button(
                     onClick = {
@@ -736,6 +782,29 @@ fun WallpaperPreviewScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (isPreparingRemix) "Preparing Image…" else "Remix This Image",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                FilledTonalButton(
+                    onClick = {
+                        showInfoSheet = false
+                        onGenerateVariations()
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("generate_variations_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Collections,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Generate Variations (2 Takes)",
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }

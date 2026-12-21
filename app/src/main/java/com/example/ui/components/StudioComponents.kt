@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.Contrast
@@ -141,6 +142,8 @@ fun WallpaperImage(
     contentDescription: String,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    alignment: Alignment = Alignment.Center,
+    colorFilter: androidx.compose.ui.graphics.ColorFilter? = null,
 ) {
     val context = LocalContext.current
     when {
@@ -152,6 +155,8 @@ fun WallpaperImage(
                     .build(),
                 contentDescription = contentDescription,
                 contentScale = contentScale,
+                alignment = alignment,
+                colorFilter = colorFilter,
                 loading = {
                     Box(
                         modifier = Modifier
@@ -189,6 +194,8 @@ fun WallpaperImage(
                 painter = painterResource(id = item.drawableRes),
                 contentDescription = contentDescription,
                 contentScale = contentScale,
+                alignment = alignment,
+                colorFilter = colorFilter,
                 modifier = modifier,
             )
         }
@@ -863,6 +870,7 @@ fun SetWallpaperSheet(
                 WallpaperTarget.HOME to Icons.Outlined.Home,
                 WallpaperTarget.LOCK to Icons.Outlined.Lock,
                 WallpaperTarget.BOTH to Icons.Outlined.Smartphone,
+                WallpaperTarget.PAIRED to Icons.Outlined.BlurOn,
             )
             targets.forEach { (target, icon) ->
                 Surface(
@@ -876,7 +884,7 @@ fun SetWallpaperSheet(
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 5.dp)
+                        .padding(vertical = 4.dp)
                         .testTag("apply_target_${target.name.lowercase()}"),
                 ) {
                     Row(

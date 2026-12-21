@@ -14,9 +14,13 @@ import com.example.data.AutoRotateSource
 import com.example.data.CuratedCatalog
 import com.example.data.PrismWallDatabase
 import com.example.data.WallpaperDeviceHelper
+import com.example.data.WallpaperEditParams
 import com.example.data.WallpaperItem
+import com.example.data.WallpaperStyle
 import com.example.data.toDomain
+import com.example.data.toParams
 import kotlinx.coroutines.flow.first
+import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 private const val TAG = "WallpaperRotateWorker"
@@ -86,19 +90,30 @@ private suspend fun performWallpaperRotation(
     val wallpaperDao = db.wallpaperDao()
     val appliedDao = db.appliedWallpaperDao()
     val collectionDao = db.collectionDao()
+    val editConfigDao = db.editConfigDao()
     val deviceHelper = WallpaperDeviceHelper(context)
 
-    val pool: List<WallpaperItem> = when (config.source) {
+    val currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    val (activeSource, activeCollectionId) = config.activeSourceForHour(currentHour)
+
+    val pool: List<WallpaperItem> = when (activeSource) {
         AutoRotateSource.FAVORITES -> wallpaperDao.observeFavorites().first().map { it.toDomain() }
         AutoRotateSource.CREATIONS -> wallpaperDao.observeGenerated().first().map { it.toDomain() }
         AutoRotateSource.CURATED -> CuratedCatalog.starterWallpapers
+        AutoRotateSource.OLED_DARK -> {
+            val savedOled = wallpaperDao.getAllSnapshot()
+                .filter { it.style == WallpaperStyle.OLED_DARK.displayName }
+                .map { it.toDomain() }
+            val curatedOled = CuratedCatalog.starterWallpapers
+                .filter { it.style == WallpaperStyle.OLED_DARK.displayName }
+            (savedOled + curatedOled).distinctBy { it.id }
+        }
         AutoRotateSource.COLLECTION -> {
-            val colId = config.collectionId
-            if (colId.isNullOrBlank()) {
+            if (activeCollectionId.isNullOrBlank()) {
                 emptyList()
             } else {
-                val ids = collectionDao.getWallpaperIdsInCollection(colId)
-                val savedById = wallpaperDao.observeAll().first().associateBy { it.id }
+                val ids = collectionDao.getWallpaperIdsInCollection(activeCollectionId)
+                val savedById = wallpaperDao.getAllSnapshot().associateBy { it.id }
                 val curatedById = CuratedCatalog.starterWallpapers.associateBy { it.id }
                 ids.mapNotNull { id -> savedById[id]?.toDomain() ?: curatedById[id] }
             }
@@ -106,9 +121,8 @@ private suspend fun performWallpaperRotation(
     }
 
     if (pool.isEmpty()) {
-        val label = config.source.label
         return kotlin.Result.failure(
-            IllegalStateException("No wallpapers found in $label to rotate."),
+            IllegalStateException("No wallpapers found in ${activeSource.label} to rotate."),
         )
     }
 
@@ -119,7 +133,8 @@ private suspend fun performWallpaperRotation(
     }
 
     val chosen = candidates.random()
-    val applyResult = deviceHelper.setDeviceWallpaper(chosen, config.target)
+    val savedEditParams = editConfigDao.getById(chosen.id)?.toParams() ?: WallpaperEditParams()
+    val applyResult = deviceHelper.setDeviceWallpaper(chosen, config.target, savedEditParams)
     return applyResult.map {
         runCatching {
             appliedDao.insert(
@@ -139,6 +154,7 @@ private suspend fun performWallpaperRotation(
                 ),
             )
             prefsRepo.recordRotation(chosen)
+            KromellWidgetProvider.refreshAllWidgets(context)
         }
         chosen
     }

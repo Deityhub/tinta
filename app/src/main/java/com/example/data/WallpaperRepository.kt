@@ -10,10 +10,15 @@ class WallpaperRepository(
     private val dao: WallpaperDao,
     private val appliedDao: AppliedWallpaperDao,
     private val collectionDao: CollectionDao,
+    private val editConfigDao: WallpaperEditConfigDao,
     private val deviceHelper: WallpaperDeviceHelper,
 ) {
     val allSavedFlow: Flow<List<WallpaperItem>> = dao.observeAll().map { entities ->
         entities.map { it.toDomain() }
+    }
+
+    val editConfigsFlow: Flow<Map<String, WallpaperEditParams>> = editConfigDao.observeAll().map { list ->
+        list.associate { it.wallpaperId to it.toParams() }
     }
 
     val appliedHistoryFlow: Flow<List<AppliedHistoryItem>> = appliedDao.observeHistory().map { list ->
@@ -165,6 +170,46 @@ class WallpaperRepository(
             )
             true
         }
+    }
+
+    suspend fun saveEditConfig(wallpaperId: String, params: WallpaperEditParams) {
+        if (!params.isModified) {
+            editConfigDao.deleteById(wallpaperId)
+        } else {
+            editConfigDao.upsert(params.toEntity(wallpaperId))
+        }
+    }
+
+    suspend fun getEditConfig(wallpaperId: String): WallpaperEditParams? =
+        editConfigDao.getById(wallpaperId)?.toParams()
+
+    suspend fun saveEditedCopy(source: WallpaperItem, editParams: WallpaperEditParams): WallpaperItem {
+        val rendered = deviceHelper.renderEditedBitmap(source, editParams)
+        val id = "edit_${UUID.randomUUID().toString().take(12)}"
+        val file = deviceHelper.saveInternalBitmap(id, rendered)
+        val copyItem = source.copy(
+            id = id,
+            title = "${source.title} (Edited)",
+            localPath = file.absolutePath,
+            drawableRes = null,
+            isFavorite = false,
+            isUserGenerated = true,
+            width = rendered.width,
+            height = rendered.height,
+            createdAt = System.currentTimeMillis(),
+        )
+        dao.upsert(copyItem.toEntity())
+        rendered.recycle()
+        return copyItem
+    }
+
+    suspend fun deleteUnfavoritedGenerated(): Int {
+        val toDelete = dao.getAllSnapshot().filter { it.isUserGenerated && !it.isFavorite }
+        toDelete.forEach { entity ->
+            dao.deleteById(entity.id)
+            deviceHelper.deleteInternalFile(entity.localPath)
+        }
+        return toDelete.size
     }
 
     private fun deriveTitle(prompt: String): String {

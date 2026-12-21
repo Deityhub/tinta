@@ -44,6 +44,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.ActiveWallpapersState
+import com.example.data.ColorFamily
 import com.example.data.CuratedCatalog
 import com.example.data.WallpaperItem
 import com.example.data.WallpaperSortOrder
@@ -56,10 +57,12 @@ import com.example.ui.components.WallpaperImage
 fun ExploreScreen(
     items: List<WallpaperItem>,
     selectedFilter: WallpaperStyle,
+    selectedColorFilter: ColorFamily,
     searchQuery: String,
     sortOrder: WallpaperSortOrder,
     activeWallpapers: ActiveWallpapersState,
     onSelectFilter: (WallpaperStyle) -> Unit,
+    onSelectColorFilter: (ColorFamily) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onSortOrderChange: (WallpaperSortOrder) -> Unit,
     onOpenPreview: (WallpaperItem) -> Unit,
@@ -208,6 +211,48 @@ fun ExploreScreen(
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ColorFamily.entries.forEach { family ->
+                            val selected = family == selectedColorFilter
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSelectColorFilter(family) },
+                                leadingIcon = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(family.swatchHex)),
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = family.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                },
+                                shape = CircleShape,
+                                border = null,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    labelColor = MaterialTheme.colorScheme.onSurface,
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                ),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("explore_color_${family.name.lowercase()}"),
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(4.dp))
                 }
             }
@@ -243,20 +288,21 @@ fun ExploreScreen(
                             }
                             Spacer(modifier = Modifier.height(14.dp))
                             Text(
-                                text = if (searchQuery.isNotBlank()) {
-                                    "No matches for \"$searchQuery\""
-                                } else {
-                                    "No ${selectedFilter.displayName} pieces yet"
+                                text = when {
+                                    searchQuery.isNotBlank() -> "No matches for \"$searchQuery\""
+                                    selectedColorFilter != ColorFamily.ALL -> "No ${selectedColorFilter.label} pieces yet"
+                                    else -> "No ${selectedFilter.displayName} pieces yet"
                                 },
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = if (searchQuery.isNotBlank()) {
-                                    "Try a different keyword or clear the style filter."
-                                } else {
-                                    "Create one in the Studio to add it here automatically."
+                                text = when {
+                                    searchQuery.isNotBlank() || selectedColorFilter != ColorFamily.ALL -> {
+                                        "Try a different keyword or reset the style and color filters."
+                                    }
+                                    else -> "Create one in the Studio to add it here automatically."
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

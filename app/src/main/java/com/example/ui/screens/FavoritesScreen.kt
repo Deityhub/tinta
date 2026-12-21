@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -106,6 +107,7 @@ fun FavoritesScreen(
     onDeleteWallpaper: (WallpaperItem) -> Unit,
     onNavigateToCreate: () -> Unit,
     onNavigateToExplore: () -> Unit,
+    onOpenStorageManager: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var activeFilter by remember { mutableStateOf(LibraryFilter.FAVORITES) }
@@ -148,22 +150,48 @@ fun FavoritesScreen(
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column {
-                    Text(
-                        text = if (activeFilter == LibraryFilter.COLLECTIONS && selectedCollection != null) {
-                            selectedCollection.name
-                        } else {
-                            "Library"
-                        },
-                        style = MaterialTheme.typography.displayMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "$totalFavoritesCount liked · $totalCreationsCount created · ${collections.size} collections",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (activeFilter == LibraryFilter.COLLECTIONS && selectedCollection != null) {
+                                    selectedCollection.name
+                                } else {
+                                    "Library"
+                                },
+                                style = MaterialTheme.typography.displayMedium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "$totalFavoritesCount liked · $totalCreationsCount created · ${collections.size} collections",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(
+                            onClick = onOpenStorageManager,
+                            modifier = Modifier.testTag("open_storage_manager_button"),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.size(42.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Storage,
+                                        contentDescription = stringResource(R.string.cd_storage_manager),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                     Spacer(modifier = Modifier.height(16.dp))
 
                     if (activeFilter == LibraryFilter.COLLECTIONS && selectedCollection != null) {

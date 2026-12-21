@@ -29,6 +29,12 @@ interface CollectionDao {
     @Query("DELETE FROM wallpaper_collection_cross_ref WHERE collectionId = :collectionId AND wallpaperId = :wallpaperId")
     suspend fun deleteCrossRef(collectionId: String, wallpaperId: String)
 
+    @Query("SELECT * FROM collections ORDER BY createdAt DESC")
+    suspend fun getAllCollectionsSnapshot(): List<CollectionEntity>
+
+    @Query("SELECT * FROM wallpaper_collection_cross_ref")
+    suspend fun getAllCrossRefsSnapshot(): List<WallpaperCollectionCrossRef>
+
     @Query("SELECT wallpaperId FROM wallpaper_collection_cross_ref WHERE collectionId = :collectionId ORDER BY addedAt DESC")
     suspend fun getWallpaperIdsInCollection(collectionId: String): List<String>
 

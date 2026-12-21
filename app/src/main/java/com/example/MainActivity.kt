@@ -84,6 +84,7 @@ import com.example.data.ThemeMode
 import com.example.data.ThemePreferencesRepository
 import com.example.data.ThemeSettings
 import com.example.data.WallpaperDeviceHelper
+import com.example.data.WallpaperEditParams
 import com.example.data.WallpaperRepository
 import com.example.ui.AppTab
 import com.example.ui.PrismWallViewModel
@@ -93,12 +94,16 @@ import com.example.ui.components.AppliedHistorySheet
 import com.example.ui.components.AutoRotateSettingsSheet
 import com.example.ui.components.KromellSnackbarHost
 import com.example.ui.components.PrismLogoMark
+import com.example.ui.components.StorageManagerSheet
 import com.example.ui.components.ThemePickerSheet
+import com.example.ui.components.VariationsSheet
 import com.example.ui.screens.CreateScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.FavoritesScreen
 import com.example.ui.screens.WallpaperPreviewScreen
 import com.example.ui.theme.PrismWallTheme
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -115,6 +120,7 @@ class MainActivity : ComponentActivity() {
             dao = db.wallpaperDao(),
             appliedDao = db.appliedWallpaperDao(),
             collectionDao = db.collectionDao(),
+            editConfigDao = db.editConfigDao(),
             deviceHelper = deviceHelper,
         )
         val themePreferences = ThemePreferencesRepository(applicationContext)
@@ -126,6 +132,7 @@ class MainActivity : ComponentActivity() {
             val viewModel: PrismWallViewModel = viewModel(
                 factory = PrismWallViewModel.provideFactory(
                     appContext = applicationContext,
+                    database = db,
                     aiRepository = aiRepository,
                     wallpaperRepository = wallpaperRepository,
                     deviceHelper = deviceHelper,
@@ -182,11 +189,13 @@ private fun KromellApp(
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     var snackbarIsError by remember { mutableStateOf(false) }
     var showThemeSheet by remember { mutableStateOf(false) }
     var showAiSettingsSheet by remember { mutableStateOf(false) }
     var showHistorySheet by remember { mutableStateOf(false) }
     var showAutoRotateSheet by remember { mutableStateOf(false) }
+    var showStorageSheet by remember { mutableStateOf(false) }
 
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val studioState by viewModel.studioState.collectAsStateWithLifecycle()
@@ -195,6 +204,7 @@ private fun KromellApp(
     val isRotatingNow by viewModel.isRotatingNow.collectAsStateWithLifecycle()
     val exploreCatalog by viewModel.exploreCatalog.collectAsStateWithLifecycle()
     val exploreFilter by viewModel.exploreFilter.collectAsStateWithLifecycle()
+    val exploreColorFilter by viewModel.exploreColorFilter.collectAsStateWithLifecycle()
     val exploreSearchQuery by viewModel.exploreSearchQuery.collectAsStateWithLifecycle()
     val exploreSortOrder by viewModel.exploreSortOrder.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
@@ -210,9 +220,15 @@ private fun KromellApp(
     val activeWallpapers by viewModel.activeWallpapers.collectAsStateWithLifecycle()
     val previousAppliedEntry by viewModel.previousAppliedEntry.collectAsStateWithLifecycle()
     val previewItem by viewModel.previewItem.collectAsStateWithLifecycle()
+    val previewPalette by viewModel.previewPalette.collectAsStateWithLifecycle()
+    val editConfigs by viewModel.editConfigs.collectAsStateWithLifecycle()
+    val variationsState by viewModel.variationsState.collectAsStateWithLifecycle()
+    val storageStats by viewModel.storageStats.collectAsStateWithLifecycle()
+    val isStorageBusy by viewModel.isStorageBusy.collectAsStateWithLifecycle()
     val isDownloading by viewModel.isDownloading.collectAsStateWithLifecycle()
     val isApplying by viewModel.isApplying.collectAsStateWithLifecycle()
     val isSharing by viewModel.isSharing.collectAsStateWithLifecycle()
+    val isSavingCopy by viewModel.isSavingCopy.collectAsStateWithLifecycle()
     val deletingItemId by viewModel.deletingItemId.collectAsStateWithLifecycle()
     val isSavingAiConfig by viewModel.isSavingAiConfig.collectAsStateWithLifecycle()
 
@@ -340,10 +356,12 @@ private fun KromellApp(
                                 AppTab.EXPLORE -> ExploreScreen(
                                     items = exploreCatalog,
                                     selectedFilter = exploreFilter,
+                                    selectedColorFilter = exploreColorFilter,
                                     searchQuery = exploreSearchQuery,
                                     sortOrder = exploreSortOrder,
                                     activeWallpapers = activeWallpapers,
                                     onSelectFilter = viewModel::setExploreFilter,
+                                    onSelectColorFilter = viewModel::setExploreColorFilter,
                                     onSearchQueryChange = viewModel::setExploreSearchQuery,
                                     onSortOrderChange = viewModel::setExploreSortOrder,
                                     onOpenPreview = viewModel::openPreview,
@@ -373,6 +391,10 @@ private fun KromellApp(
                                     onDeleteWallpaper = viewModel::deleteWallpaper,
                                     onNavigateToCreate = { viewModel.selectTab(AppTab.CREATE) },
                                     onNavigateToExplore = { viewModel.selectTab(AppTab.EXPLORE) },
+                                    onOpenStorageManager = {
+                                        viewModel.refreshStorageStats()
+                                        showStorageSheet = true
+                                    },
                                 )
                             }
                         }
@@ -398,22 +420,35 @@ private fun KromellApp(
         previewItem?.let { item ->
             WallpaperPreviewScreen(
                 item = item,
+                savedEditConfig = editConfigs[item.id] ?: WallpaperEditParams(),
+                extractedPalette = previewPalette,
                 collections = collections,
                 isDownloading = isDownloading,
                 isApplying = isApplying,
                 isSharing = isSharing,
+                isSavingCopy = isSavingCopy,
                 isPreparingRemix = studioState.isImportingRemixImage,
                 onBack = viewModel::closePreview,
                 onToggleFavorite = { viewModel.toggleFavorite(item) },
-                onDownload = { viewModel.downloadWallpaper(item) },
+                onDownload = { params -> viewModel.downloadWallpaper(item, params) },
+                onSaveEditConfig = { params -> viewModel.saveEditConfig(item.id, params) },
+                onSaveEditedCopy = { params -> viewModel.saveEditedCopy(item, params) },
                 onApplyWallpaper = { target, editParams ->
                     viewModel.applyWallpaper(item, target, editParams)
                 },
+                onGenerateVariations = { viewModel.generateVariations(item, count = 2) },
                 onToggleInCollection = { colId -> viewModel.toggleItemInCollection(colId, item) },
                 onCreateCollectionWithItem = { name -> viewModel.createCollection(name, addItem = item) },
                 onShare = { viewModel.shareWallpaper(item) },
                 onUsePrompt = { viewModel.usePromptInStudio(item) },
                 onRemixImage = { viewModel.loadWallpaperForRemix(item) },
+                onColorCopied = { hex ->
+                    coroutineScope.launch {
+                        snackbarIsError = false
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar("Copied $hex")
+                    }
+                },
             )
             KromellSnackbarHost(
                 hostState = snackbarHostState,
@@ -469,6 +504,32 @@ private fun KromellApp(
             onSaveConfig = viewModel::saveAutoRotateConfig,
             onRotateNow = viewModel::rotateWallpaperNow,
             onDismiss = { showAutoRotateSheet = false },
+        )
+    }
+
+    if (showStorageSheet) {
+        StorageManagerSheet(
+            stats = storageStats,
+            isBusy = isStorageBusy,
+            onClearCache = viewModel::clearShareCache,
+            onBulkDeleteUnfavorited = viewModel::bulkDeleteUnfavorited,
+            onExportZip = viewModel::exportLocalBackup,
+            onImportZip = viewModel::importLocalBackup,
+            onDismiss = { showStorageSheet = false },
+        )
+    }
+
+    if (variationsState.isVisible) {
+        VariationsSheet(
+            state = variationsState,
+            onSelectItem = { chosen ->
+                viewModel.dismissVariations()
+                viewModel.openPreview(chosen)
+            },
+            onToggleFavorite = viewModel::toggleFavorite,
+            onCancel = viewModel::cancelVariations,
+            onDismissError = viewModel::clearVariationsError,
+            onDismiss = viewModel::dismissVariations,
         )
     }
 }

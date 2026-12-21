@@ -26,9 +26,15 @@ import com.example.data.BuilderPalette
 import com.example.data.BuilderState
 import com.example.data.BuilderSubject
 import com.example.data.CollectionSummary
+import com.example.data.ColorFamily
+import com.example.data.ColorPaletteExtractor
 import com.example.data.CuratedCatalog
+import com.example.data.ExtractedPalette
+import com.example.data.LocalBackupManager
+import com.example.data.PrismWallDatabase
 import com.example.data.PromptMode
 import com.example.data.RemixPreset
+import com.example.data.StorageStats
 import com.example.data.ThemeMode
 import com.example.data.ThemePreferencesRepository
 import com.example.data.ThemeSettings
@@ -41,6 +47,8 @@ import com.example.data.WallpaperResolution
 import com.example.data.WallpaperSortOrder
 import com.example.data.WallpaperStyle
 import com.example.data.WallpaperTarget
+import com.example.ui.components.VariationsState
+import com.example.work.KromellWidgetProvider
 import com.example.work.WallpaperRotationScheduler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -110,6 +118,7 @@ sealed interface UiEvent {
 
 class PrismWallViewModel(
     private val appContext: Context,
+    private val database: PrismWallDatabase,
     private val aiRepository: WallpaperAiRepository,
     private val wallpaperRepository: WallpaperRepository,
     private val deviceHelper: WallpaperDeviceHelper,
@@ -148,6 +157,9 @@ class PrismWallViewModel(
     private val _exploreFilter = MutableStateFlow(WallpaperStyle.ALL)
     val exploreFilter: StateFlow<WallpaperStyle> = _exploreFilter.asStateFlow()
 
+    private val _exploreColorFilter = MutableStateFlow(ColorFamily.ALL)
+    val exploreColorFilter: StateFlow<ColorFamily> = _exploreColorFilter.asStateFlow()
+
     private val _exploreSearchQuery = MutableStateFlow("")
     val exploreSearchQuery: StateFlow<String> = _exploreSearchQuery.asStateFlow()
 
@@ -166,6 +178,9 @@ class PrismWallViewModel(
     private val _previewItemId = MutableStateFlow<String?>(null)
     private val _previewFallbackItem = MutableStateFlow<WallpaperItem?>(null)
 
+    private val _previewPalette = MutableStateFlow(ExtractedPalette())
+    val previewPalette: StateFlow<ExtractedPalette> = _previewPalette.asStateFlow()
+
     private val _isDownloading = MutableStateFlow(false)
     val isDownloading: StateFlow<Boolean> = _isDownloading.asStateFlow()
 
@@ -175,17 +190,37 @@ class PrismWallViewModel(
     private val _isSharing = MutableStateFlow(false)
     val isSharing: StateFlow<Boolean> = _isSharing.asStateFlow()
 
+    private val _isSavingCopy = MutableStateFlow(false)
+    val isSavingCopy: StateFlow<Boolean> = _isSavingCopy.asStateFlow()
+
     private val _deletingItemId = MutableStateFlow<String?>(null)
     val deletingItemId: StateFlow<String?> = _deletingItemId.asStateFlow()
 
     private val _isSavingAiConfig = MutableStateFlow(false)
     val isSavingAiConfig: StateFlow<Boolean> = _isSavingAiConfig.asStateFlow()
 
+    private val _variationsState = MutableStateFlow(VariationsState())
+    val variationsState: StateFlow<VariationsState> = _variationsState.asStateFlow()
+
+    private val _storageStats = MutableStateFlow(StorageStats())
+    val storageStats: StateFlow<StorageStats> = _storageStats.asStateFlow()
+
+    private val _isStorageBusy = MutableStateFlow(false)
+    val isStorageBusy: StateFlow<Boolean> = _isStorageBusy.asStateFlow()
+
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
 
     private var timerJob: Job? = null
     private var generationJob: Job? = null
+    private var variationsJob: Job? = null
+    private var paletteJob: Job? = null
+
+    val editConfigs: StateFlow<Map<String, WallpaperEditParams>> = wallpaperRepository.editConfigsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyMap(),
+    )
 
     val savedWallpapers: StateFlow<List<WallpaperItem>> = wallpaperRepository.allSavedFlow.stateIn(
         scope = viewModelScope,
@@ -213,10 +248,14 @@ class PrismWallViewModel(
 
     val activeWallpapers: StateFlow<ActiveWallpapersState> = appliedHistory.map { history ->
         val latestHome = history.firstOrNull {
-            it.target == WallpaperTarget.HOME || it.target == WallpaperTarget.BOTH
+            it.target == WallpaperTarget.HOME ||
+                it.target == WallpaperTarget.BOTH ||
+                it.target == WallpaperTarget.PAIRED
         }
         val latestLock = history.firstOrNull {
-            it.target == WallpaperTarget.LOCK || it.target == WallpaperTarget.BOTH
+            it.target == WallpaperTarget.LOCK ||
+                it.target == WallpaperTarget.BOTH ||
+                it.target == WallpaperTarget.PAIRED
         }
         ActiveWallpapersState(
             homeWallpaperId = latestHome?.wallpaper?.id,
@@ -272,9 +311,10 @@ class PrismWallViewModel(
     val exploreCatalog: StateFlow<List<WallpaperItem>> = combine(
         savedWallpapers,
         _exploreFilter,
+        _exploreColorFilter,
         _exploreSearchQuery,
         _exploreSortOrder,
-    ) { saved, filter, query, sort ->
+    ) { saved, filter, colorFilter, query, sort ->
         val savedById = saved.associateBy { it.id }
         val curatedMerged = CuratedCatalog.starterWallpapers.map { starter ->
             val match = savedById[starter.id]
@@ -287,7 +327,12 @@ class PrismWallViewModel(
         } else {
             combined.filter { it.style == filter.displayName }
         }
-        applySearchAndSort(styleFiltered, query, sort)
+        val colorFiltered = if (colorFilter == ColorFamily.ALL) {
+            styleFiltered
+        } else {
+            styleFiltered.filter { ColorPaletteExtractor.guessFamilyForCatalogItem(it) == colorFilter }
+        }
+        applySearchAndSort(colorFiltered, query, sort)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -622,6 +667,10 @@ class PrismWallViewModel(
         _exploreFilter.value = style
     }
 
+    fun setExploreColorFilter(family: ColorFamily) {
+        _exploreColorFilter.value = family
+    }
+
     fun setExploreSearchQuery(query: String) {
         _exploreSearchQuery.value = query
     }
@@ -760,11 +809,22 @@ class PrismWallViewModel(
     fun openPreview(item: WallpaperItem) {
         _previewFallbackItem.value = item
         _previewItemId.value = item.id
+        _previewPalette.value = ExtractedPalette()
+        paletteJob?.cancel()
+        paletteJob = viewModelScope.launch {
+            deviceHelper.extractPalette(item).onSuccess { palette ->
+                if (_previewItemId.value == item.id) {
+                    _previewPalette.value = palette
+                }
+            }
+        }
     }
 
     fun closePreview() {
+        paletteJob?.cancel()
         _previewItemId.value = null
         _previewFallbackItem.value = null
+        _previewPalette.value = ExtractedPalette()
     }
 
     fun usePromptInStudio(item: WallpaperItem) {
@@ -989,11 +1049,11 @@ class PrismWallViewModel(
         }
     }
 
-    fun downloadWallpaper(item: WallpaperItem) {
+    fun downloadWallpaper(item: WallpaperItem, editParams: WallpaperEditParams? = null) {
         if (_isDownloading.value) return
         viewModelScope.launch {
             _isDownloading.value = true
-            val result = deviceHelper.downloadToGallery(item)
+            val result = deviceHelper.downloadToGallery(item, editParams)
             _isDownloading.value = false
             result.fold(
                 onSuccess = { msg -> _events.tryEmit(UiEvent.ShowMessage(msg)) },
@@ -1009,6 +1069,48 @@ class PrismWallViewModel(
         }
     }
 
+    fun saveEditConfig(wallpaperId: String, params: WallpaperEditParams) {
+        viewModelScope.launch {
+            runCatching { wallpaperRepository.saveEditConfig(wallpaperId, params) }
+                .onSuccess {
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            if (params.isModified) "Saved edit preset for this wallpaper" else "Cleared saved edits",
+                        ),
+                    )
+                }
+                .onFailure { err ->
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            err.localizedMessage ?: "Could not save edits.",
+                            isError = true,
+                        ),
+                    )
+                }
+        }
+    }
+
+    fun saveEditedCopy(item: WallpaperItem, params: WallpaperEditParams) {
+        if (_isSavingCopy.value) return
+        viewModelScope.launch {
+            _isSavingCopy.value = true
+            runCatching { wallpaperRepository.saveEditedCopy(item, params) }
+                .onSuccess { copy ->
+                    refreshStorageStats()
+                    _events.tryEmit(UiEvent.ShowMessage("Saved copy \"${copy.title}\" to Creations"))
+                }
+                .onFailure { err ->
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            err.localizedMessage ?: "Could not save edited copy.",
+                            isError = true,
+                        ),
+                    )
+                }
+            _isSavingCopy.value = false
+        }
+    }
+
     fun applyWallpaper(
         item: WallpaperItem,
         target: WallpaperTarget,
@@ -1021,13 +1123,204 @@ class PrismWallViewModel(
             _isApplying.value = false
             result.fold(
                 onSuccess = { msg ->
-                    runCatching { wallpaperRepository.recordAppliedWallpaper(item, target) }
+                    runCatching {
+                        wallpaperRepository.recordAppliedWallpaper(item, target)
+                        KromellWidgetProvider.refreshAllWidgets(appContext)
+                    }
                     _events.tryEmit(UiEvent.ShowMessage(msg))
                 },
                 onFailure = { err ->
                     _events.tryEmit(
                         UiEvent.ShowMessage(
                             err.localizedMessage ?: "Could not set wallpaper.",
+                            isError = true,
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    fun generateVariations(item: WallpaperItem, count: Int = 2) {
+        if (_variationsState.value.isGenerating) return
+        variationsJob?.cancel()
+        val matchedStyle = WallpaperStyle.entries.firstOrNull { it.displayName == item.style }
+            ?: WallpaperStyle.ABSTRACT_3D
+        val matchedAspect = WallpaperAspect.entries.firstOrNull { it.label == item.aspectRatio }
+            ?: WallpaperAspect.PORTRAIT_9_16
+        val matchedRes = WallpaperResolution.entries.firstOrNull { it.label == item.resolution }
+            ?: WallpaperResolution.RES_2K
+
+        val suffixes = listOf(
+            "Alternate camera angle and subtly shifted atmospheric lighting.",
+            "Fresh compositional balance with richer midtone contrast.",
+            "Minimalist zoomed framing with softer luminous gradients.",
+            "Dramatic moody rim-light interpretation of the same concept.",
+        )
+
+        _variationsState.value = VariationsState(
+            isVisible = true,
+            sourceTitle = item.title,
+            targetCount = count.coerceIn(1, 4),
+            completedCount = 0,
+            isGenerating = true,
+            items = emptyList(),
+            error = null,
+        )
+
+        variationsJob = viewModelScope.launch {
+            try {
+                val activeConfig = aiProviderPreferences.getConfig()
+                for (i in 0 until count.coerceIn(1, 4)) {
+                    val variationPrompt = "${item.prompt}. ${suffixes[i % suffixes.size]}"
+                    val result = aiRepository.generateWallpaper(
+                        config = activeConfig,
+                        userPrompt = variationPrompt,
+                        style = matchedStyle,
+                        aspect = matchedAspect,
+                        resolution = matchedRes,
+                    )
+                    when (result) {
+                        is ImageGenerationResult.Success -> {
+                            val saved = wallpaperRepository.saveGeneratedWallpaper(
+                                bitmap = result.bitmap,
+                                prompt = variationPrompt,
+                                style = matchedStyle,
+                                aspect = matchedAspect,
+                                resolution = matchedRes,
+                            )
+                            _variationsState.update { state ->
+                                state.copy(
+                                    completedCount = state.completedCount + 1,
+                                    items = state.items + saved,
+                                )
+                            }
+                        }
+                        is ImageGenerationResult.Error -> {
+                            _variationsState.update { state ->
+                                state.copy(
+                                    isGenerating = false,
+                                    error = result.message,
+                                )
+                            }
+                            return@launch
+                        }
+                    }
+                }
+                _variationsState.update { it.copy(isGenerating = false) }
+                refreshStorageStats()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _variationsState.update {
+                    it.copy(
+                        isGenerating = false,
+                        error = e.localizedMessage ?: "Failed to generate variations.",
+                    )
+                }
+            } finally {
+                variationsJob = null
+            }
+        }
+    }
+
+    fun cancelVariations() {
+        variationsJob?.cancel()
+        variationsJob = null
+        _variationsState.update { it.copy(isGenerating = false) }
+    }
+
+    fun dismissVariations() {
+        variationsJob?.cancel()
+        variationsJob = null
+        _variationsState.value = VariationsState()
+    }
+
+    fun clearVariationsError() {
+        _variationsState.update { it.copy(error = null) }
+    }
+
+    fun refreshStorageStats() {
+        viewModelScope.launch {
+            _storageStats.value = deviceHelper.computeStorageStats()
+        }
+    }
+
+    fun clearShareCache() {
+        if (_isStorageBusy.value) return
+        viewModelScope.launch {
+            _isStorageBusy.value = true
+            val freed = deviceHelper.clearShareCache()
+            _storageStats.value = deviceHelper.computeStorageStats()
+            _isStorageBusy.value = false
+            _events.tryEmit(
+                UiEvent.ShowMessage("Cleared ${if (freed >= 1_000_000L) "${"%.1f".format(freed / 1_000_000.0)} MB" else "${freed / 1_000L} KB"} of cache"),
+            )
+        }
+    }
+
+    fun bulkDeleteUnfavorited() {
+        if (_isStorageBusy.value) return
+        viewModelScope.launch {
+            _isStorageBusy.value = true
+            runCatching { wallpaperRepository.deleteUnfavoritedGenerated() }
+                .onSuccess { count ->
+                    _storageStats.value = deviceHelper.computeStorageStats()
+                    _events.tryEmit(UiEvent.ShowMessage("Removed $count unfavorited draft${if (count == 1) "" else "s"}"))
+                }
+                .onFailure { err ->
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            err.localizedMessage ?: "Failed to prune drafts.",
+                            isError = true,
+                        ),
+                    )
+                }
+            _isStorageBusy.value = false
+        }
+    }
+
+    fun exportLocalBackup(uri: Uri) {
+        if (_isStorageBusy.value) return
+        viewModelScope.launch {
+            _isStorageBusy.value = true
+            val result = LocalBackupManager.exportBackupZip(appContext, uri, database, deviceHelper)
+            _isStorageBusy.value = false
+            result.fold(
+                onSuccess = { count ->
+                    _events.tryEmit(UiEvent.ShowMessage("Exported local backup ($count image${if (count == 1) "" else "s"})"))
+                },
+                onFailure = { err ->
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            err.localizedMessage ?: "Backup export failed.",
+                            isError = true,
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    fun importLocalBackup(uri: Uri) {
+        if (_isStorageBusy.value) return
+        viewModelScope.launch {
+            _isStorageBusy.value = true
+            val result = LocalBackupManager.importBackupZip(appContext, uri, database, deviceHelper)
+            _storageStats.value = deviceHelper.computeStorageStats()
+            _isStorageBusy.value = false
+            result.fold(
+                onSuccess = { summary ->
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            "Restored ${summary.wallpapersRestored} wallpapers, ${summary.collectionsRestored} collections & ${summary.editConfigsRestored} edits",
+                        ),
+                    )
+                },
+                onFailure = { err ->
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            err.localizedMessage ?: "Backup import failed.",
                             isError = true,
                         ),
                     )
@@ -1126,6 +1419,7 @@ class PrismWallViewModel(
     companion object {
         fun provideFactory(
             appContext: Context,
+            database: PrismWallDatabase,
             aiRepository: WallpaperAiRepository,
             wallpaperRepository: WallpaperRepository,
             deviceHelper: WallpaperDeviceHelper,
@@ -1136,6 +1430,7 @@ class PrismWallViewModel(
             initializer {
                 PrismWallViewModel(
                     appContext = appContext,
+                    database = database,
                     aiRepository = aiRepository,
                     wallpaperRepository = wallpaperRepository,
                     deviceHelper = deviceHelper,

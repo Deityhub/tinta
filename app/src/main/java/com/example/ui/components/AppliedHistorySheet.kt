@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Lock
@@ -305,6 +306,7 @@ fun AppliedHistorySheet(
                                                 WallpaperTarget.HOME -> Icons.Outlined.Home
                                                 WallpaperTarget.LOCK -> Icons.Outlined.Lock
                                                 WallpaperTarget.BOTH -> Icons.Outlined.Smartphone
+                                                WallpaperTarget.PAIRED -> Icons.Outlined.BlurOn
                                             },
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,

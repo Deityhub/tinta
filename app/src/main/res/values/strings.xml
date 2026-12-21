@@ -21,4 +21,8 @@
     <string name="cd_sort_wallpapers">Sort wallpapers</string>
     <string name="cd_add_to_collection">Save to collection</string>
     <string name="cd_auto_rotate">Auto-rotate wallpaper schedule</string>
+    <string name="tile_shuffle_label">Kromell Shuffle</string>
+    <string name="widget_label">Kromell Wallpaper</string>
+    <string name="widget_description">Preview and shuffle your active wallpaper</string>
+    <string name="cd_storage_manager">Storage and local backup</string>
 </resources>

@@ -60,20 +60,54 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `wallpaper_edit_configs` (
+                `wallpaperId` TEXT NOT NULL,
+                `scale` REAL NOT NULL,
+                `offsetXFraction` REAL NOT NULL,
+                `offsetYFraction` REAL NOT NULL,
+                `cropAlignment` TEXT NOT NULL,
+                `rotationDegrees` INTEGER NOT NULL,
+                `flipHorizontal` INTEGER NOT NULL,
+                `dimAlpha` REAL NOT NULL,
+                `blurRadius` INTEGER NOT NULL,
+                `brightness` REAL NOT NULL,
+                `contrast` REAL NOT NULL,
+                `saturation` REAL NOT NULL,
+                `warmth` REAL NOT NULL,
+                `vignette` REAL NOT NULL,
+                `grain` REAL NOT NULL,
+                `topScrimAlpha` REAL NOT NULL,
+                `bottomScrimAlpha` REAL NOT NULL,
+                `oledBlackBoost` REAL NOT NULL,
+                `presetName` TEXT NOT NULL,
+                `updatedAt` INTEGER NOT NULL,
+                PRIMARY KEY(`wallpaperId`)
+            )
+            """.trimIndent(),
+        )
+    }
+}
+
 @Database(
     entities = [
         WallpaperEntity::class,
         AppliedWallpaperEntity::class,
         CollectionEntity::class,
         WallpaperCollectionCrossRef::class,
+        WallpaperEditConfigEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class PrismWallDatabase : RoomDatabase() {
     abstract fun wallpaperDao(): WallpaperDao
     abstract fun appliedWallpaperDao(): AppliedWallpaperDao
     abstract fun collectionDao(): CollectionDao
+    abstract fun editConfigDao(): WallpaperEditConfigDao
 
     companion object {
         @Volatile
@@ -86,7 +120,7 @@ abstract class PrismWallDatabase : RoomDatabase() {
                     PrismWallDatabase::class.java,
                     "prismwall.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { instance = it }
             }

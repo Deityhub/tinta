@@ -21,6 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,6 +56,8 @@ import com.example.data.CollectionSummary
 import com.example.data.WallpaperTarget
 
 private val RotationIntervals = listOf(1, 6, 12, 24)
+private val DayStartHours = listOf(6, 7, 8, 9)
+private val NightStartHours = listOf(18, 19, 20, 21)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,18 +79,42 @@ fun AutoRotateSettingsSheet(
     }
     var target by remember(currentConfig) { mutableStateOf(currentConfig.target) }
 
+    var dayNightEnabled by remember(currentConfig) { mutableStateOf(currentConfig.dayNightEnabled) }
+    var dayStartHour by remember(currentConfig) { mutableIntStateOf(currentConfig.dayStartHour) }
+    var nightStartHour by remember(currentConfig) { mutableIntStateOf(currentConfig.nightStartHour) }
+    var daySource by remember(currentConfig) { mutableStateOf(currentConfig.daySource) }
+    var dayCollectionId by remember(currentConfig, collections) {
+        mutableStateOf(currentConfig.dayCollectionId ?: collections.firstOrNull()?.id)
+    }
+    var nightSource by remember(currentConfig) { mutableStateOf(currentConfig.nightSource) }
+    var nightCollectionId by remember(currentConfig, collections) {
+        mutableStateOf(currentConfig.nightCollectionId ?: collections.firstOrNull()?.id)
+    }
+
     val draftConfig = AutoRotateConfig(
         enabled = enabled,
         intervalHours = intervalHours,
         source = source,
         collectionId = if (source == AutoRotateSource.COLLECTION) selectedCollectionId else null,
         target = target,
+        dayNightEnabled = dayNightEnabled,
+        dayStartHour = dayStartHour,
+        nightStartHour = nightStartHour,
+        daySource = daySource,
+        dayCollectionId = if (daySource == AutoRotateSource.COLLECTION) dayCollectionId else null,
+        nightSource = nightSource,
+        nightCollectionId = if (nightSource == AutoRotateSource.COLLECTION) nightCollectionId else null,
         lastRotatedAt = currentConfig.lastRotatedAt,
         lastRotatedTitle = currentConfig.lastRotatedTitle,
         lastRotatedWallpaperId = currentConfig.lastRotatedWallpaperId,
     )
 
-    val canSaveCollection = source != AutoRotateSource.COLLECTION || !selectedCollectionId.isNullOrBlank()
+    val canSave = if (!dayNightEnabled) {
+        source != AutoRotateSource.COLLECTION || !selectedCollectionId.isNullOrBlank()
+    } else {
+        (daySource != AutoRotateSource.COLLECTION || !dayCollectionId.isNullOrBlank()) &&
+            (nightSource != AutoRotateSource.COLLECTION || !nightCollectionId.isNullOrBlank())
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -103,18 +131,18 @@ fun AutoRotateSettingsSheet(
                 .padding(bottom = 28.dp),
         ) {
             Text(
-                text = "Auto-Rotate",
+                text = "Auto-Rotate & Day/Night",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Refresh your wallpaper automatically in the background.",
+                text = "Refresh wallpapers automatically or switch between Day and OLED Night pools.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             // Enable toggle card
             Surface(
@@ -122,189 +150,188 @@ fun AutoRotateSettingsSheet(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { enabled = !enabled }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (enabled) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                        modifier = Modifier.size(40.dp),
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { enabled = !enabled }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.Autorenew,
-                                contentDescription = null,
-                                tint = if (enabled) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(20.dp),
+                        Surface(
+                            shape = CircleShape,
+                            color = if (enabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Autorenew,
+                                    contentDescription = null,
+                                    tint = if (enabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Scheduled Rotation", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = if (enabled) "Every ${intervalHours}h automatically" else "Paused",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                    }
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Scheduled Rotation",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = if (enabled) "Every ${intervalHours}h automatically" else "Paused",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Switch(
+                            checked = enabled,
+                            onCheckedChange = { enabled = it },
+                            modifier = Modifier.testTag("autorotate_enable_switch"),
                         )
                     }
-                    Switch(
-                        checked = enabled,
-                        onCheckedChange = { enabled = it },
-                        modifier = Modifier.testTag("autorotate_enable_switch"),
-                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { dayNightEnabled = !dayNightEnabled }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (dayNightEnabled) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (dayNightEnabled) Icons.Outlined.DarkMode else Icons.Outlined.LightMode,
+                                    contentDescription = null,
+                                    tint = if (dayNightEnabled) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Day / Night Switching", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = if (dayNightEnabled) "Day ${dayStartHour}:00 · Night ${nightStartHour}:00" else "Use one source pool all day",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = dayNightEnabled,
+                            onCheckedChange = { dayNightEnabled = it },
+                            modifier = Modifier.testTag("day_night_switch"),
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Interval selector
-            Text(
-                text = "INTERVAL",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text("INTERVAL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(modifier = Modifier.height(8.dp))
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 RotationIntervals.forEachIndexed { index, hours ->
                     SegmentedButton(
                         selected = intervalHours == hours,
                         onClick = { intervalHours = hours },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = RotationIntervals.size,
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("autorotate_interval_${hours}h"),
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = RotationIntervals.size),
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("autorotate_interval_${hours}h"),
                     ) {
                         Text(text = "${hours}h", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Source pool selector
-            Text(
-                text = "SOURCE POOL",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                AutoRotateSource.entries.forEach { option ->
-                    val selected = source == option
-                    FilterChip(
-                        selected = selected,
-                        onClick = { source = option },
-                        label = {
-                            Text(
-                                text = option.label,
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        },
-                        shape = CircleShape,
-                        border = null,
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            labelColor = MaterialTheme.colorScheme.onSurface,
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("autorotate_source_${option.name.lowercase()}"),
-                    )
-                }
-            }
-
-            if (source == AutoRotateSource.COLLECTION) {
-                Spacer(modifier = Modifier.height(10.dp))
-                if (collections.isEmpty()) {
-                    Text(
-                        text = "No collections yet. Create one in Library -> Collections.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        collections.forEach { col ->
-                            val isSelected = selectedCollectionId == col.id
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { selectedCollectionId = col.id },
-                                label = { Text("${col.name} (${col.itemCount})") },
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("autorotate_collection_${col.id}"),
-                            )
-                        }
+            if (!dayNightEnabled) {
+                SourcePoolPicker(
+                    title = "SOURCE POOL",
+                    selectedSource = source,
+                    selectedCollectionId = selectedCollectionId,
+                    collections = collections,
+                    tagPrefix = "autorotate",
+                    onSelectSource = { source = it },
+                    onSelectCollection = { selectedCollectionId = it },
+                )
+            } else {
+                Text("DAY STARTS AT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DayStartHours.forEach { h ->
+                        FilterChip(
+                            selected = dayStartHour == h,
+                            onClick = { dayStartHour = h },
+                            label = { Text("$h:00 AM") },
+                            shape = CircleShape,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
                     }
                 }
+                Spacer(modifier = Modifier.height(10.dp))
+                SourcePoolPicker(
+                    title = "DAY POOL",
+                    selectedSource = daySource,
+                    selectedCollectionId = dayCollectionId,
+                    collections = collections,
+                    tagPrefix = "day",
+                    onSelectSource = { daySource = it },
+                    onSelectCollection = { dayCollectionId = it },
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+                Text("NIGHT STARTS AT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NightStartHours.forEach { h ->
+                        FilterChip(
+                            selected = nightStartHour == h,
+                            onClick = { nightStartHour = h },
+                            label = { Text("${h - 12}:00 PM") },
+                            shape = CircleShape,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                SourcePoolPicker(
+                    title = "NIGHT POOL",
+                    selectedSource = nightSource,
+                    selectedCollectionId = nightCollectionId,
+                    collections = collections,
+                    tagPrefix = "night",
+                    onSelectSource = { nightSource = it },
+                    onSelectCollection = { nightCollectionId = it },
+                )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Screen target selector
-            Text(
-                text = "APPLY TO",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text("APPLY TO", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(modifier = Modifier.height(8.dp))
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 val targets = listOf(
                     WallpaperTarget.HOME to "Home",
                     WallpaperTarget.LOCK to "Lock",
                     WallpaperTarget.BOTH to "Both",
+                    WallpaperTarget.PAIRED to "Paired",
                 )
                 targets.forEachIndexed { index, (t, label) ->
                     SegmentedButton(
                         selected = target == t,
                         onClick = { target = t },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = targets.size,
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("autorotate_target_${t.name.lowercase()}"),
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = targets.size),
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("autorotate_target_${t.name.lowercase()}"),
                     ) {
-                        Text(label, style = MaterialTheme.typography.labelLarge)
+                        Text(label, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
 
             if (currentConfig.lastRotatedAt > 0L) {
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 val rel = remember(currentConfig.lastRotatedAt) {
                     DateUtils.getRelativeTimeSpanString(
                         currentConfig.lastRotatedAt,
@@ -337,7 +364,7 @@ fun AutoRotateSettingsSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -345,24 +372,14 @@ fun AutoRotateSettingsSheet(
             ) {
                 FilledTonalButton(
                     onClick = { onRotateNow(draftConfig) },
-                    enabled = !isRotatingNow && canSaveCollection,
+                    enabled = !isRotatingNow && canSave,
                     shape = CircleShape,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 52.dp)
-                        .testTag("autorotate_run_now_button"),
+                    modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("autorotate_run_now_button"),
                 ) {
                     if (isRotatingNow) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                     } else {
-                        Icon(
-                            imageVector = Icons.Outlined.Autorenew,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        Icon(imageVector = Icons.Outlined.Autorenew, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(if (isRotatingNow) "Rotating…" else "Rotate Now")
@@ -373,15 +390,65 @@ fun AutoRotateSettingsSheet(
                         onSaveConfig(draftConfig)
                         onDismiss()
                     },
-                    enabled = canSaveCollection,
+                    enabled = canSave,
                     shape = CircleShape,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 52.dp)
-                        .testTag("autorotate_save_button"),
+                    modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("autorotate_save_button"),
                 ) {
                     Text("Save Schedule")
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourcePoolPicker(
+    title: String,
+    selectedSource: AutoRotateSource,
+    selectedCollectionId: String?,
+    collections: List<CollectionSummary>,
+    tagPrefix: String,
+    onSelectSource: (AutoRotateSource) -> Unit,
+    onSelectCollection: (String) -> Unit,
+) {
+    Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(modifier = Modifier.height(6.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        AutoRotateSource.entries.forEach { option ->
+            val selected = selectedSource == option
+            FilterChip(
+                selected = selected,
+                onClick = { onSelectSource(option) },
+                label = { Text(option.label, style = MaterialTheme.typography.labelMedium) },
+                shape = CircleShape,
+                border = null,
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("${tagPrefix}_source_${option.name.lowercase()}"),
+            )
+        }
+    }
+    if (selectedSource == AutoRotateSource.COLLECTION && collections.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            collections.forEach { col ->
+                FilterChip(
+                    selected = selectedCollectionId == col.id,
+                    onClick = { onSelectCollection(col.id) },
+                    label = { Text("${col.name} (${col.itemCount})") },
+                    shape = CircleShape,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
             }
         }
     }

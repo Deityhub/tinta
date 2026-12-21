@@ -210,6 +210,7 @@ enum class WallpaperTarget(val label: String, val subtitle: String) {
     HOME("Home Screen", "Apply behind your app icons"),
     LOCK("Lock Screen", "Apply behind your clock and widgets"),
     BOTH("Home & Lock", "Set as your unified background"),
+    PAIRED("Paired Mode", "Crisp on Lock Screen, softly blurred on Home"),
 }
 
 data class WallpaperItem(
@@ -249,19 +250,106 @@ data class ActiveWallpapersState(
     }
 }
 
+enum class CropAlignment(val label: String) {
+    TOP("Top"),
+    CENTER("Center"),
+    BOTTOM("Bottom"),
+}
+
+enum class WallpaperFilterPreset(
+    val label: String,
+    val brightness: Float = 0f,
+    val contrast: Float = 1f,
+    val saturation: Float = 1f,
+    val warmth: Float = 0f,
+    val vignette: Float = 0f,
+    val grain: Float = 0f,
+    val oledBlackBoost: Float = 0f,
+    val topScrimAlpha: Float = 0f,
+) {
+    ORIGINAL("Original"),
+    MOODY("Moody", brightness = -0.06f, contrast = 1.18f, saturation = 0.86f, vignette = 0.35f, topScrimAlpha = 0.22f),
+    WARM_FILM("Warm Film", brightness = 0.02f, contrast = 1.06f, saturation = 1.08f, warmth = 0.18f, grain = 0.12f, vignette = 0.18f),
+    FROST("Frost", brightness = 0.06f, contrast = 0.94f, saturation = 0.72f, warmth = -0.18f),
+    MONO("Mono", contrast = 1.24f, saturation = 0f, grain = 0.10f, vignette = 0.22f),
+    VIBRANT("Vibrant", brightness = 0.02f, contrast = 1.12f, saturation = 1.38f),
+    OLED_BOOST("OLED Boost", brightness = -0.08f, contrast = 1.22f, saturation = 1.08f, oledBlackBoost = 0.20f, vignette = 0.30f),
+}
+
 data class WallpaperEditParams(
     val scale: Float = 1f,
     val offsetXFraction: Float = 0f,
     val offsetYFraction: Float = 0f,
+    val cropAlignment: CropAlignment = CropAlignment.CENTER,
+    val rotationDegrees: Int = 0,
+    val flipHorizontal: Boolean = false,
     val dimAlpha: Float = 0f,
     val blurRadius: Int = 0,
+    val brightness: Float = 0f,
+    val contrast: Float = 1f,
+    val saturation: Float = 1f,
+    val warmth: Float = 0f,
+    val vignette: Float = 0f,
+    val grain: Float = 0f,
+    val topScrimAlpha: Float = 0f,
+    val bottomScrimAlpha: Float = 0f,
+    val oledBlackBoost: Float = 0f,
+    val presetName: String = WallpaperFilterPreset.ORIGINAL.name,
 ) {
     val isModified: Boolean
         get() = scale > 1.01f ||
             kotlin.math.abs(offsetXFraction) > 0.005f ||
             kotlin.math.abs(offsetYFraction) > 0.005f ||
+            cropAlignment != CropAlignment.CENTER ||
+            (rotationDegrees % 360) != 0 ||
+            flipHorizontal ||
             dimAlpha > 0.005f ||
-            blurRadius > 0
+            blurRadius > 0 ||
+            kotlin.math.abs(brightness) > 0.005f ||
+            kotlin.math.abs(contrast - 1f) > 0.01f ||
+            kotlin.math.abs(saturation - 1f) > 0.01f ||
+            kotlin.math.abs(warmth) > 0.005f ||
+            vignette > 0.005f ||
+            grain > 0.005f ||
+            topScrimAlpha > 0.005f ||
+            bottomScrimAlpha > 0.005f ||
+            oledBlackBoost > 0.005f
+
+    fun withPreset(preset: WallpaperFilterPreset): WallpaperEditParams = copy(
+        brightness = preset.brightness,
+        contrast = preset.contrast,
+        saturation = preset.saturation,
+        warmth = preset.warmth,
+        vignette = preset.vignette,
+        grain = preset.grain,
+        oledBlackBoost = preset.oledBlackBoost,
+        topScrimAlpha = preset.topScrimAlpha,
+        presetName = preset.name,
+    )
+
+    fun toColorMatrixArray(): FloatArray {
+        // Base saturation matrix
+        val s = saturation.coerceIn(0f, 2f)
+        val invSat = 1f - s
+        val rLum = 0.2126f * invSat
+        val gLum = 0.7152f * invSat
+        val bLum = 0.0722f * invSat
+
+        val c = contrast.coerceIn(0.5f, 1.8f)
+        val b = brightness.coerceIn(-0.5f, 0.5f) * 255f
+        val t = (1f - c) * 127.5f + b
+
+        val w = warmth.coerceIn(-0.5f, 0.5f) * 60f
+        val rBias = w
+        val bBias = -w
+
+        return floatArrayOf(
+            (rLum + s) * c, gLum * c, bLum * c, 0f, t + rBias,
+            rLum * c, (gLum + s) * c, bLum * c, 0f, t,
+            rLum * c, gLum * c, (bLum + s) * c, 0f, t + bBias,
+            0f, 0f, 0f, 1f, 0f,
+        )
+    }
 }
 
 enum class WallpaperSortOrder(val label: String) {
