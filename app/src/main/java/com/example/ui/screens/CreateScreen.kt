@@ -91,7 +91,6 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ai.summaryLabel
 import com.example.data.AiProviderConfig
-import com.example.data.AiProviderType
 import com.example.data.BuilderComposition
 import com.example.data.BuilderLighting
 import com.example.data.BuilderPalette
@@ -397,17 +396,12 @@ fun CreateScreen(
                 },
             )
 
-            if (state.promptMode != PromptMode.PROCEDURAL) {
-                val missingKey = !aiProviderConfig.hasKeyFor(aiProviderConfig.activeProvider)
-                val usingDefaultFirebase = aiProviderConfig.activeProvider == AiProviderType.FIREBASE_AI_LOGIC
-                if (missingKey || usingDefaultFirebase) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    AiSetupBanner(
-                        missingKey = missingKey,
-                        providerName = aiProviderConfig.activeProvider.displayName,
-                        onSetupClick = onOpenAiSettings,
-                    )
-                }
+            if (state.promptMode != PromptMode.PROCEDURAL && !aiProviderConfig.isActiveProviderConfigured) {
+                Spacer(modifier = Modifier.height(12.dp))
+                AiSetupBanner(
+                    providerName = aiProviderConfig.activeProvider.displayName,
+                    onSetupClick = onOpenAiSettings,
+                )
             }
 
             Spacer(modifier = Modifier.height(18.dp))
@@ -822,39 +816,12 @@ private fun SectionLabel(text: String) {
 
 @Composable
 private fun AiSetupBanner(
-    missingKey: Boolean,
     providerName: String,
     onSetupClick: () -> Unit,
 ) {
-    val containerColor = if (missingKey) {
-        MaterialTheme.colorScheme.errorContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val contentColor = if (missingKey) {
-        MaterialTheme.colorScheme.onErrorContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    val supportingColor = if (missingKey) {
-        MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.86f)
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val badgeColor = if (missingKey) {
-        MaterialTheme.colorScheme.error
-    } else {
-        MaterialTheme.colorScheme.primaryContainer
-    }
-    val badgeIconTint = if (missingKey) {
-        MaterialTheme.colorScheme.onError
-    } else {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    }
-
     Surface(
         shape = RoundedCornerShape(22.dp),
-        color = containerColor,
+        color = MaterialTheme.colorScheme.secondaryContainer,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("setup_ai_banner"),
@@ -867,14 +834,14 @@ private fun AiSetupBanner(
         ) {
             Surface(
                 shape = CircleShape,
-                color = badgeColor,
+                color = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.size(36.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Filled.Key,
                         contentDescription = null,
-                        tint = badgeIconTint,
+                        tint = MaterialTheme.colorScheme.onSecondary,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -882,51 +849,30 @@ private fun AiSetupBanner(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (missingKey) {
-                        "Set up AI to generate"
-                    } else {
-                        "Using app default AI (Blaze)"
-                    },
+                    text = "Set up AI to generate",
                     style = MaterialTheme.typography.titleSmall,
-                    color = contentColor,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
                 Text(
-                    text = if (missingKey) {
-                        "Add your $providerName API key to create or remix."
-                    } else {
-                        "Switch to your own Gemini or OpenAI key anytime."
-                    },
+                    text = "Add your $providerName API key or choose another provider.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = supportingColor,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.82f),
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))
-            if (missingKey) {
-                Button(
-                    onClick = onSetupClick,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("setup_ai_banner_button"),
-                ) {
-                    Text("Setup AI", style = MaterialTheme.typography.labelLarge)
-                }
-            } else {
-                FilledTonalButton(
-                    onClick = onSetupClick,
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("setup_ai_banner_button"),
-                ) {
-                    Text("Setup AI", style = MaterialTheme.typography.labelLarge)
-                }
+            Button(
+                onClick = onSetupClick,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.secondary,
+                    contentColor = MaterialTheme.colorScheme.onSecondary,
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("setup_ai_banner_button"),
+            ) {
+                Text("Setup AI", style = MaterialTheme.typography.labelLarge)
             }
         }
     }

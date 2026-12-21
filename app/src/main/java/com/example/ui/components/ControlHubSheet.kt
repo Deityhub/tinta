@@ -43,7 +43,6 @@ import androidx.compose.ui.unit.dp
 import com.example.ai.summaryLabel
 import com.example.data.ActiveWallpapersState
 import com.example.data.AiProviderConfig
-import com.example.data.AiProviderType
 import com.example.data.AutoRotateConfig
 import com.example.data.StorageStats
 
@@ -218,13 +217,13 @@ fun KromellControlHubSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            val customEngine = aiProviderConfig.activeProvider != AiProviderType.FIREBASE_AI_LOGIC
+            val isAiConfigured = aiProviderConfig.isActiveProviderConfigured
             ControlHubRow(
                 icon = Icons.Filled.Key,
                 title = "AI Engine & BYOK",
                 subtitle = aiProviderConfig.summaryLabel(),
-                badge = if (customEngine) "Custom" else "Default",
-                highlightIcon = customEngine,
+                badge = if (isAiConfigured) "Ready" else "Setup",
+                highlightIcon = isAiConfigured,
                 onClick = onOpenAiSettings,
                 testTag = "ai_settings_button",
             )

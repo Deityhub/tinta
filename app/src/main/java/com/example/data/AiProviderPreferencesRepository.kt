@@ -32,54 +32,81 @@ enum class AiProviderType(
     val subtitle: String,
     val badge: String,
     val defaultImageModel: String,
-    val requiresKey: Boolean,
+    val supportsRemix: Boolean,
+    val docsUrl: String?,
+    val docsLabel: String?,
 ) {
-    FIREBASE_AI_LOGIC(
-        displayName = "Firebase AI Logic",
-        subtitle = "App default via App Check — switch to BYOK to use your own key",
-        badge = "Blaze required",
-        defaultImageModel = "gemini-nano-banana-2.1",
-        requiresKey = false,
-    ),
     GEMINI_BYOK(
         displayName = "Gemini API",
-        subtitle = "Use your own Google AI Studio key & quota",
-        badge = "Recommended BYOK",
+        subtitle = "Google AI Studio key · Generate, Remix, Expand & Refine",
+        badge = "Recommended",
         defaultImageModel = "gemini-2.5-flash-image",
-        requiresKey = true,
+        supportsRemix = true,
+        docsUrl = "https://aistudio.google.com/apikey",
+        docsLabel = "Get Key at Google AI Studio",
     ),
     OPENAI_BYOK(
         displayName = "OpenAI",
-        subtitle = "Use your own OpenAI key (gpt-image-1 / DALL·E)",
-        badge = "BYOK",
+        subtitle = "OpenAI key · gpt-image-1 / DALL·E 3 (Generate & Remix)",
+        badge = "Popular",
         defaultImageModel = "gpt-image-1",
-        requiresKey = true,
+        supportsRemix = true,
+        docsUrl = "https://platform.openai.com/api-keys",
+        docsLabel = "Get Key at OpenAI",
+    ),
+    TOGETHER_BYOK(
+        displayName = "Together AI (FLUX)",
+        subtitle = "Fast FLUX.1 image generation with your Together key",
+        badge = "FLUX",
+        defaultImageModel = "black-forest-labs/FLUX.1-schnell",
+        supportsRemix = false,
+        docsUrl = "https://api.together.ai/settings/api-keys",
+        docsLabel = "Get Key at Together AI",
+    ),
+    XAI_BYOK(
+        displayName = "xAI (Grok)",
+        subtitle = "Grok Imagine generation with your xAI key",
+        badge = "Grok",
+        defaultImageModel = "grok-imagine-image-2.0",
+        supportsRemix = false,
+        docsUrl = "https://console.x.ai/",
+        docsLabel = "Get Key at xAI Console",
     ),
     CUSTOM_BYOK(
-        displayName = "Custom Provider",
-        subtitle = "Any OpenAI-compatible image endpoint (FLUX, etc.)",
-        badge = "BYOK",
+        displayName = "Custom Endpoint",
+        subtitle = "Any OpenAI-compatible HTTPS /images/generations API",
+        badge = "Flexible",
         defaultImageModel = "black-forest-labs/FLUX.1-schnell",
-        requiresKey = true,
+        supportsRemix = false,
+        docsUrl = null,
+        docsLabel = null,
     ),
 }
 
 data class AiProviderConfig(
-    val activeProvider: AiProviderType = AiProviderType.FIREBASE_AI_LOGIC,
+    val activeProvider: AiProviderType = AiProviderType.GEMINI_BYOK,
     val geminiApiKey: String = "",
     val geminiModel: String = AiProviderType.GEMINI_BYOK.defaultImageModel,
     val openAiApiKey: String = "",
     val openAiModel: String = AiProviderType.OPENAI_BYOK.defaultImageModel,
+    val togetherApiKey: String = "",
+    val togetherModel: String = AiProviderType.TOGETHER_BYOK.defaultImageModel,
+    val xAiApiKey: String = "",
+    val xAiModel: String = AiProviderType.XAI_BYOK.defaultImageModel,
     val customBaseUrl: String = "",
     val customApiKey: String = "",
     val customModel: String = AiProviderType.CUSTOM_BYOK.defaultImageModel,
 ) {
     fun hasKeyFor(provider: AiProviderType): Boolean = when (provider) {
-        AiProviderType.FIREBASE_AI_LOGIC -> true
         AiProviderType.GEMINI_BYOK -> geminiApiKey.isNotBlank()
         AiProviderType.OPENAI_BYOK -> openAiApiKey.isNotBlank()
-        AiProviderType.CUSTOM_BYOK -> customBaseUrl.isNotBlank() && customApiKey.isNotBlank()
+        AiProviderType.TOGETHER_BYOK -> togetherApiKey.isNotBlank()
+        AiProviderType.XAI_BYOK -> xAiApiKey.isNotBlank()
+        AiProviderType.CUSTOM_BYOK -> customBaseUrl.trim().startsWith("https://") && customApiKey.isNotBlank()
     }
+
+    val isActiveProviderConfigured: Boolean
+        get() = hasKeyFor(activeProvider)
 }
 
 /**
@@ -141,6 +168,10 @@ class AiProviderPreferencesRepository(private val context: Context) {
     private val keyGeminiModel = stringPreferencesKey("gemini_image_model")
     private val keyOpenAiSecret = stringPreferencesKey("openai_api_key_enc")
     private val keyOpenAiModel = stringPreferencesKey("openai_image_model")
+    private val keyTogetherSecret = stringPreferencesKey("together_api_key_enc")
+    private val keyTogetherModel = stringPreferencesKey("together_image_model")
+    private val keyXaiSecret = stringPreferencesKey("xai_api_key_enc")
+    private val keyXaiModel = stringPreferencesKey("xai_image_model")
     private val keyCustomBaseUrl = stringPreferencesKey("custom_base_url")
     private val keyCustomSecret = stringPreferencesKey("custom_api_key_enc")
     private val keyCustomModel = stringPreferencesKey("custom_image_model")
@@ -148,8 +179,8 @@ class AiProviderPreferencesRepository(private val context: Context) {
     val configFlow: Flow<AiProviderConfig> = context.aiPrefsDataStore.data.map { prefs ->
         val providerName = prefs[keyProvider]
         val provider = runCatching {
-            AiProviderType.valueOf(providerName ?: AiProviderType.FIREBASE_AI_LOGIC.name)
-        }.getOrDefault(AiProviderType.FIREBASE_AI_LOGIC)
+            AiProviderType.valueOf(providerName ?: AiProviderType.GEMINI_BYOK.name)
+        }.getOrDefault(AiProviderType.GEMINI_BYOK)
 
         AiProviderConfig(
             activeProvider = provider,
@@ -159,6 +190,12 @@ class AiProviderPreferencesRepository(private val context: Context) {
             openAiApiKey = LocalKeyCipher.decrypt(prefs[keyOpenAiSecret]),
             openAiModel = prefs[keyOpenAiModel]?.takeIf { it.isNotBlank() }
                 ?: AiProviderType.OPENAI_BYOK.defaultImageModel,
+            togetherApiKey = LocalKeyCipher.decrypt(prefs[keyTogetherSecret]),
+            togetherModel = prefs[keyTogetherModel]?.takeIf { it.isNotBlank() }
+                ?: AiProviderType.TOGETHER_BYOK.defaultImageModel,
+            xAiApiKey = LocalKeyCipher.decrypt(prefs[keyXaiSecret]),
+            xAiModel = prefs[keyXaiModel]?.takeIf { it.isNotBlank() }
+                ?: AiProviderType.XAI_BYOK.defaultImageModel,
             customBaseUrl = prefs[keyCustomBaseUrl].orEmpty(),
             customApiKey = LocalKeyCipher.decrypt(prefs[keyCustomSecret]),
             customModel = prefs[keyCustomModel]?.takeIf { it.isNotBlank() }
@@ -177,6 +214,12 @@ class AiProviderPreferencesRepository(private val context: Context) {
             prefs[keyOpenAiSecret] = LocalKeyCipher.encrypt(config.openAiApiKey.trim())
             prefs[keyOpenAiModel] = config.openAiModel.trim()
                 .ifBlank { AiProviderType.OPENAI_BYOK.defaultImageModel }
+            prefs[keyTogetherSecret] = LocalKeyCipher.encrypt(config.togetherApiKey.trim())
+            prefs[keyTogetherModel] = config.togetherModel.trim()
+                .ifBlank { AiProviderType.TOGETHER_BYOK.defaultImageModel }
+            prefs[keyXaiSecret] = LocalKeyCipher.encrypt(config.xAiApiKey.trim())
+            prefs[keyXaiModel] = config.xAiModel.trim()
+                .ifBlank { AiProviderType.XAI_BYOK.defaultImageModel }
             prefs[keyCustomBaseUrl] = config.customBaseUrl.trim()
             prefs[keyCustomSecret] = LocalKeyCipher.encrypt(config.customApiKey.trim())
             prefs[keyCustomModel] = config.customModel.trim()
@@ -189,8 +232,9 @@ class AiProviderPreferencesRepository(private val context: Context) {
             when (provider) {
                 AiProviderType.GEMINI_BYOK -> prefs.remove(keyGeminiSecret)
                 AiProviderType.OPENAI_BYOK -> prefs.remove(keyOpenAiSecret)
+                AiProviderType.TOGETHER_BYOK -> prefs.remove(keyTogetherSecret)
+                AiProviderType.XAI_BYOK -> prefs.remove(keyXaiSecret)
                 AiProviderType.CUSTOM_BYOK -> prefs.remove(keyCustomSecret)
-                AiProviderType.FIREBASE_AI_LOGIC -> Unit
             }
         }
     }

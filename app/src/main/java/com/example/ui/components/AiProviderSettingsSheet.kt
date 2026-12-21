@@ -67,12 +67,17 @@ fun AiProviderSettingsSheet(
     onClearKey: (AiProviderType) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedProvider by remember(currentConfig) { mutableStateOf(currentConfig.activeProvider) }
     var geminiKey by remember(currentConfig) { mutableStateOf(currentConfig.geminiApiKey) }
     var geminiModel by remember(currentConfig) { mutableStateOf(currentConfig.geminiModel) }
     var openAiKey by remember(currentConfig) { mutableStateOf(currentConfig.openAiApiKey) }
     var openAiModel by remember(currentConfig) { mutableStateOf(currentConfig.openAiModel) }
+    var togetherKey by remember(currentConfig) { mutableStateOf(currentConfig.togetherApiKey) }
+    var togetherModel by remember(currentConfig) { mutableStateOf(currentConfig.togetherModel) }
+    var xAiKey by remember(currentConfig) { mutableStateOf(currentConfig.xAiApiKey) }
+    var xAiModel by remember(currentConfig) { mutableStateOf(currentConfig.xAiModel) }
     var customBaseUrl by remember(currentConfig) { mutableStateOf(currentConfig.customBaseUrl) }
     var customKey by remember(currentConfig) { mutableStateOf(currentConfig.customApiKey) }
     var customModel by remember(currentConfig) { mutableStateOf(currentConfig.customModel) }
@@ -115,7 +120,7 @@ fun AiProviderSettingsSheet(
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Use built-in Firebase AI Logic or connect your own API key to generate and remix wallpapers without a Firebase Blaze plan.",
+                text = "Connect your own API key to generate and remix wallpapers. Every user brings their own account—no shared cloud quota.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -125,10 +130,11 @@ fun AiProviderSettingsSheet(
             AiProviderType.entries.forEach { provider ->
                 val isSelected = provider == selectedProvider
                 val hasKey = when (provider) {
-                    AiProviderType.FIREBASE_AI_LOGIC -> true
                     AiProviderType.GEMINI_BYOK -> geminiKey.isNotBlank()
                     AiProviderType.OPENAI_BYOK -> openAiKey.isNotBlank()
-                    AiProviderType.CUSTOM_BYOK -> customKey.isNotBlank() && customBaseUrl.startsWith("https://")
+                    AiProviderType.TOGETHER_BYOK -> togetherKey.isNotBlank()
+                    AiProviderType.XAI_BYOK -> xAiKey.isNotBlank()
+                    AiProviderType.CUSTOM_BYOK -> customKey.isNotBlank() && customBaseUrl.trim().startsWith("https://")
                 }
 
                 Surface(
@@ -209,66 +215,7 @@ fun AiProviderSettingsSheet(
             Spacer(modifier = Modifier.height(16.dp))
 
             when (selectedProvider) {
-                AiProviderType.FIREBASE_AI_LOGIC -> {
-                    val context = LocalContext.current
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = "Firebase AI Logic uses the app owner's Firebase project via App Check. Image generation requires a Blaze billing plan on that project.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "For every user to use their own account & quota, choose Gemini API (above) and paste a personal Google AI Studio key.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            FilledTonalButton(
-                                onClick = { selectedProvider = AiProviderType.GEMINI_BYOK },
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("switch_to_gemini_byok_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Key,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Use My Own Gemini Key")
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            OutlinedButton(
-                                onClick = {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")),
-                                        )
-                                    }
-                                },
-                                shape = CircleShape,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Get Key at AI Studio")
-                            }
-                        }
-                    }
-                }
                 AiProviderType.GEMINI_BYOK -> {
-                    val context = LocalContext.current
                     SecretKeyField(
                         label = "Gemini API Key",
                         placeholder = "AIza...",
@@ -277,25 +224,14 @@ fun AiProviderSettingsSheet(
                         testTag = "gemini_key_input",
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
+                    ProviderDocsButton(
+                        label = selectedProvider.docsLabel ?: "Get API Key",
                         onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")),
-                                )
+                            selectedProvider.docsUrl?.let { url ->
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                             }
                         },
-                        shape = CircleShape,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Create or Copy Key in Google AI Studio")
-                    }
+                    )
                     Spacer(modifier = Modifier.height(10.dp))
                     ModelPresetChips(
                         presets = listOf("gemini-2.5-flash-image", "gemini-3-pro-image-preview"),
@@ -325,7 +261,6 @@ fun AiProviderSettingsSheet(
                     }
                 }
                 AiProviderType.OPENAI_BYOK -> {
-                    val context = LocalContext.current
                     SecretKeyField(
                         label = "OpenAI API Key",
                         placeholder = "sk-...",
@@ -334,25 +269,14 @@ fun AiProviderSettingsSheet(
                         testTag = "openai_key_input",
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
+                    ProviderDocsButton(
+                        label = selectedProvider.docsLabel ?: "Get API Key",
                         onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.openai.com/api-keys")),
-                                )
+                            selectedProvider.docsUrl?.let { url ->
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                             }
                         },
-                        shape = CircleShape,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Create or Copy Key in OpenAI")
-                    }
+                    )
                     Spacer(modifier = Modifier.height(10.dp))
                     ModelPresetChips(
                         presets = listOf("gpt-image-1", "dall-e-3"),
@@ -381,12 +305,118 @@ fun AiProviderSettingsSheet(
                         )
                     }
                 }
+                AiProviderType.TOGETHER_BYOK -> {
+                    SecretKeyField(
+                        label = "Together AI API Key",
+                        placeholder = "tgp_v1_...",
+                        value = togetherKey,
+                        onValueChange = { togetherKey = it },
+                        testTag = "together_key_input",
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    ProviderDocsButton(
+                        label = selectedProvider.docsLabel ?: "Get API Key",
+                        onClick = {
+                            selectedProvider.docsUrl?.let { url ->
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                            }
+                        },
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    ModelPresetChips(
+                        presets = listOf(
+                            "black-forest-labs/FLUX.1-schnell",
+                            "black-forest-labs/FLUX.1-dev",
+                            "black-forest-labs/FLUX.1.1-pro",
+                        ),
+                        selected = togetherModel,
+                        onSelect = { togetherModel = it },
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = togetherModel,
+                        onValueChange = { togetherModel = it },
+                        label = { Text("Image Model ID") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("together_model_input"),
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Text-to-image via api.together.ai. Add a Gemini or OpenAI key too if you want Photo Remix or Prompt Refine.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (togetherKey.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        ClearKeyRow(
+                            isSaving = isSaving,
+                            onClear = {
+                                togetherKey = ""
+                                onClearKey(AiProviderType.TOGETHER_BYOK)
+                            },
+                        )
+                    }
+                }
+                AiProviderType.XAI_BYOK -> {
+                    SecretKeyField(
+                        label = "xAI API Key",
+                        placeholder = "xai-...",
+                        value = xAiKey,
+                        onValueChange = { xAiKey = it },
+                        testTag = "xai_key_input",
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    ProviderDocsButton(
+                        label = selectedProvider.docsLabel ?: "Get API Key",
+                        onClick = {
+                            selectedProvider.docsUrl?.let { url ->
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                            }
+                        },
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    ModelPresetChips(
+                        presets = listOf("grok-imagine-image-2.0"),
+                        selected = xAiModel,
+                        onSelect = { xAiModel = it },
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = xAiModel,
+                        onValueChange = { xAiModel = it },
+                        label = { Text("Image Model ID") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("xai_model_input"),
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Text-to-image via api.x.ai with 1K/2K output. Add a Gemini or OpenAI key too if you want Photo Remix or Prompt Refine.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (xAiKey.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        ClearKeyRow(
+                            isSaving = isSaving,
+                            onClear = {
+                                xAiKey = ""
+                                onClearKey(AiProviderType.XAI_BYOK)
+                            },
+                        )
+                    }
+                }
                 AiProviderType.CUSTOM_BYOK -> {
                     OutlinedTextField(
                         value = customBaseUrl,
                         onValueChange = { customBaseUrl = it },
                         label = { Text("HTTPS Base URL") },
-                        placeholder = { Text("https://api.together.xyz/v1") },
+                        placeholder = { Text("https://api.your-provider.com/v1") },
                         singleLine = true,
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
@@ -416,7 +446,7 @@ fun AiProviderSettingsSheet(
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "Calls POST {baseUrl}/images/generations and supports b64_json or image URL responses. Text-to-image only.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (customKey.isNotBlank()) {
@@ -477,6 +507,10 @@ fun AiProviderSettingsSheet(
                                 geminiModel = geminiModel.trim(),
                                 openAiApiKey = openAiKey.trim(),
                                 openAiModel = openAiModel.trim(),
+                                togetherApiKey = togetherKey.trim(),
+                                togetherModel = togetherModel.trim(),
+                                xAiApiKey = xAiKey.trim(),
+                                xAiModel = xAiModel.trim(),
                                 customBaseUrl = customBaseUrl.trim(),
                                 customApiKey = customKey.trim(),
                                 customModel = customModel.trim(),
@@ -505,6 +539,26 @@ fun AiProviderSettingsSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ProviderDocsButton(
+    label: String,
+    onClick: () -> Unit,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = CircleShape,
+        modifier = Modifier.heightIn(min = 48.dp),
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(label)
     }
 }
 

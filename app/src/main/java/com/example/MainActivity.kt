@@ -75,10 +75,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ai.WallpaperAiRepository
-import com.example.ai.configureAppCheck
 import com.example.data.AiProviderConfig
 import com.example.data.AiProviderPreferencesRepository
-import com.example.data.AiProviderType
 import com.example.data.AutoRotatePreferencesRepository
 import com.example.data.PrismWallDatabase
 import com.example.data.ThemeMode
@@ -115,8 +113,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Step 1: Configure Firebase App Check with launch intent before UI or Firebase operations.
-        configureAppCheck(this, intent)
         pendingShortcutAction = intent?.action
 
         enableEdgeToEdge()
@@ -739,8 +735,8 @@ private fun KromellTopBar(
     onOpenThemeSheet: () -> Unit,
     onOpenControlHub: () -> Unit,
 ) {
-    val usingCustomProvider = aiProviderConfig.activeProvider != AiProviderType.FIREBASE_AI_LOGIC
-    val hasActiveAutomation = isAutoRotateEnabled || usingCustomProvider
+    val hasAiConfigured = aiProviderConfig.isActiveProviderConfigured
+    val hasActiveAutomation = isAutoRotateEnabled || hasAiConfigured
 
     Row(
         modifier = Modifier

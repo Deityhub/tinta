@@ -8,6 +8,7 @@ import androidx.core.graphics.scale
 import com.example.data.AiProviderConfig
 import com.example.data.AiProviderType
 import com.example.data.WallpaperAspect
+import com.example.data.WallpaperResolution
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -25,8 +26,8 @@ private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 private val PNG_MEDIA_TYPE = "image/png".toMediaType()
 
 /**
- * Handles direct BYOK REST calls for user-supplied Gemini, OpenAI, and
- * OpenAI-compatible image generation / editing endpoints.
+ * Handles direct BYOK REST calls for user-supplied Gemini, OpenAI, Together AI (FLUX),
+ * xAI (Grok), and custom OpenAI-compatible image generation / editing endpoints.
  */
 class ByokImageClient {
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
@@ -44,7 +45,7 @@ class ByokImageClient {
     ): ImageGenerationResult = withContext(Dispatchers.IO) {
         try {
             if (apiKey.isBlank()) {
-                return@withContext ImageGenerationResult.Error("Enter your Gemini API key in AI Settings first.")
+                return@withContext ImageGenerationResult.Error("Enter your Gemini API key in AI Engine & BYOK first.")
             }
             val safeModel = model.trim().ifBlank { AiProviderType.GEMINI_BYOK.defaultImageModel }
             val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$safeModel:generateContent"
@@ -104,7 +105,7 @@ class ByokImageClient {
     ): PromptEnhanceResult = withContext(Dispatchers.IO) {
         try {
             if (apiKey.isBlank()) {
-                return@withContext PromptEnhanceResult.Error("Enter your Gemini API key in AI Settings first.")
+                return@withContext PromptEnhanceResult.Error("Enter your Gemini API key in AI Engine & BYOK first.")
             }
             val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
             val bodyJson = JSONObject()
@@ -154,6 +155,117 @@ class ByokImageClient {
         }
     }
 
+    suspend fun generateWithTogether(
+        apiKey: String,
+        model: String,
+        prompt: String,
+        aspect: WallpaperAspect,
+        sourceBitmap: Bitmap? = null,
+    ): ImageGenerationResult = withContext(Dispatchers.IO) {
+        try {
+            if (apiKey.isBlank()) {
+                return@withContext ImageGenerationResult.Error("Enter your Together AI API key in AI Engine & BYOK first.")
+            }
+            if (sourceBitmap != null) {
+                return@withContext ImageGenerationResult.Error(
+                    "Photo remix is currently supported on Gemini API and OpenAI (gpt-image-1). Switch providers in AI Engine & BYOK to remix a photo.",
+                )
+            }
+            val safeModel = model.trim().ifBlank { AiProviderType.TOGETHER_BYOK.defaultImageModel }
+            val (width, height) = when (aspect) {
+                WallpaperAspect.PORTRAIT_9_16 -> 832 to 1472
+                WallpaperAspect.PORTRAIT_3_4 -> 896 to 1152
+                WallpaperAspect.SQUARE_1_1 -> 1024 to 1024
+                WallpaperAspect.LANDSCAPE_16_9 -> 1472 to 832
+            }
+            val steps = if (safeModel.contains("schnell", ignoreCase = true)) 4 else 20
+            val body = JSONObject()
+                .put("model", safeModel)
+                .put("prompt", prompt)
+                .put("width", width)
+                .put("height", height)
+                .put("steps", steps)
+                .put("n", 1)
+                .put("response_format", "base64")
+
+            val request = Request.Builder()
+                .url("https://api.together.ai/v1/images/generations")
+                .addHeader("Authorization", "Bearer ${apiKey.trim()}")
+                .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                val rawBody = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val errorDetail = extractApiErrorMessage(rawBody)
+                    return@withContext ImageGenerationResult.Error(
+                        "Together AI error (${response.code}): ${errorDetail.ifBlank { response.message }}",
+                    )
+                }
+                val bitmap = parseOpenAiImageResponse(rawBody)
+                    ?: return@withContext ImageGenerationResult.Error(
+                        "Together AI response did not contain a readable image.",
+                    )
+                ImageGenerationResult.Success(bitmap)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "BYOK Together AI generation failed", e)
+            ImageGenerationResult.Error(e.localizedMessage ?: "Together AI request failed.")
+        }
+    }
+
+    suspend fun generateWithXai(
+        apiKey: String,
+        model: String,
+        prompt: String,
+        aspect: WallpaperAspect,
+        resolution: WallpaperResolution,
+        sourceBitmap: Bitmap? = null,
+    ): ImageGenerationResult = withContext(Dispatchers.IO) {
+        try {
+            if (apiKey.isBlank()) {
+                return@withContext ImageGenerationResult.Error("Enter your xAI API key in AI Engine & BYOK first.")
+            }
+            if (sourceBitmap != null) {
+                return@withContext ImageGenerationResult.Error(
+                    "Photo remix is currently supported on Gemini API and OpenAI (gpt-image-1). Switch providers in AI Engine & BYOK to remix a photo.",
+                )
+            }
+            val safeModel = model.trim().ifBlank { AiProviderType.XAI_BYOK.defaultImageModel }
+            val sizeLabel = if (resolution == WallpaperResolution.RES_1K) "1K" else "2K"
+            val body = JSONObject()
+                .put("model", safeModel)
+                .put("prompt", prompt)
+                .put("aspect_ratio", aspect.apiRatio)
+                .put("size", sizeLabel)
+                .put("n", 1)
+
+            val request = Request.Builder()
+                .url("https://api.x.ai/v1/images/generations")
+                .addHeader("Authorization", "Bearer ${apiKey.trim()}")
+                .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                val rawBody = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val errorDetail = extractApiErrorMessage(rawBody)
+                    return@withContext ImageGenerationResult.Error(
+                        "xAI error (${response.code}): ${errorDetail.ifBlank { response.message }}",
+                    )
+                }
+                val bitmap = parseOpenAiImageResponse(rawBody)
+                    ?: return@withContext ImageGenerationResult.Error(
+                        "xAI response did not contain a readable image.",
+                    )
+                ImageGenerationResult.Success(bitmap)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "BYOK xAI generation failed", e)
+            ImageGenerationResult.Error(e.localizedMessage ?: "xAI request failed.")
+        }
+    }
+
     suspend fun generateWithOpenAiCompatible(
         baseUrl: String,
         apiKey: String,
@@ -171,7 +283,7 @@ class ByokImageClient {
                 )
             }
             if (apiKey.isBlank()) {
-                return@withContext ImageGenerationResult.Error("Enter your API key in AI Settings first.")
+                return@withContext ImageGenerationResult.Error("Enter your API key in AI Engine & BYOK first.")
             }
 
             val size = when (aspect) {
@@ -197,7 +309,7 @@ class ByokImageClient {
             } else {
                 if (sourceBitmap != null && !isOfficialOpenAi) {
                     return@withContext ImageGenerationResult.Error(
-                        "Photo remix is supported on Firebase AI Logic, Gemini API, and OpenAI (gpt-image-1). Switch providers in AI Settings to remix a photo.",
+                        "Photo remix is supported on Gemini API and OpenAI (gpt-image-1). Switch providers in AI Engine & BYOK to remix a photo.",
                     )
                 }
                 val body = JSONObject()
@@ -205,7 +317,14 @@ class ByokImageClient {
                     .put("prompt", prompt)
                     .put("n", 1)
                 if (isOfficialOpenAi && model.startsWith("dall-e-3")) {
-                    body.put("size", if (aspect == WallpaperAspect.SQUARE_1_1) "1024x1024" else if (aspect == WallpaperAspect.LANDSCAPE_16_9) "1792x1024" else "1024x1792")
+                    body.put(
+                        "size",
+                        when (aspect) {
+                            WallpaperAspect.SQUARE_1_1 -> "1024x1024"
+                            WallpaperAspect.LANDSCAPE_16_9 -> "1792x1024"
+                            else -> "1024x1792"
+                        },
+                    )
                     body.put("response_format", "b64_json")
                 } else {
                     body.put("size", size)
@@ -365,8 +484,9 @@ class ByokImageClient {
 }
 
 fun AiProviderConfig.summaryLabel(): String = when (activeProvider) {
-    AiProviderType.FIREBASE_AI_LOGIC -> "Firebase AI"
-    AiProviderType.GEMINI_BYOK -> "Gemini Key"
-    AiProviderType.OPENAI_BYOK -> "OpenAI Key"
-    AiProviderType.CUSTOM_BYOK -> "Custom BYOK"
+    AiProviderType.GEMINI_BYOK -> if (geminiApiKey.isNotBlank()) "Gemini API" else "Gemini · Setup Key"
+    AiProviderType.OPENAI_BYOK -> if (openAiApiKey.isNotBlank()) "OpenAI" else "OpenAI · Setup Key"
+    AiProviderType.TOGETHER_BYOK -> if (togetherApiKey.isNotBlank()) "Together FLUX" else "Together · Setup Key"
+    AiProviderType.XAI_BYOK -> if (xAiApiKey.isNotBlank()) "xAI Grok" else "xAI · Setup Key"
+    AiProviderType.CUSTOM_BYOK -> if (hasKeyFor(AiProviderType.CUSTOM_BYOK)) "Custom API" else "Custom · Setup Key"
 }
