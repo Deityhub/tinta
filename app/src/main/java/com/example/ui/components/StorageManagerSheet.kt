@@ -24,7 +24,6 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Upload
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,7 +33,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -221,27 +219,17 @@ fun StorageManagerSheet(
     }
 
     if (showBulkDeleteConfirm) {
-        AlertDialog(
+        KromellPopupDialog(
             onDismissRequest = { showBulkDeleteConfirm = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = RoundedCornerShape(28.dp),
-            title = { Text("Prune unfavorited creations?") },
-            text = { Text("This deletes all generated wallpapers that are NOT marked as favorites. Curated items and liked creations stay safe.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onBulkDeleteUnfavorited()
-                        showBulkDeleteConfirm = false
-                    },
-                    modifier = Modifier.testTag("confirm_bulk_delete_button"),
-                ) {
-                    Text("Delete Drafts", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBulkDeleteConfirm = false }) {
-                    Text("Cancel")
-                }
+            title = "Prune unfavorited creations?",
+            message = "This deletes all generated wallpapers that are NOT marked as favorites. Curated items and liked creations stay safe.",
+            icon = Icons.Outlined.DeleteSweep,
+            isDestructive = true,
+            confirmLabel = "Delete Drafts",
+            confirmTestTag = "confirm_bulk_delete_button",
+            onConfirm = {
+                onBulkDeleteUnfavorited()
+                showBulkDeleteConfirm = false
             },
         )
     }

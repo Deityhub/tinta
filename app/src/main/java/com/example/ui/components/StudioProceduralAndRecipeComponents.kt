@@ -35,8 +35,6 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -73,6 +71,7 @@ import com.example.data.ProceduralPalettePreset
 import com.example.data.ProceduralPattern
 import com.example.data.ProceduralPresets
 import com.example.data.PromptRecipe
+import com.example.data.WallpaperItem
 import kotlin.math.roundToInt
 
 @Composable
@@ -81,9 +80,12 @@ fun ProceduralControlsSection(
     sourcePhoto: Bitmap?,
     sourcePhotoLabel: String,
     isImportingPhoto: Boolean,
+    availableWallpapers: List<WallpaperItem>,
+    isGrabbingPalette: Boolean,
     onPickPhoto: () -> Unit,
     onClearPhoto: () -> Unit,
     onMatchPhotoColors: () -> Unit,
+    onGrabColorsFromWallpaper: (WallpaperItem) -> Unit,
     onPhotoOverlayChange: (Float) -> Unit,
     onPhotoBlurChange: (Float) -> Unit,
     onPhotoDimChange: (Float) -> Unit,
@@ -98,6 +100,7 @@ fun ProceduralControlsSection(
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     var editingStopIndex by remember { mutableStateOf<Int?>(null) }
+    var showColorGrabSheet by remember { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Surface(
@@ -306,11 +309,42 @@ fun ProceduralControlsSection(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                Text(
-                    text = "COLOR PRESETS",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "COLOR PRESETS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (availableWallpapers.isNotEmpty()) {
+                        TextButton(
+                            onClick = { showColorGrabSheet = true },
+                            enabled = !isGrabbingPalette,
+                            modifier = Modifier.testTag("design_grab_wallpaper_colors_button"),
+                        ) {
+                            if (isGrabbingPalette) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 1.8.dp,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.Palette,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = if (isGrabbingPalette) "Grabbing…" else "Grab Colors",
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                }
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier
@@ -498,117 +532,117 @@ fun ProceduralControlsSection(
         val saturatedEndColor = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, 1f)))
         val isValid = ProceduralConfig.parseHexOrNull(draftHex) != null
 
-        AlertDialog(
+        KromellPopupDialog(
             onDismissRequest = { editingStopIndex = null },
-            title = { Text("Color Stop ${stopIdx + 1}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = previewColor,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant,
-                                RoundedCornerShape(16.dp),
-                            ),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            val luminance = (0.299f * previewColor.red + 0.587f * previewColor.green + 0.114f * previewColor.blue)
-                            Text(
-                                text = draftHex.uppercase().ifBlank { "#5642E6" },
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (luminance > 0.55f) Color(0xFF13121A) else Color.White,
-                            )
-                        }
+            title = "Color Stop ${stopIdx + 1}",
+            icon = Icons.Filled.Palette,
+            confirmLabel = "Apply Color",
+            confirmEnabled = isValid,
+            onConfirm = {
+                val cleaned = if (draftHex.trim().startsWith("#")) {
+                    draftHex.trim().uppercase()
+                } else {
+                    "#${draftHex.trim().uppercase()}"
+                }
+                onHexStopChange(stopIdx, cleaned)
+                editingStopIndex = null
+            },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = previewColor,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant,
+                            RoundedCornerShape(16.dp),
+                        ),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        val luminance = (0.299f * previewColor.red + 0.587f * previewColor.green + 0.114f * previewColor.blue)
+                        Text(
+                            text = draftHex.uppercase().ifBlank { "#5642E6" },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (luminance > 0.55f) Color(0xFF13121A) else Color.White,
+                        )
                     }
-
-                    ColorGradientSliderRow(
-                        label = "Hue",
-                        value = hue,
-                        valueRange = 0f..360f,
-                        gradientColors = listOf(
-                            Color.Red,
-                            Color.Yellow,
-                            Color.Green,
-                            Color.Cyan,
-                            Color.Blue,
-                            Color.Magenta,
-                            Color.Red,
-                        ),
-                        onValueChange = { syncFromHsv(it, sat, brightness) },
-                        testTag = "procedural_hue_slider",
-                    )
-
-                    ColorGradientSliderRow(
-                        label = "Sat",
-                        value = sat,
-                        valueRange = 0f..1f,
-                        gradientColors = listOf(
-                            Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 0f, brightness.coerceAtLeast(0.25f)))),
-                            pureHueColor,
-                        ),
-                        onValueChange = { syncFromHsv(hue, it, brightness) },
-                        testTag = "procedural_sat_slider",
-                    )
-
-                    ColorGradientSliderRow(
-                        label = "Bright",
-                        value = brightness,
-                        valueRange = 0f..1f,
-                        gradientColors = listOf(Color.Black, saturatedEndColor),
-                        onValueChange = { syncFromHsv(hue, sat, it) },
-                        testTag = "procedural_val_slider",
-                    )
-
-                    OutlinedTextField(
-                        value = draftHex,
-                        onValueChange = { next ->
-                            draftHex = next
-                            ProceduralConfig.parseHexOrNull(next)?.let { parsed ->
-                                val arr = FloatArray(3)
-                                android.graphics.Color.colorToHSV(parsed, arr)
-                                hue = arr[0]
-                                sat = arr[1]
-                                brightness = arr[2]
-                            }
-                        },
-                        singleLine = true,
-                        label = { Text("Hex Code") },
-                        placeholder = { Text("#5642E6") },
-                        isError = draftHex.isNotBlank() && !isValid,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("procedural_hex_dialog_input"),
-                    )
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val cleaned = if (draftHex.trim().startsWith("#")) {
-                            draftHex.trim().uppercase()
-                        } else {
-                            "#${draftHex.trim().uppercase()}"
+
+                ColorGradientSliderRow(
+                    label = "Hue",
+                    value = hue,
+                    valueRange = 0f..360f,
+                    gradientColors = listOf(
+                        Color.Red,
+                        Color.Yellow,
+                        Color.Green,
+                        Color.Cyan,
+                        Color.Blue,
+                        Color.Magenta,
+                        Color.Red,
+                    ),
+                    onValueChange = { syncFromHsv(it, sat, brightness) },
+                    testTag = "procedural_hue_slider",
+                )
+
+                ColorGradientSliderRow(
+                    label = "Sat",
+                    value = sat,
+                    valueRange = 0f..1f,
+                    gradientColors = listOf(
+                        Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 0f, brightness.coerceAtLeast(0.25f)))),
+                        pureHueColor,
+                    ),
+                    onValueChange = { syncFromHsv(hue, it, brightness) },
+                    testTag = "procedural_sat_slider",
+                )
+
+                ColorGradientSliderRow(
+                    label = "Bright",
+                    value = brightness,
+                    valueRange = 0f..1f,
+                    gradientColors = listOf(Color.Black, saturatedEndColor),
+                    onValueChange = { syncFromHsv(hue, sat, it) },
+                    testTag = "procedural_val_slider",
+                )
+
+                OutlinedTextField(
+                    value = draftHex,
+                    onValueChange = { next ->
+                        draftHex = next
+                        ProceduralConfig.parseHexOrNull(next)?.let { parsed ->
+                            val arr = FloatArray(3)
+                            android.graphics.Color.colorToHSV(parsed, arr)
+                            hue = arr[0]
+                            sat = arr[1]
+                            brightness = arr[2]
                         }
-                        onHexStopChange(stopIdx, cleaned)
-                        editingStopIndex = null
                     },
-                    enabled = isValid,
-                ) {
-                    Text("Apply Color")
-                }
+                    singleLine = true,
+                    label = { Text("Hex Code") },
+                    placeholder = { Text("#5642E6") },
+                    isError = draftHex.isNotBlank() && !isValid,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("procedural_hex_dialog_input"),
+                )
+            }
+        }
+    }
+
+    if (showColorGrabSheet) {
+        WallpaperColorGrabSheet(
+            wallpapers = availableWallpapers,
+            isGrabbing = isGrabbingPalette,
+            onSelectWallpaper = { item ->
+                showColorGrabSheet = false
+                onGrabColorsFromWallpaper(item)
             },
-            dismissButton = {
-                TextButton(
-                    onClick = { editingStopIndex = null },
-                ) {
-                    Text("Cancel")
-                }
-            },
+            onDismiss = { showColorGrabSheet = false },
         )
     }
 }
@@ -918,45 +952,28 @@ fun SaveRecipeDialog(
     onDismiss: () -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
-    AlertDialog(
+    KromellPopupDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Save Prompt Recipe") },
-        text = {
-            Column {
-                Text(
-                    text = "Give this prompt, art style, and negative rules combo a short memorable name.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    singleLine = true,
-                    label = { Text("Recipe Name") },
-                    placeholder = { Text("e.g., Sunset Travertine") },
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("save_recipe_name_input"),
-                )
-            }
+        title = "Save Prompt Recipe",
+        message = "Give this prompt, art style, and negative rules combo a short memorable name.",
+        icon = Icons.Filled.BookmarkAdd,
+        confirmLabel = "Save",
+        confirmTestTag = "confirm_save_recipe_button",
+        onConfirm = {
+            onConfirm(name.trim().ifBlank { "Studio Recipe" })
+            onDismiss()
         },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onConfirm(name.trim().ifBlank { "Studio Recipe" })
-                    onDismiss()
-                },
-                modifier = Modifier.testTag("confirm_save_recipe_button"),
-            ) {
-                Text("Save")
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-            ) {
-                Text("Cancel")
-            }
-        },
-    )
+    ) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            singleLine = true,
+            label = { Text("Recipe Name") },
+            placeholder = { Text("e.g., Sunset Travertine") },
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("save_recipe_name_input"),
+        )
+    }
 }

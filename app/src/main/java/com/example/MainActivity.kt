@@ -57,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -94,10 +95,12 @@ import com.example.ui.components.AutoRotateSettingsSheet
 import com.example.ui.components.KromellControlHubSheet
 import com.example.ui.components.KromellSnackbarHost
 import com.example.ui.components.KromellSplashScreen
+import com.example.ui.components.LocalDialogStyle
 import com.example.ui.components.PrismLogoMark
 import com.example.ui.components.StorageManagerSheet
 import com.example.ui.components.ThemePickerSheet
 import com.example.ui.components.VariationsSheet
+import com.example.ui.components.resolveDialogStyle
 import com.example.ui.screens.CreateScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.FavoritesScreen
@@ -149,15 +152,19 @@ class MainActivity : ComponentActivity() {
             var showSplash by rememberSaveable { mutableStateOf(true) }
 
             PrismWallTheme(settings = themeSettings) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    KromellApp(
-                        viewModel = viewModel,
-                        themeSettings = themeSettings,
-                        shortcutAction = pendingShortcutAction,
-                        onShortcutConsumed = { pendingShortcutAction = null },
-                    )
-                    if (showSplash) {
-                        KromellSplashScreen(onFinished = { showSplash = false })
+                CompositionLocalProvider(
+                    LocalDialogStyle provides resolveDialogStyle(themeSettings.dialogStyle),
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        KromellApp(
+                            viewModel = viewModel,
+                            themeSettings = themeSettings,
+                            shortcutAction = pendingShortcutAction,
+                            onShortcutConsumed = { pendingShortcutAction = null },
+                        )
+                        if (showSplash) {
+                            KromellSplashScreen(onFinished = { showSplash = false })
+                        }
                     }
                 }
             }
@@ -377,6 +384,7 @@ private fun KromellApp(
                                     state = studioState,
                                     recipes = promptRecipes,
                                     aiProviderConfig = aiProviderConfig,
+                                    availableWallpapers = (creations + favorites + exploreCatalog).distinctBy { it.id },
                                     isDownloading = isDownloading,
                                     isApplying = isApplying,
                                     onOpenAiSettings = { showAiSettingsSheet = true },
@@ -400,6 +408,7 @@ private fun KromellApp(
                                     onImportPhotoForDesign = viewModel::importPhotoForDesign,
                                     onClearProceduralSource = viewModel::clearProceduralSource,
                                     onMatchProceduralPalette = viewModel::matchProceduralPaletteToPhoto,
+                                    onGrabColorsFromWallpaper = viewModel::grabWallpaperColorsToDesign,
                                     onProceduralPhotoOverlayChange = viewModel::updateProceduralPhotoOverlay,
                                     onProceduralPhotoBlurChange = viewModel::updateProceduralPhotoBlur,
                                     onProceduralPhotoDimChange = viewModel::updateProceduralPhotoDim,
@@ -577,6 +586,7 @@ private fun KromellApp(
             onSelectPalette = viewModel::setAccentPalette,
             onToggleDynamicColor = viewModel::setUseDynamicColor,
             onToggleAmoledBlack = viewModel::setUseAmoledBlack,
+            onSelectDialogStyle = viewModel::setDialogStyle,
             onDismiss = { showThemeSheet = false },
         )
     }

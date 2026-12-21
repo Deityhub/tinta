@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.Gradient
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material.icons.outlined.CreateNewFolder
@@ -135,6 +136,7 @@ fun WallpaperPreviewScreen(
     var showAdjustPanel by remember { mutableStateOf(false) }
     var showApplySheet by remember { mutableStateOf(false) }
     var showInfoSheet by remember { mutableStateOf(false) }
+    var showColorsSheet by remember { mutableStateOf(false) }
     var showCollectionPicker by remember { mutableStateOf(false) }
     var chromeVisible by remember { mutableStateOf(true) }
 
@@ -313,6 +315,20 @@ fun WallpaperPreviewScreen(
                         imageVector = Icons.Outlined.Tune,
                         contentDescription = null,
                         tint = if (showAdjustPanel || editParams.isModified) Color(0xFF13121A) else Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+
+                PreviewCircleIconButton(
+                    onClick = { showColorsSheet = true },
+                    contentDescription = "Grab wallpaper colors",
+                    tag = "preview_grab_colors_button",
+                    highlighted = showColorsSheet,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Palette,
+                        contentDescription = null,
+                        tint = if (showColorsSheet) Color(0xFF13121A) else Color.White,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -643,7 +659,7 @@ fun WallpaperPreviewScreen(
                             }
                         }
                     }
-                    if (extractedPalette.dominantColors.size >= 2) {
+                    if (extractedPalette.dominantColors.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(10.dp))
                         FilledTonalButton(
                             onClick = {
@@ -664,7 +680,7 @@ fun WallpaperPreviewScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Design Gradient from These Colors",
+                                text = "Use Colors in Design",
                                 style = MaterialTheme.typography.labelLarge,
                             )
                         }
@@ -796,6 +812,142 @@ fun WallpaperPreviewScreen(
                         text = "Save to Collection",
                         style = MaterialTheme.typography.labelLarge,
                     )
+                }
+            }
+        }
+    }
+
+    if (showColorsSheet) {
+        val colorsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showColorsSheet = false },
+            sheetState = colorsSheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 28.dp),
+            ) {
+                Text(
+                    text = "Wallpaper Colors",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Tap any swatch to copy its hex code, or load all tones into the Design tab.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+
+                if (extractedPalette.dominantColors.isEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Extracting palette…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    val swatchColors = extractedPalette.dominantColors.map { Color(it) }
+                    val gradientColors = if (swatchColors.size >= 2) swatchColors else listOf(swatchColors.first(), swatchColors.first())
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(22.dp)
+                            .clip(CircleShape)
+                            .background(Brush.horizontalGradient(gradientColors)),
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        extractedPalette.dominantColors.forEach { argb ->
+                            val hex = ColorPaletteExtractor.colorToHex(argb)
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        clipboard?.setPrimaryClip(ClipData.newPlainText("hex", hex))
+                                        onColorCopied(hex)
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(argb))
+                                                .border(
+                                                    1.dp,
+                                                    MaterialTheme.colorScheme.outlineVariant,
+                                                    CircleShape,
+                                                ),
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = hex,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Button(
+                        onClick = {
+                            showColorsSheet = false
+                            onUsePaletteInStudio(
+                                extractedPalette.dominantColors.map { ColorPaletteExtractor.colorToHex(it) },
+                            )
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("preview_use_colors_in_design_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Gradient,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Use Colors in Design View",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
                 }
             }
         }

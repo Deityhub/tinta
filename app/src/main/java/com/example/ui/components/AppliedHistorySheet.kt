@@ -26,7 +26,6 @@ import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Smartphone
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,7 +36,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -343,27 +341,17 @@ fun AppliedHistorySheet(
     }
 
     if (showClearDialog) {
-        AlertDialog(
+        KromellPopupDialog(
             onDismissRequest = { showClearDialog = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = RoundedCornerShape(28.dp),
-            title = { Text("Clear history?") },
-            text = { Text("This clears the applied wallpaper log. Your saved creations and favorites stay intact.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onClearHistory()
-                        showClearDialog = false
-                    },
-                    modifier = Modifier.testTag("confirm_clear_history_button"),
-                ) {
-                    Text("Clear", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) {
-                    Text("Cancel")
-                }
+            title = "Clear history?",
+            message = "This clears the applied wallpaper log. Your saved creations and favorites stay intact.",
+            icon = Icons.Outlined.DeleteSweep,
+            isDestructive = true,
+            confirmLabel = "Clear",
+            confirmTestTag = "confirm_clear_history_button",
+            onConfirm = {
+                onClearHistory()
+                showClearDialog = false
             },
         )
     }

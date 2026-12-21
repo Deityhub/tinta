@@ -21,11 +21,17 @@ enum class AccentPalette(
     OCEAN("Ocean", 0xFF1A64B8, 0xFFCF5C78, 0xFF0E8080),
 }
 
+enum class DialogStyle(val label: String) {
+    DEFAULT("Default"),
+    MATERIAL_YOU("Material You"),
+}
+
 data class ThemeSettings(
     val mode: ThemeMode = ThemeMode.DARK,
     val accentPalette: AccentPalette = AccentPalette.IRIS,
     val useDynamicColor: Boolean = true,
     val useAmoledBlack: Boolean = false,
+    val dialogStyle: DialogStyle = DialogStyle.DEFAULT,
 )
 
 enum class PromptMode(val label: String) {

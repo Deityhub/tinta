@@ -11,6 +11,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -32,9 +33,13 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Favorite
@@ -92,6 +97,7 @@ import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.example.R
 import com.example.data.AccentPalette
+import com.example.data.DialogStyle
 import com.example.data.ThemeMode
 import com.example.data.ThemeSettings
 import com.example.data.WallpaperItem
@@ -390,52 +396,83 @@ fun KromellSnackbarHost(
         val containerColor = if (isError) {
             MaterialTheme.colorScheme.errorContainer
         } else {
-            MaterialTheme.colorScheme.inverseSurface
+            MaterialTheme.colorScheme.surfaceContainerHighest
         }
         val contentColor = if (isError) {
             MaterialTheme.colorScheme.onErrorContainer
         } else {
-            MaterialTheme.colorScheme.inverseOnSurface
+            MaterialTheme.colorScheme.onSurface
         }
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = containerColor,
-            shadowElevation = 6.dp,
+        val badgeColor = if (isError) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.primaryContainer
+        }
+        val badgeIconColor = if (isError) {
+            MaterialTheme.colorScheme.onError
+        } else {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        }
+        val borderColor = if (isError) {
+            MaterialTheme.colorScheme.error.copy(alpha = 0.28f)
+        } else {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.26f)
+        }
+
+        Box(
             modifier = Modifier
-                .padding(horizontal = 16.dp, vertical = 6.dp)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Row(
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = containerColor,
+                tonalElevation = 6.dp,
+                shadowElevation = 10.dp,
+                border = BorderStroke(1.dp, borderColor),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .widthIn(max = 460.dp)
+                    .fillMaxWidth(),
             ) {
-                if (isError) {
-                    Icon(
-                        imageVector = Icons.Outlined.ErrorOutline,
-                        contentDescription = null,
-                        tint = contentColor,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                }
-                Text(
-                    text = data.visuals.message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = contentColor,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(
-                    onClick = { data.dismiss() },
-                    modifier = Modifier.testTag("snackbar_dismiss_button"),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.cd_dismiss_error),
-                        tint = contentColor,
-                        modifier = Modifier.size(18.dp),
+                    Surface(
+                        shape = CircleShape,
+                        color = badgeColor,
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isError) Icons.Outlined.ErrorOutline else Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = badgeIconColor,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = data.visuals.message,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = contentColor,
+                        modifier = Modifier.weight(1f),
                     )
+                    IconButton(
+                        onClick = { data.dismiss() },
+                        modifier = Modifier.testTag("snackbar_dismiss_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.cd_dismiss_error),
+                            tint = contentColor.copy(alpha = 0.78f),
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
                 }
             }
         }
@@ -586,6 +623,7 @@ fun ThemePickerSheet(
     onSelectPalette: (AccentPalette) -> Unit,
     onToggleDynamicColor: (Boolean) -> Unit,
     onToggleAmoledBlack: (Boolean) -> Unit,
+    onSelectDialogStyle: (DialogStyle) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -600,6 +638,7 @@ fun ThemePickerSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 28.dp),
@@ -819,6 +858,23 @@ fun ThemePickerSheet(
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Text(
+                text = "POPUP DIALOG STYLE",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            KromellPillSegmentedRow(
+                options = DialogStyle.entries,
+                selected = settings.dialogStyle,
+                label = { it.label },
+                tagFor = { "dialog_style_option_${it.name.lowercase()}" },
+                onSelect = onSelectDialogStyle,
+            )
         }
     }
 }

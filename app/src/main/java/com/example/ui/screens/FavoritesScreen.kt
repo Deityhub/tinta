@@ -35,7 +35,6 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -47,7 +46,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +66,7 @@ import com.example.data.ActiveWallpapersState
 import com.example.data.CollectionSummary
 import com.example.data.WallpaperItem
 import com.example.data.WallpaperSortOrder
+import com.example.ui.components.KromellPopupDialog
 import com.example.ui.components.CreateEditCollectionDialog
 import com.example.ui.components.KromellPillSegmentedRow
 import com.example.ui.components.SearchAndSortBar
@@ -370,27 +369,17 @@ fun FavoritesScreen(
     }
 
     pendingDelete?.let { item ->
-        AlertDialog(
+        KromellPopupDialog(
             onDismissRequest = { pendingDelete = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = RoundedCornerShape(28.dp),
-            title = { Text("Delete wallpaper?") },
-            text = { Text("This removes \"${item.title}\" from your local device storage.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDeleteWallpaper(item)
-                        pendingDelete = null
-                    },
-                    modifier = Modifier.testTag("confirm_delete_button"),
-                ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) {
-                    Text("Cancel")
-                }
+            title = "Delete wallpaper?",
+            message = "This removes \"${item.title}\" from your local device storage.",
+            icon = Icons.Filled.DeleteOutline,
+            isDestructive = true,
+            confirmLabel = "Delete",
+            confirmTestTag = "confirm_delete_button",
+            onConfirm = {
+                onDeleteWallpaper(item)
+                pendingDelete = null
             },
         )
     }
@@ -422,27 +411,17 @@ fun FavoritesScreen(
     }
 
     pendingDeleteCollection?.let { col ->
-        AlertDialog(
+        KromellPopupDialog(
             onDismissRequest = { pendingDeleteCollection = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = RoundedCornerShape(28.dp),
-            title = { Text("Delete \"${col.name}\"?") },
-            text = { Text("This removes the collection folder. Your saved wallpapers will not be deleted.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDeleteCollection(col.id)
-                        pendingDeleteCollection = null
-                    },
-                    modifier = Modifier.testTag("confirm_delete_collection_button"),
-                ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteCollection = null }) {
-                    Text("Cancel")
-                }
+            title = "Delete \"${col.name}\"?",
+            message = "This removes the collection folder. Your saved wallpapers will not be deleted.",
+            icon = Icons.Filled.DeleteOutline,
+            isDestructive = true,
+            confirmLabel = "Delete",
+            confirmTestTag = "confirm_delete_collection_button",
+            onConfirm = {
+                onDeleteCollection(col.id)
+                pendingDeleteCollection = null
             },
         )
     }

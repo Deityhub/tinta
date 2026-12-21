@@ -17,6 +17,7 @@ class ThemePreferencesRepository(private val context: Context) {
     private val accentPaletteKey = stringPreferencesKey("accent_palette")
     private val useDynamicColorKey = booleanPreferencesKey("use_dynamic_color")
     private val useAmoledBlackKey = booleanPreferencesKey("use_amoled_black")
+    private val dialogStyleKey = stringPreferencesKey("dialog_style")
 
     val themeSettings: Flow<ThemeSettings> = context.themeDataStore.data.map { prefs ->
         val mode = runCatching {
@@ -29,12 +30,17 @@ class ThemePreferencesRepository(private val context: Context) {
 
         val dynamicColor = prefs[useDynamicColorKey] ?: true
         val amoledBlack = prefs[useAmoledBlackKey] ?: false
+        val dialogStyle = when (prefs[dialogStyleKey]) {
+            DialogStyle.MATERIAL_YOU.name -> DialogStyle.MATERIAL_YOU
+            else -> DialogStyle.DEFAULT
+        }
 
         ThemeSettings(
             mode = mode,
             accentPalette = palette,
             useDynamicColor = dynamicColor,
             useAmoledBlack = amoledBlack,
+            dialogStyle = dialogStyle,
         )
     }
 
@@ -60,6 +66,12 @@ class ThemePreferencesRepository(private val context: Context) {
     suspend fun setUseAmoledBlack(enabled: Boolean) {
         context.themeDataStore.edit { prefs ->
             prefs[useAmoledBlackKey] = enabled
+        }
+    }
+
+    suspend fun setDialogStyle(style: DialogStyle) {
+        context.themeDataStore.edit { prefs ->
+            prefs[dialogStyleKey] = style.name
         }
     }
 }

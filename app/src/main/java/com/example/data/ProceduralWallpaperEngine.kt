@@ -26,7 +26,11 @@ enum class ProceduralPattern(
 ) {
     MESH_GRADIENT("Mesh", "Layered silky organic color pools"),
     AURORA_WAVES("Aurora", "Luminous atmospheric ribbons"),
-    FROSTED_GLASS("Frost Glass", "Translucent panes & tactile grain"),
+    FROSTED_GLASS("Frost Glass", "Diffused etched light & translucent panes"),
+    LIQUID_SILK("Pleated Silk", "Flowing diagonal studio folds & satin sheen"),
+    SOLAR_HALO("Halo Orb", "Minimalist eclipse glow & luminous ring"),
+    PRISM_RIBBON("Prism Beams", "Refracted diagonal glass light shafts"),
+    TOPO_CONTOUR("Contour", "Organic topographic lines over ambient glow"),
     AMOLED_DOT_GRID("AMOLED Grid", "True black OLED dot matrix"),
 }
 
@@ -205,6 +209,10 @@ object ProceduralWallpaperEngine {
             ProceduralPattern.MESH_GRADIENT -> drawMeshGradient(canvas, w, h, colors, rng, config.patternScale, calmHomeVariant)
             ProceduralPattern.AURORA_WAVES -> drawAuroraWaves(canvas, w, h, colors, rng, config.patternScale, calmHomeVariant)
             ProceduralPattern.FROSTED_GLASS -> drawFrostedGlass(canvas, w, h, colors, rng, config.patternScale, calmHomeVariant)
+            ProceduralPattern.LIQUID_SILK -> drawLiquidSilk(canvas, w, h, colors, rng, config.patternScale, calmHomeVariant)
+            ProceduralPattern.SOLAR_HALO -> drawSolarHalo(canvas, w, h, colors, rng, config.patternScale, calmHomeVariant)
+            ProceduralPattern.PRISM_RIBBON -> drawPrismRibbon(canvas, w, h, colors, rng, config.patternScale, calmHomeVariant)
+            ProceduralPattern.TOPO_CONTOUR -> drawTopoContour(canvas, w, h, colors, rng, config.patternScale, calmHomeVariant)
             ProceduralPattern.AMOLED_DOT_GRID -> drawAmoledDotGrid(canvas, w, h, colors, rng, config.patternScale, calmHomeVariant)
         }
     }
@@ -393,37 +401,384 @@ object ProceduralWallpaperEngine {
         scale: Float,
         calm: Boolean,
     ) {
-        // Rich base mesh first
-        drawMeshGradient(canvas, w, h, colors, rng, scale, calm = true)
-
         val wf = w.toFloat()
         val hf = h.toFloat()
-        val paneCount = if (calm) 4 else 6
-        val paneWidth = wf / paneCount
 
-        for (i in 0 until paneCount) {
-            val left = i * paneWidth
-            val right = left + paneWidth
-            val accent = colors[i % colors.size]
-            val glassPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        // 1. Render vibrant mesh into an offscreen buffer and optically diffuse it like ground glass
+        val rawLayer = Bitmap.createBitmap(w.coerceAtLeast(1), h.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val rawCanvas = Canvas(rawLayer)
+        drawMeshGradient(rawCanvas, w, h, colors, rng, scale, calm = false)
+
+        val blurSampleW = (24 + ((1f - scale) * 18f)).toInt().coerceIn(18, w.coerceAtLeast(18))
+        val blurSampleH = (blurSampleW * (hf / wf.coerceAtLeast(1f))).toInt().coerceIn(18, h.coerceAtLeast(18))
+        val tiny = Bitmap.createScaledBitmap(rawLayer, blurSampleW, blurSampleH, true)
+        rawLayer.recycle()
+        val diffused = Bitmap.createScaledBitmap(tiny, w.coerceAtLeast(1), h.coerceAtLeast(1), true)
+        if (tiny !== diffused) tiny.recycle()
+
+        val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(diffused, 0f, 0f, bitmapPaint)
+        diffused.recycle()
+
+        // Milky frosted atmospheric haze over the diffused color field
+        val frostVeilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, wf, hf,
+                intArrayOf(
+                    Color.argb(if (calm) 26 else 36, 255, 255, 255),
+                    withAlpha(colors[1 % colors.size], 22),
+                    Color.argb(14, 240, 244, 255),
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(0f, 0f, wf, hf, frostVeilPaint)
+
+        // 2. Subtle smooth optical flutes (diagonal soft light dispersion — zero harsh dark lines)
+        val fluteCount = ((7 + (1f - scale) * 7f).toInt()).coerceIn(6, 16)
+        val diagSpan = wf * 1.6f
+        val fluteWidth = diagSpan / fluteCount
+        canvas.save()
+        canvas.rotate(if (rng.nextBoolean()) 9f else -9f, wf * 0.5f, hf * 0.5f)
+        for (i in -2 until fluteCount + 2) {
+            val left = -wf * 0.3f + i * fluteWidth
+            val right = left + fluteWidth
+            val fluteAlpha = if (calm) 16 else 28
+            val flutePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
                     left, 0f, right, 0f,
                     intArrayOf(
-                        Color.argb(if (calm) 26 else 48, 255, 255, 255),
-                        withAlpha(accent, if (calm) 18 else 32),
-                        Color.argb(10, 0, 0, 0),
+                        Color.TRANSPARENT,
+                        Color.argb(fluteAlpha, 255, 255, 255),
+                        withAlpha(colors[(i.coerceAtLeast(0)) % colors.size], fluteAlpha / 2),
+                        Color.TRANSPARENT,
+                    ),
+                    floatArrayOf(0f, 0.22f, 0.65f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawRect(left, -hf * 0.2f, right, hf * 1.2f, flutePaint)
+        }
+        canvas.restore()
+
+        // 3. Soft floating translucent frosted glass panes with delicate specular rim light
+        val paneCount = if (calm) 2 else 3
+        val minDim = min(wf, hf)
+        val corner = minDim * (0.06f + scale * 0.04f)
+        for (p in 0 until paneCount) {
+            val paneW = wf * (0.56f + rng.nextFloat() * 0.24f)
+            val paneH = hf * (0.28f + rng.nextFloat() * 0.18f)
+            val cx = wf * (0.30f + rng.nextFloat() * 0.42f)
+            val cy = hf * (0.28f + p * 0.24f + rng.nextFloat() * 0.08f)
+            val angle = (rng.nextFloat() - 0.5f) * 18f
+            val rect = RectF(cx - paneW * 0.5f, cy - paneH * 0.5f, cx + paneW * 0.5f, cy + paneH * 0.5f)
+
+            canvas.save()
+            canvas.rotate(angle, cx, cy)
+
+            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    rect.left, rect.top, rect.right, rect.bottom,
+                    intArrayOf(
+                        Color.argb(if (calm) 28 else 42, 255, 255, 255),
+                        withAlpha(colors[(p + 1) % colors.size], if (calm) 16 else 28),
+                        Color.argb(8, 255, 255, 255),
                     ),
                     floatArrayOf(0f, 0.55f, 1f),
                     Shader.TileMode.CLAMP,
                 )
             }
-            canvas.drawRect(left, 0f, right, hf, glassPaint)
+            canvas.drawRoundRect(rect, corner, corner, fillPaint)
 
-            val highlightEdge = Paint().apply {
-                color = Color.argb(if (calm) 34 else 60, 255, 255, 255)
-                strokeWidth = max(2f, wf * 0.002f)
+            val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = max(1.6f, minDim * 0.0022f)
+                shader = LinearGradient(
+                    rect.left, rect.top, rect.right, rect.bottom,
+                    intArrayOf(
+                        Color.argb(if (calm) 44 else 72, 255, 255, 255),
+                        Color.argb(12, 255, 255, 255),
+                        Color.argb(if (calm) 24 else 38, 255, 255, 255),
+                    ),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
             }
-            canvas.drawLine(left, 0f, left, hf, highlightEdge)
+            canvas.drawRoundRect(rect, corner, corner, rimPaint)
+            canvas.restore()
+        }
+    }
+
+    private fun drawLiquidSilk(
+        canvas: Canvas,
+        w: Int,
+        h: Int,
+        colors: List<Int>,
+        rng: Random,
+        scale: Float,
+        calm: Boolean,
+    ) {
+        val wf = w.toFloat()
+        val hf = h.toFloat()
+        val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, wf, hf,
+                darken(colors.first(), 0.42f),
+                darken(colors.last(), 0.30f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(0f, 0f, wf, hf, basePaint)
+
+        val foldCount = if (calm) 5 else (6 + (scale * 3).toInt())
+        val blurPx = max(wf, hf) * (0.028f + (1f - scale) * 0.02f)
+        val diagAngle = if (rng.nextBoolean()) -26f else 24f
+
+        canvas.save()
+        canvas.rotate(diagAngle, wf * 0.5f, hf * 0.5f)
+        val spanW = wf * 1.9f
+        val spanH = hf * 1.9f
+        val startX = -wf * 0.45f
+        val startY = -hf * 0.45f
+        val bandStep = spanH / foldCount
+
+        for (i in 0 until foldCount) {
+            val foldColor = colors[i % colors.size]
+            val highlightColor = blendColors(colors[(i + 1) % colors.size], Color.WHITE, 0.32f)
+            val yBase = startY + i * bandStep
+            val waveAmp = bandStep * (0.35f + rng.nextFloat() * 0.35f) * (0.6f + scale * 0.5f)
+            val phase = rng.nextFloat() * (2f * PI.toFloat())
+
+            val path = Path().apply {
+                moveTo(startX, yBase)
+                val segments = 18
+                for (s in 0..segments) {
+                    val t = s / segments.toFloat()
+                    val x = startX + spanW * t
+                    val y = yBase + sin(t * 2.4f * PI.toFloat() + phase) * waveAmp
+                    lineTo(x, y)
+                }
+                lineTo(startX + spanW, startY + spanH)
+                lineTo(startX, startY + spanH)
+                close()
+            }
+
+            val foldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+                shader = LinearGradient(
+                    0f, yBase - waveAmp,
+                    0f, yBase + bandStep * 1.45f,
+                    intArrayOf(
+                        withAlpha(highlightColor, if (calm) 115 else 190),
+                        withAlpha(foldColor, if (calm) 140 else 210),
+                        withAlpha(darken(foldColor, 0.32f), 175),
+                    ),
+                    floatArrayOf(0f, 0.38f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawPath(path, foldPaint)
+        }
+        canvas.restore()
+    }
+
+    private fun drawSolarHalo(
+        canvas: Canvas,
+        w: Int,
+        h: Int,
+        colors: List<Int>,
+        rng: Random,
+        scale: Float,
+        calm: Boolean,
+    ) {
+        val wf = w.toFloat()
+        val hf = h.toFloat()
+        val primary = colors[1 % colors.size]
+        val glowAccent = colors.last()
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, 0f, hf,
+                darken(colors.first(), 0.24f),
+                darken(primary, 0.20f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(0f, 0f, wf, hf, bgPaint)
+
+        val cx = wf * (0.44f + rng.nextFloat() * 0.12f)
+        val cy = hf * (0.50f + rng.nextFloat() * 0.08f)
+        val minDim = min(wf, hf)
+        val orbRadius = minDim * (0.20f + scale * 0.16f)
+        val bloomRadius = orbRadius * 2.5f
+
+        val outerBloomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                cx, cy, bloomRadius,
+                intArrayOf(
+                    withAlpha(glowAccent, if (calm) 115 else 185),
+                    withAlpha(primary, if (calm) 65 else 110),
+                    Color.TRANSPARENT,
+                ),
+                floatArrayOf(0.28f, 0.58f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawCircle(cx, cy, bloomRadius, outerBloomPaint)
+
+        val coronaBlurPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = orbRadius * 0.20f
+            maskFilter = BlurMaskFilter(orbRadius * 0.24f, BlurMaskFilter.Blur.NORMAL)
+            color = withAlpha(blendColors(glowAccent, Color.WHITE, 0.45f), if (calm) 140 else 215)
+        }
+        canvas.drawCircle(cx, cy, orbRadius * 1.02f, coronaBlurPaint)
+
+        val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                cx, cy - orbRadius * 0.14f, orbRadius,
+                intArrayOf(
+                    darken(colors.first(), 0.15f),
+                    darken(colors.first(), 0.28f),
+                    withAlpha(primary, 175),
+                ),
+                floatArrayOf(0f, 0.84f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawCircle(cx, cy, orbRadius, corePaint)
+
+        val rimHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = max(2f, minDim * 0.004f)
+            shader = LinearGradient(
+                cx - orbRadius, cy - orbRadius, cx + orbRadius, cy + orbRadius,
+                intArrayOf(
+                    Color.argb(if (calm) 120 else 195, 255, 255, 255),
+                    withAlpha(glowAccent, if (calm) 95 else 160),
+                    Color.TRANSPARENT,
+                ),
+                floatArrayOf(0f, 0.48f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawCircle(cx, cy, orbRadius, rimHighlightPaint)
+    }
+
+    private fun drawPrismRibbon(
+        canvas: Canvas,
+        w: Int,
+        h: Int,
+        colors: List<Int>,
+        rng: Random,
+        scale: Float,
+        calm: Boolean,
+    ) {
+        val wf = w.toFloat()
+        val hf = h.toFloat()
+        val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, wf, hf,
+                darken(colors.first(), 0.34f),
+                darken(colors[1 % colors.size], 0.38f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(0f, 0f, wf, hf, basePaint)
+
+        val shaftCount = if (calm) 4 else 6
+        val blurPx = max(wf, hf) * 0.018f
+        val baseAngle = (rng.nextFloat() - 0.5f) * 34f
+        canvas.save()
+        canvas.rotate(baseAngle, wf * 0.5f, hf * 0.5f)
+
+        for (i in 0 until shaftCount) {
+            val c1 = colors[i % colors.size]
+            val c2 = colors[(i + 1) % colors.size]
+            val widthFactor = (0.18f + rng.nextFloat() * 0.22f) * (0.65f + scale * 0.55f)
+            val shaftW = wf * widthFactor
+            val left = wf * (-0.25f + (i / shaftCount.toFloat()) * 1.15f + (rng.nextFloat() - 0.5f) * 0.14f)
+            val right = left + shaftW
+
+            val beamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+                shader = LinearGradient(
+                    left, 0f, right, 0f,
+                    intArrayOf(
+                        Color.TRANSPARENT,
+                        withAlpha(c1, if (calm) 85 else 135),
+                        withAlpha(blendColors(c2, Color.WHITE, 0.35f), if (calm) 110 else 175),
+                        withAlpha(c2, if (calm) 45 else 80),
+                        Color.TRANSPARENT,
+                    ),
+                    floatArrayOf(0f, 0.24f, 0.52f, 0.78f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawRect(left, -hf * 0.4f, right, hf * 1.4f, beamPaint)
+
+            val rayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                strokeWidth = max(1.8f, wf * 0.0028f)
+                color = Color.argb(if (calm) 42 else 82, 255, 255, 255)
+            }
+            val rayX = left + shaftW * 0.52f
+            canvas.drawLine(rayX, -hf * 0.4f, rayX, hf * 1.4f, rayPaint)
+        }
+        canvas.restore()
+    }
+
+    private fun drawTopoContour(
+        canvas: Canvas,
+        w: Int,
+        h: Int,
+        colors: List<Int>,
+        rng: Random,
+        scale: Float,
+        calm: Boolean,
+    ) {
+        drawMeshGradient(canvas, w, h, colors, rng, scale, calm = true)
+
+        val wf = w.toFloat()
+        val hf = h.toFloat()
+        val minDim = min(wf, hf)
+        val cx = wf * (0.35f + rng.nextFloat() * 0.30f)
+        val cy = hf * (0.38f + rng.nextFloat() * 0.26f)
+        val ringCount = if (calm) 11 else (12 + ((1f - scale) * 12).toInt())
+        val maxRadius = max(wf, hf) * (0.72f + scale * 0.22f)
+        val phase1 = rng.nextFloat() * (2f * PI.toFloat())
+        val phase2 = rng.nextFloat() * (2f * PI.toFloat())
+        val lineAccent = blendColors(colors[1 % colors.size], Color.WHITE, 0.48f)
+
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = max(1.4f, minDim * 0.0022f)
+        }
+
+        val steps = 96
+        for (ring in 1..ringCount) {
+            val tRing = ring / ringCount.toFloat()
+            val baseR = maxRadius * (0.08f + tRing * 0.92f)
+            val path = Path()
+            for (s in 0..steps) {
+                val theta = (s / steps.toFloat()) * (2f * PI.toFloat())
+                val wobble = 1f +
+                    0.16f * sin(2f * theta + phase1 + tRing * 1.4f) +
+                    0.10f * cos(3f * theta - phase2) +
+                    0.05f * sin(5f * theta + phase1 * 0.7f)
+                val r = baseR * wobble
+                val x = cx + cos(theta) * r
+                val y = cy + sin(theta) * r
+                if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.close()
+            val alpha = ((1f - tRing * 0.55f) * (if (calm) 78f else 128f)).toInt().coerceIn(22, 160)
+            strokePaint.color = withAlpha(
+                blendColors(lineAccent, colors.last(), tRing),
+                alpha,
+            )
+            canvas.drawPath(path, strokePaint)
         }
     }
 

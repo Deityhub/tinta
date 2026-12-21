@@ -29,6 +29,7 @@ import com.example.data.CollectionSummary
 import com.example.data.ColorFamily
 import com.example.data.ColorPaletteExtractor
 import com.example.data.CuratedCatalog
+import com.example.data.DialogStyle
 import com.example.data.ExtractedPalette
 import com.example.data.LocalBackupManager
 import com.example.data.NegativePromptPreset
@@ -102,6 +103,7 @@ data class StudioUiState(
     val proceduralSourceBitmap: Bitmap? = null,
     val proceduralSourceLabel: String = "",
     val isImportingProceduralImage: Boolean = false,
+    val isGrabbingPalette: Boolean = false,
     val isPreparingLivePreview: Boolean = false,
     val selectedNegatives: Set<NegativePromptPreset> = setOf(
         NegativePromptPreset.NO_TEXT,
@@ -451,6 +453,12 @@ class PrismWallViewModel(
     fun setUseAmoledBlack(enabled: Boolean) {
         viewModelScope.launch {
             themePreferences.setUseAmoledBlack(enabled)
+        }
+    }
+
+    fun setDialogStyle(style: DialogStyle) {
+        viewModelScope.launch {
+            themePreferences.setDialogStyle(style)
         }
     }
 
@@ -936,14 +944,67 @@ class PrismWallViewModel(
         }
     }
 
+    fun grabWallpaperColorsToDesign(item: WallpaperItem) {
+        if (_studioState.value.isGrabbingPalette) return
+        viewModelScope.launch {
+            _studioState.update { it.copy(isGrabbingPalette = true) }
+            val result = deviceHelper.extractPalette(item)
+            _studioState.update { it.copy(isGrabbingPalette = false) }
+            result.fold(
+                onSuccess = { palette ->
+                    val hexStops = palette.dominantColors.take(4).map { argb ->
+                        String.format("#%06X", 0xFFFFFF and argb)
+                    }
+                    if (hexStops.isEmpty()) {
+                        _events.tryEmit(UiEvent.ShowMessage("No colors could be extracted from \"${item.title}\".", isError = true))
+                        return@fold
+                    }
+                    val normalized = normalizePaletteStops(hexStops)
+                    _studioState.update { state ->
+                        state.copy(
+                            promptMode = PromptMode.PROCEDURAL,
+                            procedural = state.procedural.copy(
+                                hexStops = normalized,
+                                seed = Random.nextLong(10_000L, 999_999L),
+                            ),
+                            generationState = if (state.generationState is GenerationUiState.Success) {
+                                GenerationUiState.Idle
+                            } else {
+                                state.generationState
+                            },
+                        )
+                    }
+                    _events.tryEmit(UiEvent.ShowMessage("Grabbed colors from \"${item.title}\""))
+                },
+                onFailure = { err ->
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            err.localizedMessage ?: "Could not grab colors from wallpaper.",
+                            isError = true,
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    private fun normalizePaletteStops(stops: List<String>): List<String> {
+        if (stops.size >= 4) return stops.take(4)
+        if (stops.size == 1) {
+            val base = ProceduralConfig.parseHexOrNull(stops.first()) ?: 0xFF5642E6.toInt()
+            val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(base, it) }
+            val light = android.graphics.Color.HSVToColor(floatArrayOf(hsv[0], (hsv[1] * 0.72f).coerceIn(0f, 1f), (hsv[2] + 0.18f).coerceIn(0.15f, 1f)))
+            val deep = android.graphics.Color.HSVToColor(floatArrayOf((hsv[0] + 18f) % 360f, (hsv[1] * 1.1f).coerceIn(0f, 1f), (hsv[2] * 0.58f).coerceIn(0.06f, 0.9f)))
+            val dark = android.graphics.Color.HSVToColor(floatArrayOf((hsv[0] + 34f) % 360f, (hsv[1] * 0.9f).coerceIn(0f, 1f), (hsv[2] * 0.30f).coerceIn(0.04f, 0.5f)))
+            return listOf(stops.first(), ColorPaletteExtractor.colorToHex(light), ColorPaletteExtractor.colorToHex(deep), ColorPaletteExtractor.colorToHex(dark))
+        }
+        return stops + List(4 - stops.size) { stops.last() }
+    }
+
     fun openProceduralWithPalette(hexStops: List<String>) {
         val cleaned = hexStops.filter { ProceduralConfig.parseHexOrNull(it) != null }.take(4)
-        if (cleaned.size < 2) return
-        val normalizedStops = if (cleaned.size < 4) {
-            cleaned + List(4 - cleaned.size) { cleaned.last() }
-        } else {
-            cleaned
-        }
+        if (cleaned.isEmpty()) return
+        val normalizedStops = normalizePaletteStops(cleaned)
         _studioState.update {
             it.copy(
                 promptMode = PromptMode.PROCEDURAL,

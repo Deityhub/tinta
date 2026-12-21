@@ -12,6 +12,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,7 +72,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +85,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -92,7 +93,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.ai.summaryLabel
 import com.example.data.AiProviderConfig
 import com.example.data.BuilderComposition
 import com.example.data.BuilderLighting
@@ -131,6 +131,7 @@ fun CreateScreen(
     state: StudioUiState,
     recipes: List<PromptRecipe>,
     aiProviderConfig: AiProviderConfig,
+    availableWallpapers: List<WallpaperItem>,
     isDownloading: Boolean,
     isApplying: Boolean,
     onOpenAiSettings: () -> Unit,
@@ -154,6 +155,7 @@ fun CreateScreen(
     onImportPhotoForDesign: (Uri) -> Unit,
     onClearProceduralSource: () -> Unit,
     onMatchProceduralPalette: () -> Unit,
+    onGrabColorsFromWallpaper: (WallpaperItem) -> Unit,
     onProceduralPhotoOverlayChange: (Float) -> Unit,
     onProceduralPhotoBlurChange: (Float) -> Unit,
     onProceduralPhotoDimChange: (Float) -> Unit,
@@ -214,60 +216,16 @@ fun CreateScreen(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = bottomClearance),
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Box(
-                    contentAlignment = Alignment.BottomStart,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .clickable(onClick = onOpenAiSettings)
-                        .testTag("studio_provider_link"),
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (state.promptMode == PromptMode.PROCEDURAL) {
-                                            MaterialTheme.colorScheme.tertiary
-                                        } else {
-                                            MaterialTheme.colorScheme.primary
-                                        },
-                                    ),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (state.promptMode == PromptMode.PROCEDURAL) {
-                                    "Offline Procedural Engine"
-                                } else {
-                                    aiProviderConfig.summaryLabel()
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Studio",
-                        style = MaterialTheme.typography.displayMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.weight(1f),
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Studio",
+                    style = MaterialTheme.typography.displayMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f),
+                )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -316,7 +274,6 @@ fun CreateScreen(
                         }
                     }
                 }
-            }
 
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -328,17 +285,7 @@ fun CreateScreen(
                     sourcePhoto = state.proceduralSourceBitmap,
                     pairMode = state.generatePairMode,
                     isPreparingPreview = state.isPreparingLivePreview,
-                    isDownloading = isDownloading,
-                    isApplying = isApplying,
                     onOpenPreview = onPreviewLiveDesign,
-                    onDownload = onDownloadLiveDesign,
-                    onSetWallpaper = {
-                        if (state.generatePairMode) {
-                            onApplyLiveDesignPair()
-                        } else {
-                            pendingLiveDesignApply = true
-                        }
-                    },
                 )
             } else {
                 AnimatedContent(
@@ -488,6 +435,8 @@ fun CreateScreen(
                             sourcePhoto = state.proceduralSourceBitmap,
                             sourcePhotoLabel = state.proceduralSourceLabel,
                             isImportingPhoto = state.isImportingProceduralImage,
+                            availableWallpapers = availableWallpapers,
+                            isGrabbingPalette = state.isGrabbingPalette,
                             onPickPhoto = {
                                 designPhotoPickerLauncher.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
@@ -495,6 +444,7 @@ fun CreateScreen(
                             },
                             onClearPhoto = onClearProceduralSource,
                             onMatchPhotoColors = onMatchProceduralPalette,
+                            onGrabColorsFromWallpaper = onGrabColorsFromWallpaper,
                             onPhotoOverlayChange = onProceduralPhotoOverlayChange,
                             onPhotoBlurChange = onProceduralPhotoBlurChange,
                             onPhotoDimChange = onProceduralPhotoDimChange,
@@ -1543,11 +1493,7 @@ private fun DesignLiveStage(
     sourcePhoto: Bitmap?,
     pairMode: Boolean,
     isPreparingPreview: Boolean,
-    isDownloading: Boolean,
-    isApplying: Boolean,
     onOpenPreview: (Boolean) -> Unit,
-    onDownload: () -> Unit,
-    onSetWallpaper: () -> Unit,
 ) {
     val heroBitmap by produceState<ImageBitmap?>(
         initialValue = null,
@@ -1592,28 +1538,51 @@ private fun DesignLiveStage(
         WallpaperAspect.LANDSCAPE_16_9 -> 16f / 9f
     }
 
+    val paletteColors = remember(config.hexStops) { config.parsedColors().map { Color(it) } }
+    val leadStop = paletteColors.firstOrNull() ?: MaterialTheme.colorScheme.primary
+    val trailStop = paletteColors.getOrElse(1) { leadStop }
+    val ambientStart by animateColorAsState(
+        targetValue = lerp(MaterialTheme.colorScheme.surfaceContainer, leadStop, 0.22f),
+        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        label = "design_ambient_start",
+    )
+    val ambientEnd by animateColorAsState(
+        targetValue = lerp(MaterialTheme.colorScheme.surfaceContainerLow, trailStop, 0.16f),
+        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        label = "design_ambient_end",
+    )
+    val frameBorder by animateColorAsState(
+        targetValue = leadStop.copy(alpha = 0.38f),
+        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        label = "design_frame_border",
+    )
+
     Surface(
         shape = RoundedCornerShape(30.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 1.dp,
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, frameBorder.copy(alpha = 0.5f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("studio_idle_stage"),
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.linearGradient(colors = listOf(ambientStart, ambientEnd)))
+                .padding(14.dp),
+        ) {
             if (pairMode) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(310.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                            .aspectRatio(aspectFloat)
+                            .clip(RoundedCornerShape(20.dp))
+                            .border(1.5.dp, frameBorder, RoundedCornerShape(20.dp))
                             .clickable { onOpenPreview(false) }
                             .testTag("design_live_lock_preview"),
                     ) {
@@ -1627,25 +1596,25 @@ private fun DesignLiveStage(
                         }
                         Surface(
                             shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.56f),
+                            color = Color.Black.copy(alpha = 0.54f),
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .padding(10.dp),
+                                .padding(8.dp),
                         ) {
                             Text(
                                 text = "Lock Hero",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                             )
                         }
                     }
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                            .aspectRatio(aspectFloat)
+                            .clip(RoundedCornerShape(20.dp))
+                            .border(1.5.dp, frameBorder, RoundedCornerShape(20.dp))
                             .clickable { onOpenPreview(true) }
                             .testTag("design_live_home_preview"),
                     ) {
@@ -1659,69 +1628,66 @@ private fun DesignLiveStage(
                         }
                         Surface(
                             shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.56f),
+                            color = Color.Black.copy(alpha = 0.54f),
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .padding(10.dp),
+                                .padding(8.dp),
                         ) {
                             Text(
                                 text = "Calm Home",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                             )
                         }
                     }
                 }
             } else {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                Box(
                     modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier
+                    val matchHeight = aspect == WallpaperAspect.PORTRAIT_9_16 ||
+                        aspect == WallpaperAspect.PORTRAIT_3_4 ||
+                        aspect == WallpaperAspect.SQUARE_1_1
+                    val canvasModifier = if (matchHeight) {
+                        Modifier
+                            .heightIn(
+                                max = when (aspect) {
+                                    WallpaperAspect.PORTRAIT_9_16 -> 390.dp
+                                    WallpaperAspect.PORTRAIT_3_4 -> 340.dp
+                                    else -> 300.dp
+                                },
+                            )
+                            .aspectRatio(aspectFloat, matchHeightConstraintsFirst = true)
+                    } else {
+                        Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 12.dp, horizontal = 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val matchHeight = aspect == WallpaperAspect.PORTRAIT_9_16 || aspect == WallpaperAspect.PORTRAIT_3_4
-                        val canvasModifier = if (matchHeight) {
-                            Modifier
-                                .heightIn(max = if (aspect == WallpaperAspect.PORTRAIT_9_16) 390.dp else 340.dp)
-                                .aspectRatio(aspectFloat, matchHeightConstraintsFirst = true)
-                        } else {
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 310.dp)
-                                .aspectRatio(aspectFloat, matchHeightConstraintsFirst = false)
-                        }
+                            .aspectRatio(aspectFloat, matchHeightConstraintsFirst = false)
+                    }
 
-                        Box(
-                            modifier = canvasModifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .border(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                                    RoundedCornerShape(20.dp),
-                                )
-                                .clickable { onOpenPreview(false) }
-                                .testTag("design_live_canvas"),
-                        ) {
-                            heroBitmap?.let { bmp ->
-                                Image(
-                                    bitmap = bmp,
-                                    contentDescription = "Live Design Preview",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
+                    Box(
+                        modifier = canvasModifier
+                            .clip(RoundedCornerShape(22.dp))
+                            .border(1.5.dp, frameBorder, RoundedCornerShape(22.dp))
+                            .clickable { onOpenPreview(false) }
+                            .testTag("design_live_canvas"),
+                    ) {
+                        heroBitmap?.let { bmp ->
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = "Live Design Preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
                         }
 
                         Surface(
                             shape = CircleShape,
                             color = Color.Black.copy(alpha = 0.52f),
-                            modifier = Modifier.align(Alignment.TopStart),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(10.dp),
                         ) {
                             Text(
                                 text = "Live · ${aspect.label} · ${resolution.label}",
@@ -1735,11 +1701,12 @@ private fun DesignLiveStage(
                             onClick = { onOpenPreview(false) },
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
+                                .padding(4.dp)
                                 .testTag("design_expand_preview_button"),
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(34.dp)
                                     .clip(CircleShape)
                                     .background(Color.Black.copy(alpha = 0.52f)),
                                 contentAlignment = Alignment.Center,
@@ -1755,79 +1722,12 @@ private fun DesignLiveStage(
                                         imageVector = Icons.Filled.OpenInFull,
                                         contentDescription = "Open full preview",
                                         tint = Color.White,
-                                        modifier = Modifier.size(17.dp),
+                                        modifier = Modifier.size(16.dp),
                                     )
                                 }
                             }
                         }
                     }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                FilledTonalButton(
-                    onClick = onDownload,
-                    enabled = !isDownloading,
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("studio_download_button"),
-                ) {
-                    if (isDownloading) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.Download,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = if (isDownloading) "Saving…" else "Save")
-                }
-
-                Button(
-                    onClick = onSetWallpaper,
-                    enabled = !isApplying,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.secondary,
-                        contentColor = MaterialTheme.colorScheme.onSecondary,
-                    ),
-                    modifier = Modifier
-                        .weight(1.3f)
-                        .testTag("studio_apply_button"),
-                ) {
-                    if (isApplying) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onSecondary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.Wallpaper,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = when {
-                            isApplying -> "Applying…"
-                            pairMode -> "Set Lock + Home"
-                            else -> "Set Wallpaper"
-                        },
-                    )
                 }
             }
         }

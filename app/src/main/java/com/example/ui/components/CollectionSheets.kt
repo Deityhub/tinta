@@ -25,8 +25,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -39,7 +40,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -418,37 +418,25 @@ fun CreateEditCollectionDialog(
     var name by remember(initialName) { mutableStateOf(initialName) }
     val valid = name.trim().isNotEmpty()
 
-    AlertDialog(
+    KromellPopupDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(28.dp),
-        title = { Text(title) },
-        text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { if (it.length <= 40) name = it },
-                singleLine = true,
-                label = { Text("Collection name") },
-                placeholder = { Text("e.g. OLED Dark, Travel") },
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("collection_name_input"),
-            )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(name.trim()) },
-                enabled = valid,
-                modifier = Modifier.testTag("collection_dialog_confirm"),
-            ) {
-                Text(confirmLabel)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        },
-    )
+        title = title,
+        icon = if (initialName.isEmpty()) Icons.Outlined.CreateNewFolder else Icons.Outlined.Edit,
+        confirmLabel = confirmLabel,
+        confirmEnabled = valid,
+        confirmTestTag = "collection_dialog_confirm",
+        onConfirm = { onConfirm(name.trim()) },
+    ) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { if (it.length <= 40) name = it },
+            singleLine = true,
+            label = { Text("Collection name") },
+            placeholder = { Text("e.g. OLED Dark, Travel") },
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("collection_name_input"),
+        )
+    }
 }
