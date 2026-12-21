@@ -57,12 +57,10 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -98,6 +96,7 @@ import com.example.data.WallpaperItem
 import com.example.data.WallpaperTarget
 import com.example.ui.components.CollectionPickerSheet
 import com.example.ui.components.SetWallpaperSheet
+import com.example.ui.components.TintaModalBottomSheet
 import com.example.ui.components.WallpaperEditorPanel
 import com.example.ui.components.WallpaperImage
 
@@ -557,18 +556,13 @@ fun WallpaperPreviewScreen(
     }
 
     if (showInfoSheet) {
-        val infoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
+        TintaModalBottomSheet(
             onDismissRequest = { showInfoSheet = false },
-            sheetState = infoSheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
                     .padding(horizontal = 24.dp)
                     .padding(bottom = 28.dp),
             ) {
@@ -820,17 +814,12 @@ fun WallpaperPreviewScreen(
     }
 
     if (showColorsSheet) {
-        val colorsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
+        TintaModalBottomSheet(
             onDismissRequest = { showColorsSheet = false },
-            sheetState = colorsSheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
                     .padding(horizontal = 24.dp)
                     .padding(bottom = 28.dp),
             ) {
