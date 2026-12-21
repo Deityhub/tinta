@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.MotionPhotosOn
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
@@ -335,6 +336,19 @@ fun WallpaperPreviewScreen(
                         imageVector = Icons.Filled.Palette,
                         contentDescription = null,
                         tint = if (showColorsSheet) Color(0xFF13121A) else Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+
+                PreviewCircleIconButton(
+                    onClick = onSetAsLiveParallax,
+                    contentDescription = "Set as Live Motion & Parallax",
+                    tag = "preview_live_motion_button",
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.MotionPhotosOn,
+                        contentDescription = null,
+                        tint = Color.White,
                         modifier = Modifier.size(20.dp),
                     )
                 }

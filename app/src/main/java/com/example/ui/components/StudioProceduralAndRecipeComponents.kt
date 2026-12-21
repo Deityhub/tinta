@@ -546,22 +546,6 @@ fun ProceduralControlsSection(
                                 Text("Export Sizes", style = MaterialTheme.typography.labelMedium)
                             }
                         }
-                        if (onOpenLiveWallpaper != null) {
-                            FilledTonalButton(
-                                onClick = onOpenLiveWallpaper,
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                                modifier = Modifier.testTag("design_live_wallpaper_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.MotionPhotosOn,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Live Motion", style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
                     }
                 }
             }

@@ -22,6 +22,9 @@ enum class LiveWallpaperMode(
     val subtitle: String,
 ) {
     PARALLAX_PHOTO("Photo Parallax", "Gentle gyroscope depth on your chosen wallpaper"),
+    DEPTH_CINEMATIC("Cinematic Depth", "3D multi-plane parallax depth simulation"),
+    HOLO_PRISM("Holo Prism", "Iridescent prismatic light refraction"),
+    GLITCH_WAVE("Glitch Wave", "Cyberpunk chromatic displacement wave"),
     AURORA("Live Aurora", "Slowly drifting northern lights over OLED dark"),
     MESH_GRADIENT("Breathing Mesh", "Silky morphing color pools"),
     SOLAR_HALO("Solar Halo", "Orbiting luminous eclipse glow"),

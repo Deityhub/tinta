@@ -32,6 +32,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import com.example.data.CuratedCatalog
+import com.example.data.PromptMode
+import com.example.data.WallpaperItem
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DarkMode
@@ -640,9 +643,21 @@ private fun KromellApp(
     }
 
     if (showLiveWallpaperSheet) {
+        val proceduralDefault = remember(studioState.procedural, studioState.selectedAspect, studioState.selectedResolution) {
+            WallpaperItem(
+                id = "procedural_current_${System.currentTimeMillis()}",
+                title = studioState.procedural.deriveTitle(),
+                prompt = "Procedural Design: ${studioState.procedural.pattern.label}",
+                style = studioState.procedural.pattern.label,
+                aspectRatio = studioState.selectedAspect.label,
+                resolution = studioState.selectedResolution.label,
+                drawableRes = CuratedCatalog.starterWallpapers.first().drawableRes,
+            )
+        }
         LiveWallpaperSheet(
             currentConfig = liveWallpaperConfig,
-            studioHexStops = studioState.procedural.hexStops,
+            availableWallpapers = (creations + favorites + exploreCatalog).distinctBy { it.id },
+            defaultWallpaper = if (selectedTab == AppTab.CREATE && studioState.promptMode == PromptMode.PROCEDURAL) proceduralDefault else null,
             onSaveAndApply = viewModel::saveAndLaunchLiveWallpaper,
             onDismiss = { showLiveWallpaperSheet = false },
         )
