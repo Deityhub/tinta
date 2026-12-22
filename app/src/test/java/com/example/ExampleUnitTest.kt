@@ -32,12 +32,25 @@ class ExampleUnitTest {
 
   @Test
   fun wallpaperEditRenderer_oledCrushAndGrainWorkDeterministically() {
-    val darkPixel = (0xFF shl 24) or (20 shl 16) or (20 shl 8) or 20
+    val deepShadow = (0xFF shl 24) or (10 shl 16) or (10 shl 8) or 10
+    val purpleShadow = (0xFF shl 24) or (50 shl 16) or (15 shl 8) or 110
     val brightPixel = (0xFF shl 24) or (200 shl 16) or (200 shl 8) or 200
-    val pixels = intArrayOf(darkPixel, brightPixel)
+    val pixels = intArrayOf(deepShadow, purpleShadow, brightPixel)
     com.example.data.WallpaperEditRenderer.applyOledCrushToPixels(pixels, 0.2f)
+    // Deep shadow snaps cleanly to pure OLED black
     assertEquals(0xFF000000.toInt(), pixels[0])
-    assertTrue(((pixels[1] shr 16) and 0xFF) < 200)
+    // Dark purple keeps its hue order (B > R > G) and deepens smoothly without clipping channels to neon
+    val pr = (pixels[1] shr 16) and 0xFF
+    val pg = (pixels[1] shr 8) and 0xFF
+    val pb = pixels[1] and 0xFF
+    assertTrue("Expected darkened purple (0 < $pg < $pr < $pb < 110)", pg in 1 until pr && pr < pb && pb < 110)
+    // Bright highlight stays completely untouched
+    assertEquals(brightPixel, pixels[2])
+
+    // Zero / near-zero strength leaves pixels untouched (no abrupt threshold jump)
+    val zeroCheck = intArrayOf(deepShadow)
+    com.example.data.WallpaperEditRenderer.applyOledCrushToPixels(zeroCheck, 0.0f)
+    assertEquals(deepShadow, zeroCheck[0])
 
     val g1 = intArrayOf(0xFF808080.toInt(), 0xFF808080.toInt(), 0xFF808080.toInt())
     val g2 = g1.copyOf()

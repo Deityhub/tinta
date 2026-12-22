@@ -84,8 +84,11 @@ object WallpaperEditRenderer {
 
     fun vignetteRadius(width: Float, height: Float): Float = max(width, height) * VIGNETTE_RADIUS_FACTOR
 
-    fun oledThreshold(strength: Float): Int =
-        (strength.coerceIn(0f, MAX_OLED_BOOST) * 255f).toInt().coerceIn(8, 120)
+    fun oledThreshold(strength: Float): Int {
+        val s = strength.coerceIn(0f, MAX_OLED_BOOST)
+        if (s <= 0.002f) return 0
+        return (s * 0.28f * 255f).roundToInt().coerceIn(0, 40)
+    }
 
     fun grainAmplitude(intensity: Float): Int =
         (intensity.coerceIn(0f, MAX_GRAIN) * GRAIN_AMPLITUDE_SCALE).toInt().coerceAtLeast(1)
@@ -180,21 +183,46 @@ object WallpaperEditRenderer {
         return CropRect(left = left, top = top, width = cropW, height = cropH)
     }
 
+    /**
+     * Smooth, hue-preserving OLED shadow toe curve.
+     * Deepest shadows fade smoothly to true #000000 so OLED subpixels turn off without
+     * hard contour cliffs, banding, or per-channel hue shifts in dark colors and midtones.
+     */
     fun applyOledCrushToPixels(pixels: IntArray, strength: Float) {
-        val threshold = oledThreshold(strength)
-        val range = (255 - threshold).coerceAtLeast(1)
+        val s = strength.coerceIn(0f, MAX_OLED_BOOST)
+        if (s <= 0.002f) return
+
+        val blackFloor = s * 0.28f
+        val kneeTop = (blackFloor + 0.16f + s * 0.32f).coerceAtMost(0.68f)
+        val kneeSpan = (kneeTop - blackFloor).coerceAtLeast(1e-4f)
+
+        // Precompute luminance -> scalar gain LUT so R:G:B hue ratios are preserved identically
+        val gainLut = FloatArray(256)
+        for (l in 0..255) {
+            val lumaNorm = l / 255f
+            gainLut[l] = when {
+                lumaNorm <= blackFloor -> 0f
+                lumaNorm >= kneeTop -> 1f
+                else -> {
+                    val t = (lumaNorm - blackFloor) / kneeSpan
+                    t * t * (3f - 2f * t)
+                }
+            }
+        }
+
         for (i in pixels.indices) {
             val p = pixels[i]
             val r = (p shr 16) and 0xFF
             val g = (p shr 8) and 0xFF
             val b = p and 0xFF
             val luma = (r * 77 + g * 150 + b * 29) shr 8
-            if (luma <= threshold) {
+            val gain = gainLut[luma]
+            if (gain <= 0f) {
                 pixels[i] = 0xFF000000.toInt()
-            } else {
-                val nr = (((r - threshold).coerceAtLeast(0)) * 255 / range).coerceIn(0, 255)
-                val ng = (((g - threshold).coerceAtLeast(0)) * 255 / range).coerceIn(0, 255)
-                val nb = (((b - threshold).coerceAtLeast(0)) * 255 / range).coerceIn(0, 255)
+            } else if (gain < 1f) {
+                val nr = (r * gain).roundToInt().coerceIn(0, 255)
+                val ng = (g * gain).roundToInt().coerceIn(0, 255)
+                val nb = (b * gain).roundToInt().coerceIn(0, 255)
                 pixels[i] = (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
             }
         }

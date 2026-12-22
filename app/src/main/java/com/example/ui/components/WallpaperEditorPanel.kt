@@ -156,43 +156,6 @@ fun WallpaperEditorPanel(
                         )
                     }
                 }
-                TextButton(
-                    onClick = onSaveConfig,
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                    modifier = Modifier.testTag("save_edit_config_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Save,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text("Save", color = Color.White, style = MaterialTheme.typography.labelMedium)
-                }
-                TextButton(
-                    onClick = onSaveCopy,
-                    enabled = !isSavingCopy,
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                    modifier = Modifier.testTag("save_edited_copy_button"),
-                ) {
-                    if (isSavingCopy) {
-                        CircularProgressIndicator(
-                            color = Color.White,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Outlined.CopyAll,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text("Copy", color = Color.White, style = MaterialTheme.typography.labelMedium)
-                }
             }
 
             // Tab selector segmented pill
@@ -237,84 +200,51 @@ fun WallpaperEditorPanel(
                             }
                         }
 
-                        // Custom saved looks row
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.14f),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                        if (customLooks.isNotEmpty()) {
+                            Row(
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(CircleShape)
-                                    .combinedClickable(
-                                        onClick = { showSaveLookDialog = true },
-                                    )
-                                    .testTag("save_custom_look_button"),
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Add,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "Save Look",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Color.White,
-                                    )
-                                }
-                            }
-
-                            customLooks.forEach { look ->
-                                val isSelected = params.presetName == look.presetKey
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (isSelected) Color.White else Color.White.copy(alpha = 0.18f),
-                                    border = if (isSelected) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.20f)),
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .clip(CircleShape)
-                                        .combinedClickable(
-                                            onClick = { onDiscreteParamsChange(params.withCustomLook(look)) },
-                                            onLongClick = { managingLook = look },
-                                        )
-                                        .testTag("custom_look_${look.id}"),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                customLooks.forEach { look ->
+                                    val isSelected = params.presetName == look.presetKey
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.18f),
+                                        border = if (isSelected) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.20f)),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(CircleShape)
+                                            .combinedClickable(
+                                                onClick = { onDiscreteParamsChange(params.withCustomLook(look)) },
+                                                onLongClick = { managingLook = look },
+                                            )
+                                            .testTag("custom_look_${look.id}"),
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.BookmarkBorder,
-                                            contentDescription = null,
-                                            tint = if (isSelected) Color(0xFF13121A) else Color.White.copy(alpha = 0.9f),
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text(
-                                            text = look.name,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (isSelected) Color(0xFF13121A) else Color.White,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.BookmarkBorder,
+                                                contentDescription = null,
+                                                tint = if (isSelected) Color(0xFF13121A) else Color.White.copy(alpha = 0.9f),
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text(
+                                                text = look.name,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (isSelected) Color(0xFF13121A) else Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
-
-                        if (customLooks.isNotEmpty()) {
                             Text(
                                 text = "Long-press a saved look to apply it to a collection or delete it.",
                                 style = MaterialTheme.typography.labelSmall,
@@ -654,6 +584,86 @@ fun WallpaperEditorPanel(
                             }
                         }
                     }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Bottom action row: Save Look on the left, Save & Copy on the right
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .combinedClickable(
+                            onClick = { showSaveLookDialog = true },
+                        )
+                        .testTag("save_custom_look_button"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Save Look",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                TextButton(
+                    onClick = onSaveConfig,
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier.testTag("save_edit_config_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Save,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Save", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                }
+
+                TextButton(
+                    onClick = onSaveCopy,
+                    enabled = !isSavingCopy,
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier.testTag("save_edited_copy_button"),
+                ) {
+                    if (isSavingCopy) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.CopyAll,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Copy", color = Color.White, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

@@ -291,7 +291,7 @@ enum class WallpaperFilterPreset(
     FROST("Frost", brightness = 0.06f, contrast = 0.94f, saturation = 0.72f, warmth = -0.18f),
     MONO("Mono", contrast = 1.24f, saturation = 0f, grain = 0.10f, vignette = 0.22f),
     VIBRANT("Vibrant", brightness = 0.02f, contrast = 1.12f, saturation = 1.38f),
-    OLED_BOOST("OLED Boost", brightness = -0.08f, contrast = 1.22f, saturation = 1.08f, oledBlackBoost = 0.20f, vignette = 0.30f),
+    OLED_BOOST("OLED Boost", brightness = -0.04f, contrast = 1.12f, saturation = 1.06f, oledBlackBoost = 0.20f, vignette = 0.24f),
 }
 
 data class WallpaperEditParams(
