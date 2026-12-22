@@ -49,7 +49,6 @@ import androidx.compose.material.icons.outlined.Compare
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.MotionPhotosOn
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
@@ -90,13 +89,11 @@ import com.example.data.CustomEditorLook
 import com.example.data.EditorHistoryState
 import com.example.data.ExportAspectSize
 import com.example.data.ExtractedPalette
-import com.example.data.LiveWallpaperConfig
 import com.example.data.WallpaperEditParams
 import com.example.data.WallpaperItem
 import com.example.data.WallpaperTarget
 import com.example.ui.components.CollectionPickerSheet
 import com.example.ui.components.EditedWallpaperImage
-import com.example.ui.components.LiveWallpaperSheet
 import com.example.ui.components.MultiAspectExportSheet
 import com.example.ui.components.SetWallpaperSheet
 import com.example.ui.components.TintaModalBottomSheet
@@ -128,9 +125,6 @@ fun WallpaperPreviewScreen(
     onApplyWallpaper: (WallpaperTarget, WallpaperEditParams) -> Unit,
     onOpenSystemWallpaperPicker: (WallpaperEditParams) -> Unit = {},
     isExportingMultiSizes: Boolean = false,
-    liveWallpaperConfig: LiveWallpaperConfig = LiveWallpaperConfig(),
-    isApplyingLiveWallpaper: Boolean = false,
-    onApplyLiveWallpaper: (WallpaperEditParams, LiveWallpaperConfig, Boolean, () -> Unit) -> Unit = { _, _, _, _ -> },
     onExportMultipleSizes: (List<ExportAspectSize>, WallpaperEditParams) -> Unit = { _, _ -> },
     onGenerateVariations: () -> Unit,
     onExpandToFit: () -> Unit,
@@ -147,7 +141,6 @@ fun WallpaperPreviewScreen(
 
     var showAdjustPanel by remember { mutableStateOf(false) }
     var showApplySheet by remember { mutableStateOf(false) }
-    var showLiveSheet by remember { mutableStateOf(false) }
     var showMultiExportSheet by remember { mutableStateOf(false) }
     var showInfoSheet by remember { mutableStateOf(false) }
     var showColorsSheet by remember { mutableStateOf(false) }
@@ -307,20 +300,6 @@ fun WallpaperPreviewScreen(
                         imageVector = Icons.Filled.Palette,
                         contentDescription = null,
                         tint = if (showColorsSheet) Color(0xFF13121A) else Color.White,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-
-                PreviewCircleIconButton(
-                    onClick = { showLiveSheet = true },
-                    contentDescription = "Configure Live & Parallax",
-                    tag = "preview_live_motion_button",
-                    highlighted = showLiveSheet,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.MotionPhotosOn,
-                        contentDescription = null,
-                        tint = if (showLiveSheet) Color(0xFF13121A) else Color.White,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -599,24 +578,8 @@ fun WallpaperPreviewScreen(
             isApplying = isApplying,
             onSelectTarget = { target -> onApplyWallpaper(target, editParams) },
             onOpenSystemPicker = { onOpenSystemWallpaperPicker(editParams) },
-            onSetAsLiveParallax = { showLiveSheet = true },
             onExportMultiSizes = { showMultiExportSheet = true },
             onDismiss = { showApplySheet = false },
-        )
-    }
-
-    if (showLiveSheet) {
-        LiveWallpaperSheet(
-            wallpaper = item,
-            editParams = editParams,
-            currentConfig = liveWallpaperConfig,
-            isApplying = isApplyingLiveWallpaper,
-            onApply = { updatedConfig, openSystemPicker ->
-                onApplyLiveWallpaper(editParams, updatedConfig, openSystemPicker) {
-                    showLiveSheet = false
-                }
-            },
-            onDismiss = { showLiveSheet = false },
         )
     }
 

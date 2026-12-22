@@ -18,8 +18,8 @@ import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /**
- * Pure math & bitmap rendering pipeline shared between in-app previews
- * (WallpaperPreviewScreen, LiveWallpaperSheet) and device exports/applies
+ * Pure math & bitmap rendering pipeline shared between in-app preview
+ * (WallpaperPreviewScreen) and device exports/applies
  * (WallpaperDeviceHelper) so edits match 1:1.
  */
 object WallpaperEditRenderer {

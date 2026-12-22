@@ -80,7 +80,6 @@ import com.example.ai.WallpaperAiRepository
 import com.example.data.AiProviderConfig
 import com.example.data.AiProviderPreferencesRepository
 import com.example.data.AutoRotatePreferencesRepository
-import com.example.data.LiveWallpaperPreferencesRepository
 import com.example.data.PrismWallDatabase
 import com.example.data.SnackbarActionType
 import com.example.data.ThemeMode
@@ -137,7 +136,6 @@ class MainActivity : ComponentActivity() {
         val themePreferences = ThemePreferencesRepository(applicationContext)
         val aiProviderPreferences = AiProviderPreferencesRepository(applicationContext)
         val autoRotatePreferences = AutoRotatePreferencesRepository(applicationContext)
-        val liveWallpaperPreferences = LiveWallpaperPreferencesRepository(applicationContext)
         val aiRepository = WallpaperAiRepository()
 
         setContent {
@@ -151,7 +149,6 @@ class MainActivity : ComponentActivity() {
                     themePreferences = themePreferences,
                     aiProviderPreferences = aiProviderPreferences,
                     autoRotatePreferences = autoRotatePreferences,
-                    liveWallpaperPreferences = liveWallpaperPreferences,
                 ),
             )
             val themeSettings by viewModel.themeSettings.collectAsStateWithLifecycle()
@@ -245,8 +242,6 @@ private fun KromellApp(
     val promptRecipes by viewModel.promptRecipes.collectAsStateWithLifecycle()
     val aiProviderConfig by viewModel.aiProviderConfig.collectAsStateWithLifecycle()
     val autoRotateConfig by viewModel.autoRotateConfig.collectAsStateWithLifecycle()
-    val liveWallpaperConfig by viewModel.liveWallpaperConfig.collectAsStateWithLifecycle()
-    val isApplyingLiveWallpaper by viewModel.isApplyingLiveWallpaper.collectAsStateWithLifecycle()
     val isRotatingNow by viewModel.isRotatingNow.collectAsStateWithLifecycle()
     val exploreCatalog by viewModel.exploreCatalog.collectAsStateWithLifecycle()
     val exploreFilter by viewModel.exploreFilter.collectAsStateWithLifecycle()
@@ -587,17 +582,6 @@ private fun KromellApp(
                     viewModel.openSystemWallpaperPicker(item, editParams)
                 },
                 isExportingMultiSizes = isExportingMultiSizes,
-                liveWallpaperConfig = liveWallpaperConfig,
-                isApplyingLiveWallpaper = isApplyingLiveWallpaper,
-                onApplyLiveWallpaper = { editParams, config, openSystemPicker, onComplete ->
-                    viewModel.applyLiveWallpaperFromPreview(
-                        item = item,
-                        editParams = editParams,
-                        config = config,
-                        openSystemPicker = openSystemPicker,
-                        onComplete = onComplete,
-                    )
-                },
                 onExportMultipleSizes = { sizes, editParams ->
                     viewModel.exportWallpaperMultipleSizes(item, editParams, sizes)
                 },

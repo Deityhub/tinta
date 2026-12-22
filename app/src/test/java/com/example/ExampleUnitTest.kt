@@ -31,40 +31,6 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun liveParallax_modelsAndLegacyMigrationWork() {
-    assertEquals(
-      com.example.data.ParallaxEffect.GYRO_DEPTH,
-      com.example.data.ParallaxEffect.fromStored("PARALLAX_PHOTO"),
-    )
-    assertEquals(
-      com.example.data.ParallaxEffect.CINEMATIC_3D,
-      com.example.data.ParallaxEffect.fromStored("DEPTH_CINEMATIC"),
-    )
-    assertEquals(
-      com.example.data.ParallaxEffect.CHROMATIC_WAVE,
-      com.example.data.ParallaxEffect.fromStored("GLITCH_WAVE"),
-    )
-    assertEquals(
-      com.example.data.MotionAxis.HORIZONTAL,
-      com.example.data.MotionAxis.fromStored("HORIZONTAL"),
-    )
-    assertEquals(
-      com.example.data.MotionAxis.BOTH,
-      com.example.data.MotionAxis.fromStored("UNKNOWN"),
-    )
-
-    val cfgA = com.example.data.LiveWallpaperConfig(
-      photoWallpaperId = "w1",
-      photoLocalPath = "/tmp/a.png",
-      photoVersion = 1L,
-    )
-    val cfgB = cfgA.copy(photoVersion = 2L)
-    assertNotEquals(cfgA.photoCacheKey, cfgB.photoCacheKey)
-    assertTrue(cfgA.hasPhotoSource)
-    assertFalse(com.example.data.LiveWallpaperConfig().hasPhotoSource)
-  }
-
-  @Test
   fun wallpaperEditRenderer_oledCrushAndGrainWorkDeterministically() {
     val darkPixel = (0xFF shl 24) or (20 shl 16) or (20 shl 8) or 20
     val brightPixel = (0xFF shl 24) or (200 shl 16) or (200 shl 8) or 200

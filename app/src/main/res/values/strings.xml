@@ -35,8 +35,6 @@
     <string name="shortcut_library_short">Library</string>
     <string name="shortcut_library_long">Open Library</string>
     <string name="shortcut_disabled">Shortcut unavailable</string>
-    <string name="live_wallpaper_label">Tinta Live &amp; Parallax</string>
-    <string name="live_wallpaper_description">Smooth gyroscope parallax and battery-friendly animated gradients</string>
     <string name="cd_import_photo">Import photo from gallery</string>
     <string name="cd_multi_select">Select multiple wallpapers</string>
     <string name="cd_export_sizes">Export multiple screen sizes</string>

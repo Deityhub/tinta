@@ -35,9 +35,7 @@ import com.example.data.DialogStyle
 import com.example.data.ErrorContext
 import com.example.data.ExportAspectSize
 import com.example.data.ExtractedPalette
-import com.example.data.LiveWallpaperConfig
 import com.example.data.WallpaperMood
-import com.example.data.LiveWallpaperPreferencesRepository
 import com.example.data.LocalBackupManager
 import com.example.data.NegativePromptPreset
 import com.example.data.PrismWallDatabase
@@ -65,7 +63,6 @@ import com.example.data.WallpaperResolution
 import com.example.data.WallpaperSortOrder
 import com.example.data.WallpaperStyle
 import com.example.data.WallpaperTarget
-import com.example.live.TintaLiveWallpaperService
 import com.example.ui.components.ProviderConnectionUiStatus
 import com.example.ui.components.VariationsState
 import com.example.work.KromellWidgetProvider
@@ -175,7 +172,6 @@ class PrismWallViewModel(
     private val themePreferences: ThemePreferencesRepository,
     private val aiProviderPreferences: AiProviderPreferencesRepository,
     private val autoRotatePreferences: AutoRotatePreferencesRepository,
-    private val liveWallpaperPreferences: LiveWallpaperPreferencesRepository,
 ) : ViewModel() {
 
     val themeSettings: StateFlow<ThemeSettings> = themePreferences.themeSettings.stateIn(
@@ -196,17 +192,8 @@ class PrismWallViewModel(
         initialValue = AutoRotateConfig(),
     )
 
-    val liveWallpaperConfig: StateFlow<LiveWallpaperConfig> = liveWallpaperPreferences.configFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = LiveWallpaperConfig(),
-    )
-
     private val _isRotatingNow = MutableStateFlow(false)
     val isRotatingNow: StateFlow<Boolean> = _isRotatingNow.asStateFlow()
-
-    private val _isApplyingLiveWallpaper = MutableStateFlow(false)
-    val isApplyingLiveWallpaper: StateFlow<Boolean> = _isApplyingLiveWallpaper.asStateFlow()
 
     private val _selectedTab = MutableStateFlow(AppTab.CREATE)
     val selectedTab: StateFlow<AppTab> = _selectedTab.asStateFlow()
@@ -1395,56 +1382,6 @@ class PrismWallViewModel(
         _events.tryEmit(UiEvent.ShowMessage("Loaded preset \"${config.deriveTitle()}\""))
     }
 
-    fun applyLiveWallpaperFromPreview(
-        item: WallpaperItem,
-        editParams: WallpaperEditParams,
-        config: LiveWallpaperConfig,
-        openSystemPicker: Boolean,
-        onComplete: () -> Unit,
-    ) {
-        if (_isApplyingLiveWallpaper.value) return
-        viewModelScope.launch {
-            _isApplyingLiveWallpaper.value = true
-            val version = System.currentTimeMillis()
-            val result = runCatching {
-                val (resolvedPath, resolvedRes) = deviceHelper.prepareLiveWallpaperSource(
-                    item = item,
-                    editParams = editParams,
-                    version = version,
-                )
-                val finalConfig = config.copy(
-                    photoWallpaperId = item.id,
-                    photoLocalPath = resolvedPath,
-                    photoDrawableRes = resolvedRes,
-                    photoTitle = item.title,
-                    photoVersion = version,
-                )
-                liveWallpaperPreferences.saveConfig(finalConfig)
-                finalConfig
-            }
-            _isApplyingLiveWallpaper.value = false
-            result.fold(
-                onSuccess = {
-                    onComplete()
-                    if (openSystemPicker) {
-                        TintaLiveWallpaperService.launchLiveWallpaperPicker(appContext).onFailure { err ->
-                            emitThrowableError(err, "Couldn't open the live wallpaper preview on this device.")
-                        }
-                    } else {
-                        _events.tryEmit(
-                            UiEvent.ShowMessage(
-                                "Live wallpaper updated to \"${item.title}\" (${config.effect.label})",
-                            ),
-                        )
-                    }
-                },
-                onFailure = { err ->
-                    emitThrowableError(err, "Couldn't prepare live wallpaper. Please try again.", ErrorContext.MEDIA_IO)
-                },
-            )
-        }
-    }
-
     fun exportWallpaperMultipleSizes(
         item: WallpaperItem,
         editParams: WallpaperEditParams,
@@ -2531,7 +2468,6 @@ class PrismWallViewModel(
             themePreferences: ThemePreferencesRepository,
             aiProviderPreferences: AiProviderPreferencesRepository,
             autoRotatePreferences: AutoRotatePreferencesRepository,
-            liveWallpaperPreferences: LiveWallpaperPreferencesRepository,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 PrismWallViewModel(
@@ -2543,7 +2479,6 @@ class PrismWallViewModel(
                     themePreferences = themePreferences,
                     aiProviderPreferences = aiProviderPreferences,
                     autoRotatePreferences = autoRotatePreferences,
-                    liveWallpaperPreferences = liveWallpaperPreferences,
                 )
             }
         }
