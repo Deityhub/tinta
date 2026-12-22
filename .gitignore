@@ -22,3 +22,4 @@ app/build/
 .build-outputs/
 debug.keystore.base64
 .aistudio
+.idea

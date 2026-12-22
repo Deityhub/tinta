@@ -79,7 +79,7 @@ class WallpaperDeviceHelper(private val context: Context) {
 
             // 2. Fallback: copy the URI stream ONCE into a temporary cache file so single-use
             //    or virtual cloud/picker providers are never opened twice.
-            val tempFile = File.createTempFile("kromell_import_", ".img", context.cacheDir)
+            val tempFile = File.createTempFile("tinta_import_", ".img", context.cacheDir)
             try {
                 val copied = copyUriToFile(uri, tempFile)
                 if (!copied || tempFile.length() == 0L) {

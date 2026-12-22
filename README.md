@@ -28,7 +28,7 @@
 - **Collections & Multi-Select**: Organize wallpapers into collections and batch-favorite, add to collections, or delete creations.
 - **Applied History & Storage Manager**: Track past applied wallpapers, inspect storage usage, clear share cache, and export/import local ZIP backups (`LocalBackupManager`).
 - **Automated Wallpaper Rotation**: WorkManager-powered rotation (`WallpaperRotateWorker`) supporting fixed intervals or Solar/day-night schedules (`SolarScheduleHelper`).
-- **System Surfaces**: Quick Settings Shuffle Tile (`KromellShuffleTileService`), Home Screen Widget (`KromellWidgetProvider`), and Launcher App Shortcuts (`shortcuts.xml`).
+- **System Surfaces**: Quick Settings Shuffle Tile (`TintaShuffleTileService`), Home Screen Widget (`TintaWidgetProvider`), and Launcher App Shortcuts (`shortcuts.xml`).
 - **Adaptive Theming**: Light / Dark / System appearance, Material You dynamic color, Accent Palettes (*Iris*, *Coral*, *Jade*, *Ocean*), and optional AMOLED pure black surfaces.
 
 ---

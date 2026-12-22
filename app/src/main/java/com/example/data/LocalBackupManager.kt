@@ -19,7 +19,7 @@ data class BackupImportSummary(
 )
 
 object LocalBackupManager {
-    private const val MANIFEST_NAME = "kromell_manifest.json"
+    private const val MANIFEST_NAME = "tinta_manifest.json"
     private const val IMAGES_DIR = "images/"
 
     suspend fun exportBackupZip(

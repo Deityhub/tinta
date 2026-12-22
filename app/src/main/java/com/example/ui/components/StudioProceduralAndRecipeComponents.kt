@@ -292,7 +292,7 @@ fun ProceduralControlsSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ProceduralPattern.entries.forEach { pattern ->
-                        KromellFilterPill(
+                        TintaFilterPill(
                             selected = config.pattern == pattern,
                             label = pattern.label,
                             onClick = { onSelectPattern(pattern) },
@@ -359,7 +359,7 @@ fun ProceduralControlsSection(
                         val c2 = ProceduralConfig.parseHexOrNull(preset.hexColors.getOrElse(2) { preset.hexColors.last() })?.let { Color(it) }
                             ?: MaterialTheme.colorScheme.secondary
                         val isSelected = config.hexStops.map { it.uppercase() } == preset.hexColors.map { it.uppercase() }
-                        KromellFilterPill(
+                        TintaFilterPill(
                             selected = isSelected,
                             label = preset.label,
                             leadingGradient = c1 to c2,
@@ -576,7 +576,7 @@ fun ProceduralControlsSection(
         val saturatedEndColor = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, 1f)))
         val isValid = ProceduralConfig.parseHexOrNull(draftHex) != null
 
-        KromellPopupDialog(
+        TintaPopupDialog(
             onDismissRequest = { editingStopIndex = null },
             title = "Color Stop ${stopIdx + 1}",
             icon = Icons.Filled.Palette,
@@ -801,7 +801,7 @@ fun NegativePromptsBar(
             ) {
                 NegativePromptPreset.entries.forEach { preset ->
                     val selected = preset in selectedNegatives
-                    KromellFilterPill(
+                    TintaFilterPill(
                         selected = selected,
                         label = preset.label,
                         onClick = { onTogglePreset(preset) },
@@ -991,7 +991,7 @@ fun SaveRecipeDialog(
     onDismiss: () -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
-    KromellPopupDialog(
+    TintaPopupDialog(
         onDismissRequest = onDismiss,
         title = "Save Prompt Recipe",
         message = "Give this prompt, art style, and negative rules combo a short memorable name.",

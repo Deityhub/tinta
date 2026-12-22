@@ -386,7 +386,7 @@ fun InlineErrorBanner(
 }
 
 @Composable
-fun KromellSnackbarHost(
+fun TintaSnackbarHost(
     hostState: SnackbarHostState,
     isError: Boolean,
     modifier: Modifier = Modifier,
@@ -743,7 +743,7 @@ fun ThemePickerSheet(
                 ThemeMode.LIGHT,
                 ThemeMode.DARK,
             )
-            KromellPillSegmentedRow(
+            TintaPillSegmentedRow(
                 options = modes,
                 selected = settings.mode,
                 label = { it.label },
@@ -942,7 +942,7 @@ fun ThemePickerSheet(
             )
             Spacer(modifier = Modifier.height(8.dp))
 
-            KromellPillSegmentedRow(
+            TintaPillSegmentedRow(
                 options = DialogStyle.entries,
                 selected = settings.dialogStyle,
                 label = { it.label },
@@ -1094,7 +1094,7 @@ fun SetWallpaperSheet(
 }
 
 @Composable
-fun <T> KromellPillSegmentedRow(
+fun <T> TintaPillSegmentedRow(
     options: List<T>,
     selected: T,
     label: (T) -> String,
@@ -1195,7 +1195,7 @@ fun <T> KromellPillSegmentedRow(
 }
 
 @Composable
-fun KromellFilterPill(
+fun TintaFilterPill(
     selected: Boolean,
     label: String,
     onClick: () -> Unit,

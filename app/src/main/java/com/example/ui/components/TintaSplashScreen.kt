@@ -49,7 +49,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun KromellSplashScreen(
+fun TintaSplashScreen(
     onFinished: () -> Unit,
     modifier: Modifier = Modifier,
 ) {

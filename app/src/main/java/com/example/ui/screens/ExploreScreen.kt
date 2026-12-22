@@ -48,7 +48,7 @@ import com.example.data.WallpaperItem
 import com.example.data.WallpaperMood
 import com.example.data.WallpaperSortOrder
 import com.example.data.WallpaperStyle
-import com.example.ui.components.KromellFilterPill
+import com.example.ui.components.TintaFilterPill
 import com.example.ui.components.SearchAndSortBar
 import com.example.ui.components.WallpaperGridCard
 import com.example.ui.components.WallpaperImage
@@ -191,7 +191,7 @@ fun ExploreScreen(
                     ) {
                         WallpaperStyle.entries.forEach { style ->
                             val selected = style == selectedFilter
-                            KromellFilterPill(
+                            TintaFilterPill(
                                 selected = selected,
                                 label = style.displayName,
                                 onClick = { onSelectFilter(style) },
@@ -210,7 +210,7 @@ fun ExploreScreen(
                     ) {
                         ColorFamily.entries.forEach { family ->
                             val selected = family == selectedColorFilter
-                            KromellFilterPill(
+                            TintaFilterPill(
                                 selected = selected,
                                 label = family.label,
                                 leadingDotColor = Color(family.swatchHex),
@@ -231,7 +231,7 @@ fun ExploreScreen(
                     ) {
                         WallpaperMood.entries.forEach { mood ->
                             val selected = mood == selectedMoodFilter
-                            KromellFilterPill(
+                            TintaFilterPill(
                                 selected = selected,
                                 label = mood.label,
                                 onClick = { onSelectMoodFilter(mood) },
@@ -246,7 +246,7 @@ fun ExploreScreen(
                             selectedColorFilter != ColorFamily.ALL ||
                             selectedMoodFilter != WallpaperMood.ALL
                         ) {
-                            KromellFilterPill(
+                            TintaFilterPill(
                                 selected = false,
                                 label = "Clear filters",
                                 onClick = onClearFilters,

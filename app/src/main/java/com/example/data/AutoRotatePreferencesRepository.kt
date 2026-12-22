@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.map
 import java.util.Calendar
 
 private val Context.autoRotateDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "kromell_autorotate_prefs",
+    name = "tinta_autorotate_prefs",
 )
 
 enum class AutoRotateSource(val label: String) {

@@ -116,8 +116,8 @@ import com.example.data.WallpaperTarget
 import com.example.ui.GenerationUiState
 import com.example.ui.StudioUiState
 import com.example.ui.components.DesignPresetTransferSheet
-import com.example.ui.components.KromellFilterPill
-import com.example.ui.components.KromellPillSegmentedRow
+import com.example.ui.components.TintaFilterPill
+import com.example.ui.components.TintaPillSegmentedRow
 import com.example.ui.components.MultiAspectExportSheet
 import com.example.ui.components.NegativePromptsBar
 import com.example.ui.components.ProceduralControlsSection
@@ -355,7 +355,7 @@ fun CreateScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            KromellPillSegmentedRow(
+            TintaPillSegmentedRow(
                 options = PromptMode.entries,
                 selected = state.promptMode,
                 label = { it.label },
@@ -492,7 +492,7 @@ fun CreateScreen(
                         ) {
                             WallpaperStyle.entries.filter { it != WallpaperStyle.ALL }.forEach { style ->
                                 val selected = style == state.selectedStyle
-                                KromellFilterPill(
+                                TintaFilterPill(
                                     selected = selected,
                                     label = style.displayName,
                                     onClick = { onSelectStyle(style) },
@@ -1101,7 +1101,7 @@ private fun RemixControlsSection(
         ) {
             RemixPreset.entries.forEach { preset ->
                 val selected = preset == selectedPreset
-                KromellFilterPill(
+                TintaFilterPill(
                     selected = selected,
                     label = preset.label,
                     onClick = { onSelectPreset(preset) },
@@ -1162,7 +1162,7 @@ private fun BuilderControlsSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     BuilderSubject.entries.forEach { subject ->
-                        KromellFilterPill(
+                        TintaFilterPill(
                             selected = subject == builder.subject,
                             label = subject.label,
                             onClick = { onSelectSubject(subject) },
@@ -1182,7 +1182,7 @@ private fun BuilderControlsSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     BuilderPalette.entries.forEach { palette ->
-                        KromellFilterPill(
+                        TintaFilterPill(
                             selected = palette == builder.palette,
                             label = palette.label,
                             leadingGradient = Color(palette.swatchPrimary) to Color(palette.swatchSecondary),
@@ -1211,7 +1211,7 @@ private fun BuilderControlsSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     BuilderLighting.entries.forEach { lighting ->
-                        KromellFilterPill(
+                        TintaFilterPill(
                             selected = lighting == builder.lighting,
                             label = lighting.label,
                             onClick = { onSelectLighting(lighting) },
@@ -1231,7 +1231,7 @@ private fun BuilderControlsSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     BuilderComposition.entries.forEach { comp ->
-                        KromellFilterPill(
+                        TintaFilterPill(
                             selected = comp == builder.composition,
                             label = comp.label,
                             onClick = { onSelectComposition(comp) },

@@ -34,8 +34,8 @@ import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 private const val TAG = "WallpaperRotateWorker"
-private const val UNIQUE_WORK_NAME = "kromell_wallpaper_auto_rotate"
-private const val UNIQUE_DAY_NIGHT_WORK_NAME = "kromell_wallpaper_day_night_transition"
+private const val UNIQUE_WORK_NAME = "tinta_wallpaper_auto_rotate"
+private const val UNIQUE_DAY_NIGHT_WORK_NAME = "tinta_wallpaper_day_night_transition"
 private const val TWENTY_HOURS_MS = 20L * 60L * 60L * 1000L
 private const val UNLOCK_COOLDOWN_MS = 15L * 60L * 1000L
 
@@ -310,7 +310,7 @@ private suspend fun performWallpaperRotation(
                         ),
                     )
                     prefsRepo.recordRotation(savedFresh, generatedDailyFresh = true)
-                    KromellWidgetProvider.refreshAllWidgets(context)
+                    TintaWidgetProvider.refreshAllWidgets(context)
                 }
                 return kotlin.Result.success(savedFresh)
             }
@@ -367,7 +367,7 @@ private suspend fun performWallpaperRotation(
                     ),
                 )
                 prefsRepo.recordRotation(lockChoice)
-                KromellWidgetProvider.refreshAllWidgets(context)
+                TintaWidgetProvider.refreshAllWidgets(context)
             }
             lockChoice
         }
@@ -413,7 +413,7 @@ private suspend fun performWallpaperRotation(
                 ),
             )
             prefsRepo.recordRotation(chosen)
-            KromellWidgetProvider.refreshAllWidgets(context)
+            TintaWidgetProvider.refreshAllWidgets(context)
         }
         chosen
     }
