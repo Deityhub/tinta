@@ -1,0 +1,187 @@
+name: Prepare Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump_type:
+        description: 'Semantic version bump type'
+        required: true
+        type: choice
+        default: 'patch'
+        options:
+          - patch
+          - minor
+          - major
+      custom_version:
+        description: 'Optional explicit version (e.g. 1.2.0) — overrides bump_type when provided'
+        required: false
+        type: string
+        default: ''
+      source_branch:
+        description: 'Source branch to prepare the release from'
+        required: false
+        type: string
+        default: 'dev'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: prepare-release-${{ inputs.source_branch }}
+  cancel-in-progress: false
+
+jobs:
+  prepare-release:
+    name: Bump Version & Open Release PR to main
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_branch }}
+          fetch-depth: 0
+          token: ${{ secrets.GH_PAT || github.token }}
+
+      - name: Calculate and update semantic version
+        id: bump
+        run: |
+          set -euo pipefail
+
+          if [ ! -f version.properties ]; then
+            echo "VERSION_NAME=1.0.0" > version.properties
+            echo "VERSION_CODE=1" >> version.properties
+          fi
+
+          OLD_VERSION="$(grep '^VERSION_NAME=' version.properties | cut -d'=' -f2 | tr -d '[:space:]')"
+          OLD_CODE="$(grep '^VERSION_CODE=' version.properties | cut -d'=' -f2 | tr -d '[:space:]')"
+
+          if ! [[ "$OLD_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid VERSION_NAME '$OLD_VERSION' in version.properties. Expected MAJOR.MINOR.PATCH."
+            exit 1
+          fi
+          if ! [[ "$OLD_CODE" =~ ^[0-9]+$ ]]; then
+            echo "::error::Invalid VERSION_CODE '$OLD_CODE' in version.properties. Expected integer."
+            exit 1
+          fi
+
+          CUSTOM="${{ inputs.custom_version }}"
+          CUSTOM="$(echo "$CUSTOM" | tr -d '[:space:]')"
+
+          if [ -n "$CUSTOM" ]; then
+            if ! [[ "$CUSTOM" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Invalid custom_version '$CUSTOM'. Expected MAJOR.MINOR.PATCH (e.g. 1.2.0)."
+              exit 1
+            fi
+            NEW_VERSION="$CUSTOM"
+          else
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$OLD_VERSION"
+            case "${{ inputs.bump_type }}" in
+              major)
+                NEW_VERSION="$((MAJOR + 1)).0.0"
+                ;;
+              minor)
+                NEW_VERSION="${MAJOR}.$((MINOR + 1)).0"
+                ;;
+              patch)
+                NEW_VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))"
+                ;;
+              *)
+                echo "::error::Unsupported bump_type: ${{ inputs.bump_type }}"
+                exit 1
+                ;;
+            esac
+          fi
+
+          NEW_CODE=$((OLD_CODE + 1))
+
+          cat > version.properties <<EOF
+          VERSION_NAME=${NEW_VERSION}
+          VERSION_CODE=${NEW_CODE}
+          EOF
+
+          echo "old_version=${OLD_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "new_version=${NEW_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "old_code=${OLD_CODE}" >> "$GITHUB_OUTPUT"
+          echo "new_code=${NEW_CODE}" >> "$GITHUB_OUTPUT"
+          echo "release_branch=release/v${NEW_VERSION}" >> "$GITHUB_OUTPUT"
+
+          echo "Version bumped: ${OLD_VERSION} (${OLD_CODE}) -> ${NEW_VERSION} (${NEW_CODE})"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Run unit & Robolectric tests before opening release PR
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Commit version bump and push release branch
+        run: |
+          set -euo pipefail
+          RELEASE_BRANCH="${{ steps.bump.outputs.release_branch }}"
+          NEW_VERSION="${{ steps.bump.outputs.new_version }}"
+          NEW_CODE="${{ steps.bump.outputs.new_code }}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$RELEASE_BRANCH"
+          git add version.properties
+          git commit -m "chore(release): bump version to v${NEW_VERSION} (${NEW_CODE})"
+          git push --force-with-lease origin "$RELEASE_BRANCH"
+
+      - name: Create or update PR into main
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+        run: |
+          set -euo pipefail
+          RELEASE_BRANCH="${{ steps.bump.outputs.release_branch }}"
+          OLD_VERSION="${{ steps.bump.outputs.old_version }}"
+          NEW_VERSION="${{ steps.bump.outputs.new_version }}"
+          OLD_CODE="${{ steps.bump.outputs.old_code }}"
+          NEW_CODE="${{ steps.bump.outputs.new_code }}"
+
+          git fetch origin main || true
+          if git rev-parse --verify origin/main >/dev/null 2>&1; then
+            CHANGELOG="$(git log --no-merges --pretty=format:'- %s (%h)' origin/main..HEAD | head -n 40 || true)"
+          else
+            CHANGELOG="$(git log -n 20 --no-merges --pretty=format:'- %s (%h)' || true)"
+          fi
+          if [ -z "$CHANGELOG" ]; then
+            CHANGELOG="- Version bump only"
+          fi
+
+          PR_TITLE="chore(release): v${NEW_VERSION}"
+          PR_BODY="$(cat <<EOF
+          ## Release Preparation: v${NEW_VERSION}
+
+          - **Version:** \`${OLD_VERSION}\` → \`${NEW_VERSION}\`
+          - **Version Code:** \`${OLD_CODE}\` → \`${NEW_CODE}\`
+          - **Bump Type:** \`${{ inputs.bump_type }}\`
+          - **Source Branch:** \`${{ inputs.source_branch }}\`
+
+          ### Changes included
+          ${CHANGELOG}
+
+          ---
+          Merging this PR into \`main\` will trigger the **Release** workflow to build the APK artifact and sync \`main\` back into \`dev\`.
+          EOF
+          )"
+
+          EXISTING_PR="$(gh pr list --base main --head "$RELEASE_BRANCH" --state open --json number --jq '.[0].number' || true)"
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "$PR_TITLE" --body "$PR_BODY"
+            echo "Updated existing release PR #${EXISTING_PR}"
+          else
+            PR_URL="$(gh pr create --base main --head "$RELEASE_BRANCH" --title "$PR_TITLE" --body "$PR_BODY")"
+            echo "Created release PR: ${PR_URL}"
+          fi
