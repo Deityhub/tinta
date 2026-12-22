@@ -63,4 +63,71 @@ class ExampleUnitTest {
     assertTrue(cfgA.hasPhotoSource)
     assertFalse(com.example.data.LiveWallpaperConfig().hasPhotoSource)
   }
+
+  @Test
+  fun wallpaperEditRenderer_oledCrushAndGrainWorkDeterministically() {
+    val darkPixel = (0xFF shl 24) or (20 shl 16) or (20 shl 8) or 20
+    val brightPixel = (0xFF shl 24) or (200 shl 16) or (200 shl 8) or 200
+    val pixels = intArrayOf(darkPixel, brightPixel)
+    com.example.data.WallpaperEditRenderer.applyOledCrushToPixels(pixels, 0.2f)
+    assertEquals(0xFF000000.toInt(), pixels[0])
+    assertTrue(((pixels[1] shr 16) and 0xFF) < 200)
+
+    val g1 = intArrayOf(0xFF808080.toInt(), 0xFF808080.toInt(), 0xFF808080.toInt())
+    val g2 = g1.copyOf()
+    com.example.data.WallpaperEditRenderer.applyFilmGrainToPixels(g1, 0.2f)
+    com.example.data.WallpaperEditRenderer.applyFilmGrainToPixels(g2, 0.2f)
+    assertArrayEquals(g1, g2)
+  }
+
+  @Test
+  fun wallpaperEditRenderer_cropPanUsesVisibleCropSpanAndAlignment() {
+    // Wide 2000x1000 image displayed in a 1000x2000 portrait target -> baseCropW=500, baseCropH=1000
+    val centered = com.example.data.WallpaperEditRenderer.computeCropRect(
+      srcW = 2000,
+      srcH = 1000,
+      targetW = 1000,
+      targetH = 2000,
+      editParams = com.example.data.WallpaperEditParams(scale = 2f, offsetXFraction = 0.25f),
+    )
+    assertEquals(250, centered.width)
+    assertEquals(500, centered.height)
+    // Shift right by 0.25 * visibleSpan(250) = 62.5 -> left = (2000-250)/2 - 62.5 = 812.5 -> 813
+    assertEquals(813, centered.left)
+
+    // Tall image under TOP alignment and zoom=2 centers within [0, baseCropH]
+    val topZoomed = com.example.data.WallpaperEditRenderer.computeCropRect(
+      srcW = 1000,
+      srcH = 2000,
+      targetW = 1000,
+      targetH = 1000,
+      editParams = com.example.data.WallpaperEditParams(
+        scale = 2f,
+        cropAlignment = com.example.data.CropAlignment.TOP,
+      ),
+    )
+    assertEquals(500, topZoomed.width)
+    assertEquals(500, topZoomed.height)
+    assertEquals(250, topZoomed.top)
+  }
+
+  @Test
+  fun wallpaperEditRenderer_blurAndScreenNormalizationScaleProportionally() {
+    val previewBlur = com.example.data.WallpaperEditRenderer.computeBlurParams(12, 405, 720)
+    val exportBlur = com.example.data.WallpaperEditRenderer.computeBlurParams(12, 1080, 2400)
+    val previewRatio = previewBlur.sigmaPx / 405f
+    val exportRatio = exportBlur.sigmaPx / 1080f
+    assertEquals(previewRatio, exportRatio, 0.002f)
+
+    // 720x1600 (9:20) scales to 1080x2400 instead of distorting to 1080x1920
+    assertEquals(
+      1080 to 2400,
+      com.example.data.WallpaperEditRenderer.normalizeScreenDimensions(720, 1600),
+    )
+    // Landscape tablet stays landscape
+    assertEquals(
+      1920 to 1080,
+      com.example.data.WallpaperEditRenderer.normalizeScreenDimensions(1920, 1080),
+    )
+  }
 }

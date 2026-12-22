@@ -51,17 +51,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -70,7 +65,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.CropAlignment
 import com.example.data.LiveWallpaperConfig
 import com.example.data.MotionAxis
 import com.example.data.ParallaxEffect
@@ -505,24 +499,6 @@ private fun LiveParallaxInteractivePreview(
         )
     }
 
-    val colorFilter = remember(
-        editParams.brightness,
-        editParams.contrast,
-        editParams.saturation,
-        editParams.warmth,
-    ) {
-        val hasToneShift = kotlin.math.abs(editParams.brightness) > 0.005f ||
-            kotlin.math.abs(editParams.contrast - 1f) > 0.01f ||
-            kotlin.math.abs(editParams.saturation - 1f) > 0.01f ||
-            kotlin.math.abs(editParams.warmth) > 0.005f
-        if (hasToneShift) ColorFilter.colorMatrix(ColorMatrix(editParams.toColorMatrixArray())) else null
-    }
-    val cropAlignment = when (editParams.cropAlignment) {
-        CropAlignment.TOP -> Alignment.TopCenter
-        CropAlignment.CENTER -> Alignment.Center
-        CropAlignment.BOTTOM -> Alignment.BottomCenter
-    }
-
     Surface(
         shape = RoundedCornerShape(26.dp),
         color = Color.Black,
@@ -553,58 +529,17 @@ private fun LiveParallaxInteractivePreview(
             val maxShiftX = ((scaleFactor - 1f) * previewSize.width * 0.46f).coerceAtLeast(0f)
             val maxShiftY = ((scaleFactor - 1f) * previewSize.height * 0.46f).coerceAtLeast(0f)
 
-            WallpaperImage(
+            EditedWallpaperImage(
                 item = wallpaper,
+                editParams = editParams,
                 contentDescription = wallpaper.title,
-                contentScale = ContentScale.Crop,
-                alignment = cropAlignment,
-                colorFilter = colorFilter,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = scaleFactor * editParams.scale * if (editParams.flipHorizontal) -1f else 1f
-                        scaleY = scaleFactor * editParams.scale
-                        rotationZ = editParams.rotationDegrees.toFloat()
-                        translationX = (displayX * maxShiftX).coerceIn(-maxShiftX, maxShiftX)
-                        translationY = (displayY * maxShiftY).coerceIn(-maxShiftY, maxShiftY)
-                    }
-                    .then(
-                        if (editParams.blurRadius > 0) Modifier.blur(editParams.blurRadius.dp) else Modifier,
-                    ),
+                extraScale = scaleFactor,
+                extraTranslationX = (displayX * maxShiftX).coerceIn(-maxShiftX, maxShiftX),
+                extraTranslationY = (displayY * maxShiftY).coerceIn(-maxShiftY, maxShiftY),
             )
 
-            // Match WallpaperPreviewScreen dim / scrim overlays
-            if (editParams.dimAlpha > 0.005f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = editParams.dimAlpha)),
-                )
-            }
-            if (editParams.topScrimAlpha > 0.005f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = editParams.topScrimAlpha),
-                                0.42f to Color.Transparent,
-                            ),
-                        ),
-                )
-            }
-            if (editParams.bottomScrimAlpha > 0.005f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.62f to Color.Transparent,
-                                1f to Color.Black.copy(alpha = editParams.bottomScrimAlpha),
-                            ),
-                        ),
-                )
-            }
+            // Match WallpaperPreviewScreen and exported bitmap overlays (dim, scrims, vignette, grain)
+            WallpaperEditOverlays(editParams = editParams)
 
             // Effect-specific optical overlay matching TintaLiveWallpaperService
             Canvas(modifier = Modifier.fillMaxSize()) {

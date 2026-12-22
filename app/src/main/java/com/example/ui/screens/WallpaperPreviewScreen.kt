@@ -69,16 +69,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -90,7 +84,6 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.CollectionSummary
 import com.example.data.ColorPaletteExtractor
-import com.example.data.CropAlignment
 import com.example.data.ExportAspectSize
 import com.example.data.ExtractedPalette
 import com.example.data.LiveWallpaperConfig
@@ -98,12 +91,13 @@ import com.example.data.WallpaperEditParams
 import com.example.data.WallpaperItem
 import com.example.data.WallpaperTarget
 import com.example.ui.components.CollectionPickerSheet
+import com.example.ui.components.EditedWallpaperImage
 import com.example.ui.components.LiveWallpaperSheet
 import com.example.ui.components.MultiAspectExportSheet
 import com.example.ui.components.SetWallpaperSheet
 import com.example.ui.components.TintaModalBottomSheet
+import com.example.ui.components.WallpaperEditOverlays
 import com.example.ui.components.WallpaperEditorPanel
-import com.example.ui.components.WallpaperImage
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -155,25 +149,6 @@ fun WallpaperPreviewScreen(
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var editParams by remember(item.id, savedEditConfig) { mutableStateOf(savedEditConfig) }
 
-    val colorFilter = remember(
-        editParams.brightness,
-        editParams.contrast,
-        editParams.saturation,
-        editParams.warmth,
-    ) {
-        val hasToneShift = kotlin.math.abs(editParams.brightness) > 0.005f ||
-            kotlin.math.abs(editParams.contrast - 1f) > 0.01f ||
-            kotlin.math.abs(editParams.saturation - 1f) > 0.01f ||
-            kotlin.math.abs(editParams.warmth) > 0.005f
-        if (hasToneShift) ColorFilter.colorMatrix(ColorMatrix(editParams.toColorMatrixArray())) else null
-    }
-
-    val cropAlignment = when (editParams.cropAlignment) {
-        CropAlignment.TOP -> Alignment.TopCenter
-        CropAlignment.CENTER -> Alignment.Center
-        CropAlignment.BOTTOM -> Alignment.BottomCenter
-    }
-
     fun resetEdits() {
         editParams = WallpaperEditParams()
     }
@@ -208,80 +183,17 @@ fun WallpaperPreviewScreen(
                 indication = null,
             ) { chromeVisible = !chromeVisible },
     ) {
-        // Wallpaper image with live zoom, pan, alignment, rotation, flip, tone filter & blur preview
-        WallpaperImage(
+        // Wallpaper image with unified preview pipeline (rotate/flip, tone, OLED, blur)
+        EditedWallpaperImage(
             item = item,
+            editParams = editParams,
             contentDescription = item.title,
-            contentScale = ContentScale.Crop,
-            alignment = cropAlignment,
-            colorFilter = colorFilter,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = editParams.scale * if (editParams.flipHorizontal) -1f else 1f
-                    scaleY = editParams.scale
-                    rotationZ = editParams.rotationDegrees.toFloat()
-                    translationX = editParams.offsetXFraction * containerSize.width
-                    translationY = editParams.offsetYFraction * containerSize.height
-                }
-                .then(
-                    if (editParams.blurRadius > 0) Modifier.blur(editParams.blurRadius.dp) else Modifier,
-                ),
+            extraTranslationX = editParams.offsetXFraction * containerSize.width,
+            extraTranslationY = editParams.offsetYFraction * containerSize.height,
         )
 
-        // Live Dim overlay
-        if (editParams.dimAlpha > 0.005f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = editParams.dimAlpha)),
-            )
-        }
-
-        // Live Top Scrim (clock readability)
-        if (editParams.topScrimAlpha > 0.005f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = editParams.topScrimAlpha),
-                            0.42f to Color.Transparent,
-                        ),
-                    ),
-            )
-        }
-
-        // Live Bottom Scrim (dock readability)
-        if (editParams.bottomScrimAlpha > 0.005f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.62f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = editParams.bottomScrimAlpha),
-                        ),
-                    ),
-            )
-        }
-
-        // Live Vignette overlay
-        if (editParams.vignette > 0.005f) {
-            val vignetteAlpha = (editParams.vignette * 0.85f).coerceIn(0f, 0.85f)
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            0.48f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = vignetteAlpha),
-                            center = Offset.Unspecified,
-                        ),
-                    ),
-            )
-        }
+        // Dim, top/bottom scrims, vignette & film grain matching export parameters 1:1
+        WallpaperEditOverlays(editParams = editParams)
 
         // Top Bar Chrome
         AnimatedVisibility(

@@ -7,16 +7,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.ImageDecoder
-import android.graphics.LinearGradient
-import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.RadialGradient
 import android.graphics.Rect
-import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -34,7 +27,6 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import kotlin.math.max
-import kotlin.random.Random
 
 private const val TAG = "WallpaperDeviceHelper"
 private const val MAX_IMPORT_DIMENSION = 1600
@@ -254,9 +246,7 @@ class WallpaperDeviceHelper(private val context: Context) {
         editParams: WallpaperEditParams,
     ): Bitmap = withContext(Dispatchers.IO) {
         val source = loadBitmap(item)
-        val metrics = context.resources.displayMetrics
-        val targetW = metrics.widthPixels.coerceAtLeast(1080)
-        val targetH = metrics.heightPixels.coerceAtLeast(1920)
+        val (targetW, targetH) = resolveScreenDimensions()
         processBitmapForWallpaper(source, targetW, targetH, editParams)
     }
 
@@ -325,11 +315,11 @@ class WallpaperDeviceHelper(private val context: Context) {
         runCatching {
             val bitmap = if (editParams != null && editParams.isModified) {
                 val src = loadBitmap(item)
-                val metrics = context.resources.displayMetrics
+                val (targetW, targetH) = resolveScreenDimensions()
                 processBitmapForWallpaper(
                     source = src,
-                    targetW = metrics.widthPixels.coerceAtLeast(1080),
-                    targetH = metrics.heightPixels.coerceAtLeast(1920),
+                    targetW = targetW,
+                    targetH = targetH,
                     editParams = editParams,
                 )
             } else {
@@ -674,14 +664,8 @@ class WallpaperDeviceHelper(private val context: Context) {
         return clampWallpaperSize(metrics.widthPixels, metrics.heightPixels)
     }
 
-    private fun clampWallpaperSize(rawW: Int, rawH: Int): Pair<Int, Int> {
-        val w = rawW.coerceAtLeast(1080)
-        val h = rawH.coerceAtLeast(1920)
-        val maxSide = max(w, h)
-        if (maxSide <= 3840) return w to h
-        val scale = 3840f / maxSide.toFloat()
-        return ((w * scale).toInt().coerceAtLeast(1)) to ((h * scale).toInt().coerceAtLeast(1))
-    }
+    private fun clampWallpaperSize(rawW: Int, rawH: Int): Pair<Int, Int> =
+        WallpaperEditRenderer.normalizeScreenDimensions(rawW, rawH)
 
     private fun applyBitmapToFlag(
         wallpaperManager: WallpaperManager,
@@ -827,323 +811,15 @@ class WallpaperDeviceHelper(private val context: Context) {
         targetW: Int,
         targetH: Int,
         editParams: WallpaperEditParams,
-    ): Bitmap {
-        var working = transformBitmap(source, editParams.rotationDegrees, editParams.flipHorizontal)
-        val cropped = cropBitmapWithEdits(working, targetW, targetH, editParams)
-        if (working !== source && working !== cropped) {
-            working.recycle()
-        }
-        working = cropped
-
-        // Tone ColorMatrix (brightness, contrast, saturation, warmth)
-        val needsColorMatrix = kotlin.math.abs(editParams.brightness) > 0.005f ||
-            kotlin.math.abs(editParams.contrast - 1f) > 0.01f ||
-            kotlin.math.abs(editParams.saturation - 1f) > 0.01f ||
-            kotlin.math.abs(editParams.warmth) > 0.005f
-
-        if (needsColorMatrix) {
-            val out = Bitmap.createBitmap(working.width, working.height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(out)
-            val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
-                colorFilter = ColorMatrixColorFilter(ColorMatrix(editParams.toColorMatrixArray()))
-            }
-            canvas.drawBitmap(working, 0f, 0f, paint)
-            if (working !== source) working.recycle()
-            working = out
-        }
-
-        // OLED pure-black shadow crusher
-        if (editParams.oledBlackBoost > 0.005f) {
-            working = applyOledBlackCrush(working, source, editParams.oledBlackBoost.coerceIn(0f, 0.45f))
-        }
-
-        // Pure-Kotlin box blur
-        if (editParams.blurRadius > 0) {
-            val blurred = applyFastBoxBlur(working, editParams.blurRadius.coerceIn(1, 25))
-            if (working !== source && working !== blurred) working.recycle()
-            working = blurred
-        }
-
-        // Overlay effects drawn onto a single mutable copy
-        val needsOverlay = editParams.dimAlpha > 0.005f ||
-            editParams.topScrimAlpha > 0.005f ||
-            editParams.bottomScrimAlpha > 0.005f ||
-            editParams.vignette > 0.005f ||
-            editParams.grain > 0.005f
-
-        if (needsOverlay) {
-            val mutable = if (working.isMutable && working !== source) {
-                working
-            } else {
-                val copy = working.copy(Bitmap.Config.ARGB_8888, true)
-                if (working !== source) working.recycle()
-                copy
-            }
-            val canvas = Canvas(mutable)
-            val w = mutable.width.toFloat()
-            val h = mutable.height.toFloat()
-
-            if (editParams.dimAlpha > 0.005f) {
-                val alphaInt = (editParams.dimAlpha.coerceIn(0f, 0.7f) * 255f).toInt()
-                canvas.drawColor(Color.argb(alphaInt, 0, 0, 0))
-            }
-
-            if (editParams.topScrimAlpha > 0.005f) {
-                val topAlpha = (editParams.topScrimAlpha.coerceIn(0f, 0.7f) * 255f).toInt()
-                val paint = Paint().apply {
-                    shader = LinearGradient(
-                        0f, 0f, 0f, h * 0.42f,
-                        Color.argb(topAlpha, 0, 0, 0),
-                        Color.TRANSPARENT,
-                        Shader.TileMode.CLAMP,
-                    )
-                }
-                canvas.drawRect(0f, 0f, w, h * 0.42f, paint)
-            }
-
-            if (editParams.bottomScrimAlpha > 0.005f) {
-                val bottomAlpha = (editParams.bottomScrimAlpha.coerceIn(0f, 0.7f) * 255f).toInt()
-                val paint = Paint().apply {
-                    shader = LinearGradient(
-                        0f, h * 0.62f, 0f, h,
-                        Color.TRANSPARENT,
-                        Color.argb(bottomAlpha, 0, 0, 0),
-                        Shader.TileMode.CLAMP,
-                    )
-                }
-                canvas.drawRect(0f, h * 0.62f, w, h, paint)
-            }
-
-            if (editParams.vignette > 0.005f) {
-                val edgeAlpha = (editParams.vignette.coerceIn(0f, 0.85f) * 220f).toInt()
-                val radius = max(w, h) * 0.72f
-                val paint = Paint().apply {
-                    shader = RadialGradient(
-                        w / 2f, h / 2f, radius,
-                        intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.argb(edgeAlpha, 0, 0, 0)),
-                        floatArrayOf(0f, 0.48f, 1f),
-                        Shader.TileMode.CLAMP,
-                    )
-                }
-                canvas.drawRect(0f, 0f, w, h, paint)
-            }
-
-            if (editParams.grain > 0.005f) {
-                applyFilmGrain(mutable, editParams.grain.coerceIn(0f, 0.45f))
-            }
-
-            working = mutable
-        }
-
-        return working
-    }
-
-    private fun transformBitmap(source: Bitmap, rotationDegrees: Int, flipHorizontal: Boolean): Bitmap {
-        val rot = ((rotationDegrees % 360) + 360) % 360
-        if (rot == 0 && !flipHorizontal) return source
-        val matrix = Matrix().apply {
-            if (flipHorizontal) postScale(-1f, 1f, source.width / 2f, source.height / 2f)
-            if (rot != 0) postRotate(rot.toFloat())
-        }
-        return Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
-    }
-
-    private fun applyOledBlackCrush(current: Bitmap, source: Bitmap, strength: Float): Bitmap {
-        val w = current.width
-        val h = current.height
-        val mutable = if (current.isMutable && current !== source) {
-            current
-        } else {
-            val copy = current.copy(Bitmap.Config.ARGB_8888, true)
-            if (current !== source) current.recycle()
-            copy
-        }
-        val pixels = IntArray(w * h)
-        mutable.getPixels(pixels, 0, w, 0, 0, w, h)
-        val threshold = (strength * 255f).toInt().coerceIn(8, 120)
-        val range = (255 - threshold).coerceAtLeast(1)
-        for (i in pixels.indices) {
-            val p = pixels[i]
-            val r = (p shr 16) and 0xFF
-            val g = (p shr 8) and 0xFF
-            val b = p and 0xFF
-            val luma = (r * 77 + g * 150 + b * 29) shr 8
-            if (luma <= threshold) {
-                pixels[i] = 0xFF000000.toInt()
-            } else {
-                val nr = (((r - threshold).coerceAtLeast(0)) * 255 / range).coerceIn(0, 255)
-                val ng = (((g - threshold).coerceAtLeast(0)) * 255 / range).coerceIn(0, 255)
-                val nb = (((b - threshold).coerceAtLeast(0)) * 255 / range).coerceIn(0, 255)
-                pixels[i] = (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
-            }
-        }
-        mutable.setPixels(pixels, 0, w, 0, 0, w, h)
-        return mutable
-    }
-
-    private fun applyFilmGrain(bitmap: Bitmap, intensity: Float) {
-        val w = bitmap.width
-        val h = bitmap.height
-        val pixels = IntArray(w * h)
-        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-        val rng = Random(42)
-        val amplitude = (intensity * 68f).toInt().coerceAtLeast(1)
-        val doubleAmp = amplitude * 2 + 1
-        for (i in pixels.indices) {
-            val noise = rng.nextInt(doubleAmp) - amplitude
-            val p = pixels[i]
-            val r = (((p shr 16) and 0xFF) + noise).coerceIn(0, 255)
-            val g = (((p shr 8) and 0xFF) + noise).coerceIn(0, 255)
-            val b = ((p and 0xFF) + noise).coerceIn(0, 255)
-            pixels[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
-        }
-        bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
-    }
+    ): Bitmap = WallpaperEditRenderer.processBitmapForWallpaper(source, targetW, targetH, editParams)
 
     private fun cropBitmapWithEdits(
         source: Bitmap,
         targetW: Int,
         targetH: Int,
         editParams: WallpaperEditParams,
-    ): Bitmap {
-        val srcW = source.width
-        val srcH = source.height
-        val zoom = editParams.scale.coerceIn(1f, 3f)
-        if (srcW == targetW && srcH == targetH && zoom <= 1.01f &&
-            editParams.cropAlignment == CropAlignment.CENTER &&
-            kotlin.math.abs(editParams.offsetXFraction) <= 0.005f &&
-            kotlin.math.abs(editParams.offsetYFraction) <= 0.005f
-        ) {
-            return source
-        }
+    ): Bitmap = WallpaperEditRenderer.cropBitmapWithEdits(source, targetW, targetH, editParams)
 
-        val srcRatio = srcW.toFloat() / srcH.toFloat()
-        val targetRatio = targetW.toFloat() / targetH.toFloat()
-
-        val baseCropW: Float
-        val baseCropH: Float
-        if (srcRatio > targetRatio) {
-            baseCropH = srcH.toFloat()
-            baseCropW = srcH * targetRatio
-        } else {
-            baseCropW = srcW.toFloat()
-            baseCropH = srcW / targetRatio
-        }
-
-        val cropW = (baseCropW / zoom).toInt().coerceIn(1, srcW)
-        val cropH = (baseCropH / zoom).toInt().coerceIn(1, srcH)
-
-        val baseTop = when (editParams.cropAlignment) {
-            CropAlignment.TOP -> 0f
-            CropAlignment.CENTER -> (srcH - cropH) / 2f
-            CropAlignment.BOTTOM -> (srcH - cropH).toFloat()
-        }
-
-        val centerX = (srcW - cropW) / 2f - editParams.offsetXFraction * srcW / zoom
-        val centerY = baseTop - editParams.offsetYFraction * srcH / zoom
-
-        val offsetX = centerX.toInt().coerceIn(0, (srcW - cropW).coerceAtLeast(0))
-        val offsetY = centerY.toInt().coerceIn(0, (srcH - cropH).coerceAtLeast(0))
-
-        val cropped = Bitmap.createBitmap(source, offsetX, offsetY, cropW, cropH)
-        val scaled = cropped.scale(targetW, targetH)
-        if (cropped !== scaled && cropped !== source) {
-            cropped.recycle()
-        }
-        return scaled
-    }
-
-    private fun applyFastBoxBlur(source: Bitmap, radius: Int): Bitmap {
-        val factor = when {
-            radius >= 16 -> 6
-            radius >= 8 -> 4
-            else -> 3
-        }
-        val smallW = (source.width / factor).coerceAtLeast(24)
-        val smallH = (source.height / factor).coerceAtLeast(24)
-        val small = source.scale(smallW, smallH)
-        val scaledRadius = (radius / factor).coerceAtLeast(1)
-
-        val pixels = IntArray(smallW * smallH)
-        val temp = IntArray(smallW * smallH)
-        small.getPixels(pixels, 0, smallW, 0, 0, smallW, smallH)
-
-        repeat(2) {
-            boxBlurPass(pixels, temp, smallW, smallH, scaledRadius, horizontal = true)
-            boxBlurPass(temp, pixels, smallW, smallH, scaledRadius, horizontal = false)
-        }
-
-        val blurredSmall = Bitmap.createBitmap(smallW, smallH, Bitmap.Config.ARGB_8888)
-        blurredSmall.setPixels(pixels, 0, smallW, 0, 0, smallW, smallH)
-        if (small !== source) small.recycle()
-
-        val result = blurredSmall.scale(source.width, source.height)
-        if (blurredSmall !== result) blurredSmall.recycle()
-        return result
-    }
-
-    private fun boxBlurPass(
-        src: IntArray,
-        dst: IntArray,
-        width: Int,
-        height: Int,
-        radius: Int,
-        horizontal: Boolean,
-    ) {
-        val window = radius * 2 + 1
-        if (horizontal) {
-            for (y in 0 until height) {
-                val rowOffset = y * width
-                var rSum = 0
-                var gSum = 0
-                var bSum = 0
-                for (i in -radius..radius) {
-                    val x = i.coerceIn(0, width - 1)
-                    val c = src[rowOffset + x]
-                    rSum += (c shr 16) and 0xFF
-                    gSum += (c shr 8) and 0xFF
-                    bSum += c and 0xFF
-                }
-                for (x in 0 until width) {
-                    dst[rowOffset + x] = (0xFF shl 24) or
-                        ((rSum / window) shl 16) or
-                        ((gSum / window) shl 8) or
-                        (bSum / window)
-                    val removeX = (x - radius).coerceIn(0, width - 1)
-                    val addX = (x + radius + 1).coerceIn(0, width - 1)
-                    val cOut = src[rowOffset + removeX]
-                    val cIn = src[rowOffset + addX]
-                    rSum += ((cIn shr 16) and 0xFF) - ((cOut shr 16) and 0xFF)
-                    gSum += ((cIn shr 8) and 0xFF) - ((cOut shr 8) and 0xFF)
-                    bSum += (cIn and 0xFF) - (cOut and 0xFF)
-                }
-            }
-        } else {
-            for (x in 0 until width) {
-                var rSum = 0
-                var gSum = 0
-                var bSum = 0
-                for (i in -radius..radius) {
-                    val y = i.coerceIn(0, height - 1)
-                    val c = src[y * width + x]
-                    rSum += (c shr 16) and 0xFF
-                    gSum += (c shr 8) and 0xFF
-                    bSum += c and 0xFF
-                }
-                for (y in 0 until height) {
-                    dst[y * width + x] = (0xFF shl 24) or
-                        ((rSum / window) shl 16) or
-                        ((gSum / window) shl 8) or
-                        (bSum / window)
-                    val removeY = (y - radius).coerceIn(0, height - 1)
-                    val addY = (y + radius + 1).coerceIn(0, height - 1)
-                    val cOut = src[removeY * width + x]
-                    val cIn = src[addY * width + x]
-                    rSum += ((cIn shr 16) and 0xFF) - ((cOut shr 16) and 0xFF)
-                    gSum += ((cIn shr 8) and 0xFF) - ((cOut shr 8) and 0xFF)
-                    bSum += (cIn and 0xFF) - (cOut and 0xFF)
-                }
-            }
-        }
-    }
+    private fun applyFastBoxBlur(source: Bitmap, radius: Int): Bitmap =
+        WallpaperEditRenderer.applyFastBoxBlur(source, radius)
 }
