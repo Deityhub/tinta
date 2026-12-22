@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -35,6 +37,7 @@ import com.example.data.WallpaperEditParams
 import com.example.data.WallpaperEditRenderer
 import com.example.data.WallpaperItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.max
@@ -75,7 +78,13 @@ fun EditedWallpaperImage(
         }
     }
 
-    // Load a single downscaled base bitmap lazily only when pixel processing is actually needed
+    val maxPreviewSide = remember(context) {
+        val metrics = context.resources.displayMetrics
+        val displayLongest = max(metrics.widthPixels, metrics.heightPixels)
+        max(displayLongest, WallpaperEditRenderer.PREVIEW_MAX_DIMENSION).coerceAtMost(3200)
+    }
+
+    // Load the base bitmap at native/display resolution lazily only when pixel processing is needed
     val basePreviewBitmap by produceState<Bitmap?>(
         initialValue = null,
         key1 = item.id,
@@ -87,13 +96,17 @@ fun EditedWallpaperImage(
             return@produceState
         }
         value = withContext(Dispatchers.IO) {
-            decodePreviewBaseBitmap(context, item)
+            decodePreviewBaseBitmap(context, item, maxPreviewSide)
         }
     }
 
     // Keep the previous rendered frame visible while the updated slider value computes
     var processedPreviewBitmap by remember(item.id, item.localPath) {
         mutableStateOf<Bitmap?>(null)
+    }
+    val latestParams by rememberUpdatedState(editParams)
+    val renderTrigger = remember(item.id, item.localPath) {
+        Channel<Unit>(Channel.CONFLATED)
     }
 
     LaunchedEffect(
@@ -110,15 +123,32 @@ fun EditedWallpaperImage(
         editParams.sharpness,
         editParams.deband,
     ) {
-        val base = basePreviewBitmap
-        if (!needsPixelPipeline || base == null) {
-            if (!needsPixelPipeline) processedPreviewBitmap = null
+        if (!needsPixelPipeline) {
+            processedPreviewBitmap = null
             return@LaunchedEffect
         }
-        val rendered = withContext(Dispatchers.Default) {
-            WallpaperEditRenderer.processPreviewBitmap(base, editParams)
+        if (basePreviewBitmap != null) {
+            renderTrigger.trySend(Unit)
         }
-        processedPreviewBitmap = rendered
+    }
+
+    LaunchedEffect(basePreviewBitmap, item.id, item.localPath) {
+        val base = basePreviewBitmap ?: return@LaunchedEffect
+        for (ignored in renderTrigger) {
+            val snapshot = latestParams
+            if (!WallpaperEditRenderer.needsPixelPreviewBitmap(snapshot)) {
+                processedPreviewBitmap = null
+                continue
+            }
+            val rendered = withContext(Dispatchers.Default) {
+                WallpaperEditRenderer.processPreviewBitmap(base, snapshot)
+            }
+            if (WallpaperEditRenderer.needsPixelPreviewBitmap(latestParams)) {
+                processedPreviewBitmap = rendered
+            } else if (rendered !== base && !rendered.isRecycled) {
+                rendered.recycle()
+            }
+        }
     }
 
     val activeProcessed = if (needsPixelPipeline) processedPreviewBitmap else null
@@ -129,6 +159,7 @@ fun EditedWallpaperImage(
             contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
             alignment = cropAlignment,
+            filterQuality = FilterQuality.High,
             modifier = modifier
                 .fillMaxSize()
                 .graphicsLayer {
@@ -239,8 +270,11 @@ fun WallpaperEditOverlays(
     }
 }
 
-private fun decodePreviewBaseBitmap(context: android.content.Context, item: WallpaperItem): Bitmap? {
-    val maxSide = WallpaperEditRenderer.PREVIEW_MAX_DIMENSION
+private fun decodePreviewBaseBitmap(
+    context: android.content.Context,
+    item: WallpaperItem,
+    maxSide: Int = WallpaperEditRenderer.PREVIEW_MAX_DIMENSION,
+): Bitmap? {
     return runCatching {
         when {
             !item.localPath.isNullOrBlank() && File(item.localPath).exists() -> {
@@ -251,7 +285,9 @@ private fun decodePreviewBaseBitmap(context: android.content.Context, item: Wall
                     inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, maxSide)
                 }
                 val decoded = BitmapFactory.decodeFile(item.localPath, opts) ?: return@runCatching null
-                WallpaperEditRenderer.downscaleForPreview(decoded, maxSide)
+                val scaled = WallpaperEditRenderer.downscaleForPreview(decoded, maxSide)
+                if (scaled !== decoded && !decoded.isRecycled) decoded.recycle()
+                scaled
             }
             item.drawableRes != null && item.drawableRes != 0 -> {
                 val bounds = BitmapFactory.Options().apply {
@@ -266,7 +302,9 @@ private fun decodePreviewBaseBitmap(context: android.content.Context, item: Wall
                 }
                 val decoded = BitmapFactory.decodeResource(context.resources, item.drawableRes, opts)
                     ?: return@runCatching null
-                WallpaperEditRenderer.downscaleForPreview(decoded, maxSide)
+                val scaled = WallpaperEditRenderer.downscaleForPreview(decoded, maxSide)
+                if (scaled !== decoded && !decoded.isRecycled) decoded.recycle()
+                scaled
             }
             else -> null
         }

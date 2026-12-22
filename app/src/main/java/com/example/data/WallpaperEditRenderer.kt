@@ -9,8 +9,9 @@ import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RadialGradient
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
-import androidx.core.graphics.scale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -37,7 +38,7 @@ object WallpaperEditRenderer {
     const val GRAIN_RANDOM_SEED = 42
     const val BLUR_REFERENCE_WIDTH_DP = 360f
     const val SKIA_RADIUS_TO_SIGMA = 0.57735f
-    const val PREVIEW_MAX_DIMENSION = 720
+    const val PREVIEW_MAX_DIMENSION = 2560
     const val GRAIN_TILE_SIZE = 256
 
     data class CropRect(
@@ -64,16 +65,25 @@ object WallpaperEditRenderer {
         return rot != 0 || editParams.flipHorizontal
     }
 
+    fun hasFramingCropOrZoom(editParams: WallpaperEditParams): Boolean =
+        editParams.scale > 1.01f ||
+            abs(editParams.offsetXFraction) > 0.005f ||
+            abs(editParams.offsetYFraction) > 0.005f ||
+            editParams.cropAlignment != CropAlignment.CENTER
+
     /**
      * Returns true when Compose cannot match the exported bitmap accurately via GPU layers alone
      * and should render through [processPreviewBitmap] instead.
+     * Note: flipHorizontal alone (with rotationDegrees == 0) runs losslessly on GPU via graphicsLayer.
      */
-    fun needsPixelPreviewBitmap(editParams: WallpaperEditParams): Boolean =
-        editParams.oledBlackBoost > 0.005f ||
+    fun needsPixelPreviewBitmap(editParams: WallpaperEditParams): Boolean {
+        val rot = ((editParams.rotationDegrees % 360) + 360) % 360
+        return editParams.oledBlackBoost > 0.005f ||
             editParams.blurRadius > 0 ||
             editParams.sharpness > 0.005f ||
             editParams.deband > 0.005f ||
-            needsRotationOrFlip(editParams)
+            rot != 0
+    }
 
     fun clampedDimAlpha(dimAlpha: Float): Float = dimAlpha.coerceIn(0f, MAX_DIM_ALPHA)
 
@@ -272,7 +282,82 @@ object WallpaperEditRenderer {
         val scale = maxSide.toFloat() / longest.toFloat()
         val outW = (w * scale).roundToInt().coerceAtLeast(1)
         val outH = (h * scale).roundToInt().coerceAtLeast(1)
-        return source.scale(outW, outH)
+        return scaleBitmapHighQuality(source, outW, outH)
+    }
+
+    /**
+     * Resolves export dimensions for Save Copy / Download so uncropped edits preserve exact
+     * native source resolution, and cropped/zoomed edits preserve at least screen resolution
+     * and never discard higher-resolution source detail (up to 3840px).
+     */
+    fun resolveExportDimensions(
+        srcW: Int,
+        srcH: Int,
+        screenW: Int,
+        screenH: Int,
+        editParams: WallpaperEditParams,
+    ): Pair<Int, Int> {
+        val rot = ((editParams.rotationDegrees % 360) + 360) % 360
+        val orientedW = if (rot == 90 || rot == 270) srcH else srcW
+        val orientedH = if (rot == 90 || rot == 270) srcW else srcH
+
+        if (!hasFramingCropOrZoom(editParams)) {
+            return orientedW.coerceAtLeast(1) to orientedH.coerceAtLeast(1)
+        }
+
+        val rect = computeCropRect(orientedW, orientedH, screenW, screenH, editParams)
+        val targetW = max(screenW, rect.width).coerceAtMost(3840)
+        val aspect = screenW.coerceAtLeast(1).toFloat() / screenH.coerceAtLeast(1).toFloat()
+        var outW = targetW
+        var outH = (outW / aspect).roundToInt().coerceAtLeast(1)
+        if (outH > 3840) {
+            outH = 3840
+            outW = (outH * aspect).roundToInt().coerceAtLeast(1)
+        }
+        return outW to outH
+    }
+
+    /**
+     * High-quality ARGB_8888 scaler using progressive 2x mipmap steps for large downscales
+     * and filtered, dithered Canvas sampling so edits never introduce pixelation or banding.
+     */
+    fun scaleBitmapHighQuality(source: Bitmap, targetW: Int, targetH: Int): Bitmap {
+        val safeW = targetW.coerceAtLeast(1)
+        val safeH = targetH.coerceAtLeast(1)
+        if (source.width == safeW && source.height == safeH) return source
+
+        var current = source
+        while (current.width / 2 >= safeW && current.height / 2 >= safeH) {
+            val nextW = (current.width / 2).coerceAtLeast(safeW)
+            val nextH = (current.height / 2).coerceAtLeast(safeH)
+            val step = Bitmap.createBitmap(nextW, nextH, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(step)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+            canvas.drawBitmap(
+                current,
+                Rect(0, 0, current.width, current.height),
+                RectF(0f, 0f, nextW.toFloat(), nextH.toFloat()),
+                paint,
+            )
+            if (current !== source && !current.isRecycled) current.recycle()
+            current = step
+        }
+
+        if (current.width == safeW && current.height == safeH) {
+            return current
+        }
+
+        val out = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+        canvas.drawBitmap(
+            current,
+            Rect(0, 0, current.width, current.height),
+            RectF(0f, 0f, safeW.toFloat(), safeH.toFloat()),
+            paint,
+        )
+        if (current !== source && !current.isRecycled) current.recycle()
+        return out
     }
 
     /**
@@ -630,8 +715,12 @@ object WallpaperEditRenderer {
         }
 
         val rect = computeCropRect(srcW, srcH, targetW, targetH, editParams)
-        val cropped = Bitmap.createBitmap(source, rect.left, rect.top, rect.width, rect.height)
-        val scaled = cropped.scale(targetW, targetH)
+        val cropped = if (rect.left == 0 && rect.top == 0 && rect.width == srcW && rect.height == srcH) {
+            source
+        } else {
+            Bitmap.createBitmap(source, rect.left, rect.top, rect.width, rect.height)
+        }
+        val scaled = scaleBitmapHighQuality(cropped, targetW, targetH)
         if (cropped !== scaled && cropped !== source) {
             cropped.recycle()
         }
@@ -646,7 +735,7 @@ object WallpaperEditRenderer {
         val factor = params.downsampleFactor
         val smallW = (source.width / factor).coerceAtLeast(24)
         val smallH = (source.height / factor).coerceAtLeast(24)
-        val small = if (factor > 1) source.scale(smallW, smallH) else source
+        val small = if (factor > 1) scaleBitmapHighQuality(source, smallW, smallH) else source
         val scaledRadius = params.scaledRadius
 
         val pixels = IntArray(smallW * smallH)
@@ -665,7 +754,7 @@ object WallpaperEditRenderer {
         if (smallW == source.width && smallH == source.height) {
             return blurredSmall
         }
-        val result = blurredSmall.scale(source.width, source.height)
+        val result = scaleBitmapHighQuality(blurredSmall, source.width, source.height)
         if (blurredSmall !== result) blurredSmall.recycle()
         return result
     }

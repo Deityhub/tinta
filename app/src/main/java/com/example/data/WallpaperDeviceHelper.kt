@@ -29,7 +29,7 @@ import java.io.IOException
 import kotlin.math.max
 
 private const val TAG = "WallpaperDeviceHelper"
-private const val MAX_IMPORT_DIMENSION = 1600
+private const val MAX_IMPORT_DIMENSION = 2560
 
 data class StorageStats(
     val generatedCount: Int = 0,
@@ -243,8 +243,12 @@ class WallpaperDeviceHelper(private val context: Context) {
         editParams: WallpaperEditParams,
     ): Bitmap = withContext(Dispatchers.IO) {
         val source = loadBitmap(item)
-        val (targetW, targetH) = resolveScreenDimensions()
-        processBitmapForWallpaper(source, targetW, targetH, editParams)
+        val (targetW, targetH) = resolveExportDimensions(source, editParams)
+        val rendered = processBitmapForWallpaper(source, targetW, targetH, editParams)
+        if (rendered !== source && !source.isRecycled) {
+            source.recycle()
+        }
+        rendered
     }
 
     suspend fun downloadToGallery(
@@ -254,24 +258,30 @@ class WallpaperDeviceHelper(private val context: Context) {
         runCatching {
             val bitmap = if (editParams != null && editParams.isModified) {
                 val src = loadBitmap(item)
-                val (targetW, targetH) = resolveScreenDimensions()
+                val (targetW, targetH) = resolveExportDimensions(src, editParams)
                 processBitmapForWallpaper(
                     source = src,
                     targetW = targetW,
                     targetH = targetH,
                     editParams = editParams,
-                )
+                ).also { rendered ->
+                    if (rendered !== src && !src.isRecycled) src.recycle()
+                }
             } else {
                 loadBitmap(item)
             }
 
-            val suffix = if (editParams != null && editParams.isModified) "_edited" else ""
-            saveBitmapToGallery(
-                bitmap = bitmap,
-                title = item.title,
-                suffix = suffix,
-                successMsg = if (suffix.isNotEmpty()) "Saved edited copy to Pictures/Tinta" else "Saved to Pictures/Tinta",
-            )
+            try {
+                val suffix = if (editParams != null && editParams.isModified) "_edited" else ""
+                saveBitmapToGallery(
+                    bitmap = bitmap,
+                    title = item.title,
+                    suffix = suffix,
+                    successMsg = if (suffix.isNotEmpty()) "Saved edited copy to Pictures/Tinta" else "Saved to Pictures/Tinta",
+                )
+            } finally {
+                if (!bitmap.isRecycled) bitmap.recycle()
+            }
         }.onFailure { Log.e(TAG, "Download to gallery failed", it) }
     }
 
@@ -605,6 +615,17 @@ class WallpaperDeviceHelper(private val context: Context) {
 
     private fun clampWallpaperSize(rawW: Int, rawH: Int): Pair<Int, Int> =
         WallpaperEditRenderer.normalizeScreenDimensions(rawW, rawH)
+
+    private fun resolveExportDimensions(source: Bitmap, editParams: WallpaperEditParams): Pair<Int, Int> {
+        val (screenW, screenH) = resolveScreenDimensions()
+        return WallpaperEditRenderer.resolveExportDimensions(
+            srcW = source.width,
+            srcH = source.height,
+            screenW = screenW,
+            screenH = screenH,
+            editParams = editParams,
+        )
+    }
 
     private fun applyBitmapToFlag(
         wallpaperManager: WallpaperManager,

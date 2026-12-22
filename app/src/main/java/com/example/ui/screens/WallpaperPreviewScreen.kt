@@ -423,7 +423,7 @@ fun WallpaperPreviewScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (isComparingOriginal) "Showing original" else "Hold to compare",
+                                    text = "Hold to compare",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (isComparingOriginal) Color(0xFF13121A) else Color.White,
                                 )

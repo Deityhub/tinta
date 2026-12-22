@@ -208,4 +208,41 @@ class ExampleUnitTest {
     com.example.data.WallpaperEditRenderer.applyDebandToPixels(band2, 5, 5, 0.5f)
     assertArrayEquals(band1, band2)
   }
+
+  @Test
+  fun wallpaperEditRenderer_preservesNativeResolutionAndGpuFlip() {
+    assertTrue(com.example.data.WallpaperEditRenderer.PREVIEW_MAX_DIMENSION >= 2048)
+
+    // Flip alone runs losslessly on GPU; OLED/sharpness/deband/rotation trigger high-res preview pipeline
+    assertFalse(
+      com.example.data.WallpaperEditRenderer.needsPixelPreviewBitmap(
+        com.example.data.WallpaperEditParams(flipHorizontal = true),
+      ),
+    )
+    assertTrue(
+      com.example.data.WallpaperEditRenderer.needsPixelPreviewBitmap(
+        com.example.data.WallpaperEditParams(oledBlackBoost = 0.2f),
+      ),
+    )
+
+    // Uncropped 4K edit keeps full 2160x3840 instead of shrinking to 1080x2400 screen dimensions
+    val uncropped4k = com.example.data.WallpaperEditRenderer.resolveExportDimensions(
+      srcW = 2160,
+      srcH = 3840,
+      screenW = 1080,
+      screenH = 2400,
+      editParams = com.example.data.WallpaperEditParams(oledBlackBoost = 0.2f),
+    )
+    assertEquals(2160 to 3840, uncropped4k)
+
+    // Zoomed 4K edit keeps higher-than-screen density when source crop has more pixels
+    val zoomed4k = com.example.data.WallpaperEditRenderer.resolveExportDimensions(
+      srcW = 2160,
+      srcH = 3840,
+      screenW = 1080,
+      screenH = 2400,
+      editParams = com.example.data.WallpaperEditParams(scale = 1.5f),
+    )
+    assertEquals(1152 to 2560, zoomed4k)
+  }
 }

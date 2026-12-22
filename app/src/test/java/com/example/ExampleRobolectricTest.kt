@@ -152,4 +152,21 @@ class ExampleRobolectricTest {
     )
     assertEquals("Something went wrong. Please try again.", rawJsonFallback.message)
   }
+
+  @Test
+  fun `processPreviewBitmap and downscaleForPreview preserve 2K wallpaper dimensions`() {
+    val src = android.graphics.Bitmap.createBitmap(1440, 2560, android.graphics.Bitmap.Config.ARGB_8888)
+    val previewBase = com.example.data.WallpaperEditRenderer.downscaleForPreview(src)
+    assertEquals(1440, previewBase.width)
+    assertEquals(2560, previewBase.height)
+
+    val edited = com.example.data.WallpaperEditRenderer.processPreviewBitmap(
+      previewBase,
+      com.example.data.WallpaperEditParams(oledBlackBoost = 0.2f, sharpness = 0.4f),
+    )
+    assertEquals(1440, edited.width)
+    assertEquals(2560, edited.height)
+    edited.recycle()
+    src.recycle()
+  }
 }
