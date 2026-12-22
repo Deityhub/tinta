@@ -1082,12 +1082,12 @@ fun SetWallpaperSheet(
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Live Gyroscope Parallax",
+                                text = "Live & Parallax",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "Subtle 3D tilt depth that pauses on battery saver",
+                                text = "Configure effect, motion direction & speed",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

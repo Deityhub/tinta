@@ -191,7 +191,6 @@ fun CreateScreen(
     isExportingMultiSizes: Boolean = false,
     onImportDesignPreset: (ProceduralConfig) -> Unit = {},
     onExportDesignMultipleSizes: (List<ExportAspectSize>) -> Unit = {},
-    onOpenLiveFromDesign: () -> Unit = {},
     onShowToast: (String, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
@@ -459,7 +458,6 @@ fun CreateScreen(
                             onScaleChange = onProceduralScaleChange,
                             onOpenPresetTransfer = { showPresetTransferSheet = true },
                             onOpenExportSizes = { showDesignExportSizesSheet = true },
-                            onOpenLiveWallpaper = onOpenLiveFromDesign,
                         )
                     }
                 }
@@ -829,7 +827,6 @@ fun CreateScreen(
         SetWallpaperSheet(
             isApplying = isApplying,
             onSelectTarget = { target -> onApplyLiveDesign(target) },
-            onSetAsLiveParallax = onOpenLiveFromDesign,
             onExportMultiSizes = { showDesignExportSizesSheet = true },
             onDismiss = { pendingLiveDesignApply = false },
         )

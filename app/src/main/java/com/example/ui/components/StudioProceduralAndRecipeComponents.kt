@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.MotionPhotosOn
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -97,7 +96,6 @@ fun ProceduralControlsSection(
     onScaleChange: (Float) -> Unit,
     onOpenPresetTransfer: (() -> Unit)? = null,
     onOpenExportSizes: (() -> Unit)? = null,
-    onOpenLiveWallpaper: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     @Suppress("DEPRECATION")
@@ -506,7 +504,7 @@ fun ProceduralControlsSection(
                     )
                 }
 
-                if (onOpenPresetTransfer != null || onOpenExportSizes != null || onOpenLiveWallpaper != null) {
+                if (onOpenPresetTransfer != null || onOpenExportSizes != null) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         modifier = Modifier

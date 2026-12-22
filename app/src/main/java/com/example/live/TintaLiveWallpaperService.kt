@@ -13,7 +13,6 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.hardware.Sensor
@@ -31,8 +30,9 @@ import android.view.SurfaceHolder
 import androidx.core.content.ContextCompat
 import com.example.data.CuratedCatalog
 import com.example.data.LiveWallpaperConfig
-import com.example.data.LiveWallpaperMode
 import com.example.data.LiveWallpaperPreferencesRepository
+import com.example.data.MotionAxis
+import com.example.data.ParallaxEffect
 import com.example.work.WallpaperRotationScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,10 +47,10 @@ import kotlin.math.max
 import kotlin.math.sin
 
 private const val TAG = "TintaLiveWallpaper"
-private const val ANIMATED_FRAME_INTERVAL_MS = 38L // ~26 FPS: silky & cool on battery
-private const val PARALLAX_FRAME_INTERVAL_MS = 32L // ~30 FPS only while moving
+private const val ANIMATED_FRAME_INTERVAL_MS = 33L // ~30 FPS cap for smooth, cool rendering
+private const val PARALLAX_FRAME_INTERVAL_MS = 28L // ~35 FPS only while actively tilting
 private const val MAX_PHOTO_DIMENSION = 1600
-private const val DEAD_ZONE_EPSILON = 0.0025f
+private const val DEAD_ZONE_EPSILON = 0.002f
 
 class TintaLiveWallpaperService : WallpaperService() {
 
@@ -94,7 +94,7 @@ class TintaLiveWallpaperService : WallpaperService() {
         private var smoothTiltY: Float = 0f
         private var homeOffsetX: Float = 0.5f
 
-        // Sensor calibration baseline so phone held at natural viewing angle centers smoothly
+        // Sensor calibration baseline so phone held at natural angle centers smoothly
         private var hasSensorBaseline: Boolean = false
         private var baselinePitch: Float = 0f
         private var baselineRoll: Float = 0f
@@ -103,15 +103,14 @@ class TintaLiveWallpaperService : WallpaperService() {
         private var activeSensor: Sensor? = null
         private var sensorRegistered: Boolean = false
 
-        // Pre-allocated drawing primitives (zero per-frame GC churn)
+        // Pre-allocated drawing primitives (minimal GC churn on render thread)
         private val bgPaint = Paint(Paint.DITHER_FLAG)
         private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
         private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
-        private val wavePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val wavePath = Path()
+        private val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val drawMatrix = Matrix()
 
-        // Cached photo bitmap (touched strictly on renderThread)
+        // Cached wallpaper bitmap (touched strictly on renderThread)
         private var cachedPhotoKey: String? = null
         private var cachedPhotoBitmap: Bitmap? = null
 
@@ -121,6 +120,7 @@ class TintaLiveWallpaperService : WallpaperService() {
 
         private var drawScheduled: Boolean = false
         private var isDestroyed: Boolean = false
+
         @Volatile
         private var useHardwareCanvas: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
 
@@ -171,7 +171,7 @@ class TintaLiveWallpaperService : WallpaperService() {
 
             registerSystemReceivers()
 
-            // Observe Live Wallpaper config updates without blocking main or render threads
+            // Observe config updates continuously so changes apply immediately even when already active
             serviceScope.launch {
                 val repo = LiveWallpaperPreferencesRepository(applicationContext)
                 repo.configFlow.collectLatest { newConfig ->
@@ -179,7 +179,9 @@ class TintaLiveWallpaperService : WallpaperService() {
                     hasSensorBaseline = false
                     updateSensorRegistration()
                     renderHandler?.post {
+                        if (isDestroyed) return@post
                         ensurePhotoLoadedOnRenderThread(newConfig)
+                        lastFrameUptimeMs = SystemClock.uptimeMillis()
                         if (isVisibleState && isSurfaceReady) {
                             drawSingleFrameSafe()
                             scheduleNextFrameIfNeeded()
@@ -270,9 +272,7 @@ class TintaLiveWallpaperService : WallpaperService() {
             val thread = renderThread
             if (handler != null) {
                 handler.removeCallbacksAndMessages(null)
-                handler.post {
-                    releaseCachedBitmap()
-                }
+                handler.post { releaseCachedBitmap() }
             } else {
                 releaseCachedBitmap()
             }
@@ -283,7 +283,12 @@ class TintaLiveWallpaperService : WallpaperService() {
         }
 
         override fun onSensorChanged(event: SensorEvent?) {
-            if (event == null || !isVisibleState || !activeConfig.parallaxEnabled) return
+            val config = activeConfig
+            if (event == null || !isVisibleState || !config.motionAxis.usesSensors) return
+
+            var rawX = targetTiltX
+            var rawY = targetTiltY
+
             when (event.sensor.type) {
                 Sensor.TYPE_GAME_ROTATION_VECTOR,
                 Sensor.TYPE_ROTATION_VECTOR,
@@ -304,8 +309,8 @@ class TintaLiveWallpaperService : WallpaperService() {
                         return
                     }
                     // Map ~0.35 rad (~20 deg) gentle tilt to full [-1, 1] parallax range
-                    targetTiltX = ((roll - baselineRoll) / 0.35f).coerceIn(-1f, 1f)
-                    targetTiltY = ((pitch - baselinePitch) / 0.35f).coerceIn(-1f, 1f)
+                    rawX = ((roll - baselineRoll) / 0.35f).coerceIn(-1f, 1f)
+                    rawY = ((pitch - baselinePitch) / 0.35f).coerceIn(-1f, 1f)
                     // Gently recenter baseline over time so holding at a new posture stays natural
                     baselineRoll += (roll - baselineRoll) * 0.008f
                     baselinePitch += (pitch - baselinePitch) * 0.008f
@@ -313,15 +318,25 @@ class TintaLiveWallpaperService : WallpaperService() {
                 Sensor.TYPE_ACCELEROMETER -> {
                     val gx = event.values.getOrNull(0) ?: return
                     val gy = event.values.getOrNull(1) ?: return
-                    targetTiltX = (-gx / 6.5f).coerceIn(-1f, 1f)
-                    targetTiltY = ((gy - 5.0f) / 6.5f).coerceIn(-1f, 1f)
+                    rawX = (-gx / 6.5f).coerceIn(-1f, 1f)
+                    rawY = ((gy - 5.0f) / 6.5f).coerceIn(-1f, 1f)
                 }
             }
 
-            if (activeConfig.mode == LiveWallpaperMode.PARALLAX_PHOTO &&
+            targetTiltX = when (config.motionAxis) {
+                MotionAxis.BOTH, MotionAxis.HORIZONTAL -> rawX
+                MotionAxis.VERTICAL, MotionAxis.AUTO_ONLY -> 0f
+            }
+            targetTiltY = when (config.motionAxis) {
+                MotionAxis.BOTH, MotionAxis.VERTICAL -> rawY
+                MotionAxis.HORIZONTAL, MotionAxis.AUTO_ONLY -> 0f
+            }
+
+            if (!config.effect.isContinuouslyAnimated &&
                 !isPausedForBatterySaver() &&
                 !drawScheduled &&
-                (abs(targetTiltX - smoothTiltX) > DEAD_ZONE_EPSILON || abs(targetTiltY - smoothTiltY) > DEAD_ZONE_EPSILON)
+                (abs(targetTiltX - smoothTiltX) > DEAD_ZONE_EPSILON ||
+                    abs(targetTiltY - smoothTiltY) > DEAD_ZONE_EPSILON)
             ) {
                 scheduleNextFrameNow()
             }
@@ -373,12 +388,16 @@ class TintaLiveWallpaperService : WallpaperService() {
         private fun updateSensorRegistration() {
             val shouldListen = isVisibleState &&
                 !isDestroyed &&
-                activeConfig.parallaxEnabled &&
-                activeConfig.parallaxStrength > 0.01f &&
+                activeConfig.motionAxis.usesSensors &&
+                activeConfig.depthStrength > 0.01f &&
                 !isPausedForBatterySaver()
 
             if (!shouldListen) {
                 unregisterSensor()
+                if (!activeConfig.motionAxis.usesSensors) {
+                    targetTiltX = 0f
+                    targetTiltY = 0f
+                }
                 return
             }
             if (sensorRegistered) return
@@ -412,8 +431,7 @@ class TintaLiveWallpaperService : WallpaperService() {
 
         private fun scheduleNextFrameNow() {
             val handler = renderHandler ?: return
-            if (isDestroyed || !isVisibleState || !isSurfaceReady) return
-            if (drawScheduled) return
+            if (isDestroyed || !isVisibleState || !isSurfaceReady || drawScheduled) return
             drawScheduled = true
             handler.postDelayed(drawRunnable, 16L)
         }
@@ -424,27 +442,16 @@ class TintaLiveWallpaperService : WallpaperService() {
             if (isPausedForBatterySaver()) return
 
             val config = activeConfig
-            val needsMoreTilt = config.parallaxEnabled &&
+            val needsMoreTilt = config.motionAxis.usesSensors &&
                 (abs(targetTiltX - smoothTiltX) > DEAD_ZONE_EPSILON ||
                     abs(targetTiltY - smoothTiltY) > DEAD_ZONE_EPSILON)
 
-            when (config.mode) {
-                LiveWallpaperMode.PARALLAX_PHOTO -> {
-                    if (needsMoreTilt) {
-                        drawScheduled = true
-                        handler.postDelayed(drawRunnable, PARALLAX_FRAME_INTERVAL_MS)
-                    }
-                }
-                LiveWallpaperMode.DEPTH_CINEMATIC,
-                LiveWallpaperMode.HOLO_PRISM,
-                LiveWallpaperMode.GLITCH_WAVE,
-                LiveWallpaperMode.AURORA,
-                LiveWallpaperMode.MESH_GRADIENT,
-                LiveWallpaperMode.SOLAR_HALO,
-                -> {
-                    drawScheduled = true
-                    handler.postDelayed(drawRunnable, ANIMATED_FRAME_INTERVAL_MS)
-                }
+            if (config.effect.isContinuouslyAnimated) {
+                drawScheduled = true
+                handler.postDelayed(drawRunnable, ANIMATED_FRAME_INTERVAL_MS)
+            } else if (needsMoreTilt) {
+                drawScheduled = true
+                handler.postDelayed(drawRunnable, PARALLAX_FRAME_INTERVAL_MS)
             }
         }
 
@@ -458,12 +465,13 @@ class TintaLiveWallpaperService : WallpaperService() {
             val dt = ((nowMs - lastFrameUptimeMs).coerceIn(0L, 120L)) / 1000f
             lastFrameUptimeMs = nowMs
 
+            val config = activeConfig
             if (!isPausedForBatterySaver()) {
-                val smoothing = 0.16f
+                val smoothing = config.resolvedTiltSmoothing()
                 smoothTiltX += (targetTiltX - smoothTiltX) * smoothing
                 smoothTiltY += (targetTiltY - smoothTiltY) * smoothing
-                if (activeConfig.mode != LiveWallpaperMode.PARALLAX_PHOTO) {
-                    phaseSeconds = (phaseSeconds + dt * activeConfig.animationSpeed) % 3600f
+                if (config.effect.isContinuouslyAnimated) {
+                    phaseSeconds = (phaseSeconds + dt * config.resolvedSpeedMultiplier()) % 3600f
                 }
             }
 
@@ -481,7 +489,7 @@ class TintaLiveWallpaperService : WallpaperService() {
                     holder.lockCanvas()
                 }
                 if (canvas != null) {
-                    drawFrame(canvas, activeConfig)
+                    drawFrame(canvas, config)
                 }
             } catch (oom: OutOfMemoryError) {
                 Log.e(TAG, "OOM during live wallpaper frame; releasing cached bitmap", oom)
@@ -498,164 +506,100 @@ class TintaLiveWallpaperService : WallpaperService() {
         private fun drawFrame(canvas: Canvas, config: LiveWallpaperConfig) {
             val w = canvas.width.toFloat().coerceAtLeast(1f)
             val h = canvas.height.toFloat().coerceAtLeast(1f)
-            val strength = if (config.parallaxEnabled) config.parallaxStrength.coerceIn(0f, 1f) else 0f
+            val strength = config.depthStrength.coerceIn(0.1f, 1f)
+            val sign = if (config.invertTilt) -1f else 1f
             val scrollShift = if (config.subtleOffsetScroll) (homeOffsetX - 0.5f) * 2f else 0f
-            val combinedX = (smoothTiltX * strength + scrollShift * 0.25f).coerceIn(-1f, 1f)
-            val combinedY = (smoothTiltY * strength).coerceIn(-1f, 1f)
 
-            when (config.mode) {
-                LiveWallpaperMode.PARALLAX_PHOTO -> {
-                    val bmp = cachedPhotoBitmap
-                    if (bmp != null && !bmp.isRecycled) {
-                        drawParallaxPhoto(canvas, bmp, w, h, combinedX, combinedY, strength)
-                    } else {
-                        drawAuroraFrame(canvas, w, h, config.parsedColors(), combinedX, combinedY)
-                    }
+            val sensorX = when (config.motionAxis) {
+                MotionAxis.BOTH, MotionAxis.HORIZONTAL -> smoothTiltX * sign
+                MotionAxis.VERTICAL, MotionAxis.AUTO_ONLY -> 0f
+            }
+            val sensorY = when (config.motionAxis) {
+                MotionAxis.BOTH, MotionAxis.VERTICAL -> smoothTiltY * sign
+                MotionAxis.HORIZONTAL, MotionAxis.AUTO_ONLY -> 0f
+            }
+
+            val combinedX = (sensorX + scrollShift * 0.30f).coerceIn(-1f, 1f)
+            val combinedY = sensorY.coerceIn(-1f, 1f)
+
+            val bmp = cachedPhotoBitmap
+            if (bmp == null || bmp.isRecycled) {
+                drawFallbackGradient(canvas, w, h, combinedX, combinedY)
+                return
+            }
+
+            when (config.effect) {
+                ParallaxEffect.GYRO_DEPTH -> {
+                    drawParallaxPhoto(
+                        canvas = canvas,
+                        bitmap = bmp,
+                        viewW = w,
+                        viewH = h,
+                        tiltX = combinedX,
+                        tiltY = combinedY,
+                        overscanExtra = 0.14f * strength,
+                        zoomPulse = 1f,
+                    )
                 }
-                LiveWallpaperMode.DEPTH_CINEMATIC -> {
-                    val bmp = cachedPhotoBitmap
-                    if (bmp != null && !bmp.isRecycled) {
-                        drawCinematicDepthPhoto(canvas, bmp, w, h, combinedX, combinedY, strength)
-                    } else {
-                        drawMeshFrame(canvas, w, h, config.parsedColors(), combinedX, combinedY)
-                    }
+                ParallaxEffect.CINEMATIC_3D -> {
+                    val pulse = 1.0f + (0.045f * strength) * (sin(phaseSeconds * 0.72f) * 0.5f + 0.5f)
+                    drawParallaxPhoto(
+                        canvas = canvas,
+                        bitmap = bmp,
+                        viewW = w,
+                        viewH = h,
+                        tiltX = (combinedX + 0.16f * sin(phaseSeconds * 0.45f)).coerceIn(-1f, 1f),
+                        tiltY = (combinedY + 0.12f * cos(phaseSeconds * 0.38f)).coerceIn(-1f, 1f),
+                        overscanExtra = 0.18f * strength,
+                        zoomPulse = pulse,
+                    )
+                    drawCinematicOverlay(canvas, w, h, combinedX, combinedY, config.overlayIntensity)
                 }
-                LiveWallpaperMode.HOLO_PRISM -> {
-                    val bmp = cachedPhotoBitmap
-                    if (bmp != null && !bmp.isRecycled) {
-                        drawHoloPrismPhoto(canvas, bmp, w, h, combinedX, combinedY, strength)
-                    } else {
-                        drawHoloPrismFrame(canvas, w, h, config.parsedColors(), combinedX, combinedY)
-                    }
+                ParallaxEffect.HOLO_PRISM -> {
+                    drawParallaxPhoto(
+                        canvas = canvas,
+                        bitmap = bmp,
+                        viewW = w,
+                        viewH = h,
+                        tiltX = combinedX,
+                        tiltY = combinedY,
+                        overscanExtra = 0.15f * strength,
+                        zoomPulse = 1f + 0.018f * strength * sin(phaseSeconds * 0.9f),
+                    )
+                    drawHoloPrismOverlay(canvas, w, h, combinedX, combinedY, config.overlayIntensity)
                 }
-                LiveWallpaperMode.GLITCH_WAVE -> {
-                    val bmp = cachedPhotoBitmap
-                    if (bmp != null && !bmp.isRecycled) {
-                        drawGlitchWavePhoto(canvas, bmp, w, h, combinedX, combinedY, strength)
-                    } else {
-                        drawSolarHaloFrame(canvas, w, h, config.parsedColors(), combinedX, combinedY)
-                    }
+                ParallaxEffect.SOFT_DRIFT -> {
+                    val driftX = sin(phaseSeconds * 0.36f) * 0.65f
+                    val driftY = cos(phaseSeconds * 0.27f) * 0.48f
+                    val blendedX = (driftX * 0.65f + combinedX * 0.55f).coerceIn(-1f, 1f)
+                    val blendedY = (driftY * 0.65f + combinedY * 0.55f).coerceIn(-1f, 1f)
+                    val driftZoom = 1.0f + (0.055f * strength) * (sin(phaseSeconds * 0.31f + 1.1f) * 0.5f + 0.5f)
+                    drawParallaxPhoto(
+                        canvas = canvas,
+                        bitmap = bmp,
+                        viewW = w,
+                        viewH = h,
+                        tiltX = blendedX,
+                        tiltY = blendedY,
+                        overscanExtra = 0.18f * strength,
+                        zoomPulse = driftZoom,
+                    )
                 }
-                LiveWallpaperMode.AURORA -> {
-                    drawAuroraFrame(canvas, w, h, config.parsedColors(), combinedX, combinedY)
-                }
-                LiveWallpaperMode.MESH_GRADIENT -> {
-                    drawMeshFrame(canvas, w, h, config.parsedColors(), combinedX, combinedY)
-                }
-                LiveWallpaperMode.SOLAR_HALO -> {
-                    drawSolarHaloFrame(canvas, w, h, config.parsedColors(), combinedX, combinedY)
+                ParallaxEffect.CHROMATIC_WAVE -> {
+                    val waveTiltX = (combinedX + 0.08f * sin(phaseSeconds * 1.4f)).coerceIn(-1f, 1f)
+                    drawParallaxPhoto(
+                        canvas = canvas,
+                        bitmap = bmp,
+                        viewW = w,
+                        viewH = h,
+                        tiltX = waveTiltX,
+                        tiltY = combinedY,
+                        overscanExtra = 0.15f * strength,
+                        zoomPulse = 1f,
+                    )
+                    drawChromaticWaveOverlay(canvas, w, h, combinedX, combinedY, config.overlayIntensity)
                 }
             }
-        }
-
-        private fun drawCinematicDepthPhoto(
-            canvas: Canvas,
-            bitmap: Bitmap,
-            viewW: Float,
-            viewH: Float,
-            tiltX: Float,
-            tiltY: Float,
-            strength: Float,
-        ) {
-            canvas.drawColor(Color.BLACK)
-            val bw = bitmap.width.toFloat().coerceAtLeast(1f)
-            val bh = bitmap.height.toFloat().coerceAtLeast(1f)
-
-            val pulse = 1.0f + 0.025f * sin(phaseSeconds * 0.8f)
-            val overscan = (1.06f + (0.12f * strength)) * pulse
-            val baseScale = max(viewW / bw, viewH / bh) * overscan
-
-            val drawnW = bw * baseScale
-            val drawnH = bh * baseScale
-            val maxShiftX = ((drawnW - viewW) * 0.55f).coerceAtLeast(0f)
-            val maxShiftY = ((drawnH - viewH) * 0.55f).coerceAtLeast(0f)
-
-            val left = (viewW - drawnW) * 0.5f + (tiltX * maxShiftX * 1.2f).coerceIn(-maxShiftX, maxShiftX)
-            val top = (viewH - drawnH) * 0.5f + (tiltY * maxShiftY * 1.2f).coerceIn(-maxShiftY, maxShiftY)
-
-            drawMatrix.reset()
-            drawMatrix.postScale(baseScale, baseScale)
-            drawMatrix.postTranslate(left, top)
-            canvas.drawBitmap(bitmap, drawMatrix, bitmapPaint)
-
-            val glowColor = withAlpha(0xFF5642E6.toInt(), 50)
-            glowPaint.shader = RadialGradient(
-                viewW * (0.5f + tiltX * 0.4f),
-                viewH * (0.3f + tiltY * 0.4f),
-                max(viewW, viewH) * 0.7f,
-                intArrayOf(glowColor, Color.TRANSPARENT),
-                floatArrayOf(0.2f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-            canvas.drawRect(0f, 0f, viewW, viewH, glowPaint)
-        }
-
-        private fun drawHoloPrismPhoto(
-            canvas: Canvas,
-            bitmap: Bitmap,
-            viewW: Float,
-            viewH: Float,
-            tiltX: Float,
-            tiltY: Float,
-            strength: Float,
-        ) {
-            drawParallaxPhoto(canvas, bitmap, viewW, viewH, tiltX, tiltY, strength)
-            val t = phaseSeconds * 1.2f
-            val px = tiltX * viewW * 0.2f
-            val py = tiltY * viewH * 0.2f
-            val irisColor = if ((sin(t) * 0.5f + 0.5f) > 0.5f) 0xFFFF6B81.toInt() else 0xFF12A89D.toInt()
-
-            glowPaint.shader = RadialGradient(
-                viewW * 0.5f + px,
-                viewH * 0.5f + py,
-                max(viewW, viewH) * 0.65f,
-                intArrayOf(withAlpha(irisColor, 75), withAlpha(0xFF5642E6.toInt(), 45), Color.TRANSPARENT),
-                floatArrayOf(0.15f, 0.6f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-            canvas.drawRect(0f, 0f, viewW, viewH, glowPaint)
-        }
-
-        private fun drawHoloPrismFrame(
-            canvas: Canvas,
-            w: Float,
-            h: Float,
-            colors: List<Int>,
-            tiltX: Float,
-            tiltY: Float,
-        ) {
-            val c0 = colors.getOrElse(0) { 0xFF080B14.toInt() }
-            val c1 = colors.getOrElse(1) { 0xFFFF6B81.toInt() }
-            val c2 = colors.getOrElse(2) { 0xFF12A89D.toInt() }
-
-            canvas.drawColor(c0)
-            val t = phaseSeconds * 0.9f
-            val cx = w * (0.5f + 0.25f * sin(t)) + tiltX * w * 0.1f
-            val cy = h * (0.5f + 0.25f * cos(t * 0.8f)) + tiltY * h * 0.1f
-
-            glowPaint.shader = RadialGradient(
-                cx, cy, max(w, h) * 0.75f,
-                intArrayOf(withAlpha(c1, 130), withAlpha(c2, 100), Color.TRANSPARENT),
-                floatArrayOf(0.2f, 0.6f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-            canvas.drawRect(0f, 0f, w, h, glowPaint)
-        }
-
-        private fun drawGlitchWavePhoto(
-            canvas: Canvas,
-            bitmap: Bitmap,
-            viewW: Float,
-            viewH: Float,
-            tiltX: Float,
-            tiltY: Float,
-            strength: Float,
-        ) {
-            drawParallaxPhoto(canvas, bitmap, viewW, viewH, tiltX, tiltY, strength)
-            val scanY = (phaseSeconds * 140f) % viewH
-            bgPaint.shader = null
-            bgPaint.color = withAlpha(0xFF12A89D.toInt(), 65)
-            canvas.drawRect(0f, scanY, viewW, scanY + 3f, bgPaint)
         }
 
         private fun drawParallaxPhoto(
@@ -665,14 +609,15 @@ class TintaLiveWallpaperService : WallpaperService() {
             viewH: Float,
             tiltX: Float,
             tiltY: Float,
-            strength: Float,
+            overscanExtra: Float,
+            zoomPulse: Float,
         ) {
             canvas.drawColor(Color.BLACK)
             val bw = bitmap.width.toFloat().coerceAtLeast(1f)
             val bh = bitmap.height.toFloat().coerceAtLeast(1f)
 
-            // Overscan strictly covers max translation so black borders never appear
-            val overscan = 1.0f + (0.08f * strength.coerceIn(0.15f, 1f)) + 0.03f
+            // Guarantee enough overscan to strictly prevent black edges at full tilt
+            val overscan = (1.03f + overscanExtra) * zoomPulse
             val baseScale = max(viewW / bw, viewH / bh) * overscan
 
             val drawnW = bw * baseScale
@@ -689,160 +634,163 @@ class TintaLiveWallpaperService : WallpaperService() {
             canvas.drawBitmap(bitmap, drawMatrix, bitmapPaint)
         }
 
-        private fun drawAuroraFrame(
+        private fun drawCinematicOverlay(
             canvas: Canvas,
             w: Float,
             h: Float,
-            colors: List<Int>,
             tiltX: Float,
             tiltY: Float,
+            intensity: Float,
         ) {
-            val c0 = colors.getOrElse(0) { 0xFF070A12.toInt() }
-            val c1 = colors.getOrElse(1) { 0xFF5642E6.toInt() }
-            val c2 = colors.getOrElse(2) { 0xFF12A89D.toInt() }
-            val c3 = colors.getOrElse(3) { 0xFFE06C4F.toInt() }
+            val alpha = intensity.coerceIn(0f, 1f)
+            if (alpha < 0.01f) return
 
-            bgPaint.shader = LinearGradient(0f, 0f, w * 0.2f, h, c0, darken(c0, 0.35f), Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, 0f, w, h, bgPaint)
-
-            val t = phaseSeconds * 0.45f
-            val px = tiltX * w * 0.08f
-            val py = tiltY * h * 0.05f
-
-            val ribColors = intArrayOf(c1, c2, c3)
-            for (i in ribColors.indices) {
-                val baseY = h * (0.28f + i * 0.17f) + py * (i + 1) * 0.45f
-                val amp = h * (0.045f + i * 0.012f)
-                val phase = t + i * 1.9f
-                val color = ribColors[i]
-
-                // Soft glowing band above the wave
-                glowPaint.shader = RadialGradient(
-                    w * (0.5f + 0.32f * sin(phase * 0.6f)) + px,
-                    baseY,
-                    max(w, h) * 0.56f,
-                    withAlpha(color, 135),
-                    Color.TRANSPARENT,
-                    Shader.TileMode.CLAMP,
-                )
-                canvas.drawRect(0f, 0f, w, h, glowPaint)
-
-                wavePath.reset()
-                wavePath.moveTo(0f, h)
-                val steps = 16
-                for (s in 0..steps) {
-                    val frac = s.toFloat() / steps
-                    val x = frac * w
-                    val y = baseY +
-                        sin(frac * PI.toFloat() * 2f + phase) * amp +
-                        cos(frac * PI.toFloat() * 3f - phase * 0.6f) * (amp * 0.35f)
-                    wavePath.lineTo(x, y)
-                }
-                wavePath.lineTo(w, h)
-                wavePath.close()
-
-                wavePaint.shader = LinearGradient(
-                    0f, baseY - amp, 0f, h,
-                    withAlpha(color, 95),
-                    Color.TRANSPARENT,
-                    Shader.TileMode.CLAMP,
-                )
-                canvas.drawPath(wavePath, wavePaint)
-            }
-        }
-
-        private fun drawMeshFrame(
-            canvas: Canvas,
-            w: Float,
-            h: Float,
-            colors: List<Int>,
-            tiltX: Float,
-            tiltY: Float,
-        ) {
-            val base = colors.firstOrNull() ?: 0xFF0E0D18.toInt()
-            canvas.drawColor(base)
-
-            val t = phaseSeconds * 0.38f
-            val maxDim = max(w, h)
-            val centers = arrayOf(
-                floatArrayOf(0.25f + 0.22f * sin(t), 0.28f + 0.16f * cos(t * 0.8f)),
-                floatArrayOf(0.78f + 0.18f * cos(t * 0.9f), 0.42f + 0.20f * sin(t * 0.7f)),
-                floatArrayOf(0.45f + 0.24f * sin(t * 0.6f + 2.1f), 0.76f + 0.14f * cos(t * 1.1f)),
-                floatArrayOf(0.18f + 0.20f * cos(t * 0.7f + 4.0f), 0.72f + 0.15f * sin(t * 0.9f)),
-            )
-
-            for (i in centers.indices) {
-                val color = colors[i % colors.size]
-                val cx = centers[i][0] * w + tiltX * w * (0.05f + i * 0.015f)
-                val cy = centers[i][1] * h + tiltY * h * (0.04f + i * 0.01f)
-                val radius = maxDim * (0.62f + 0.08f * sin(t + i))
-                glowPaint.shader = RadialGradient(
-                    cx, cy, radius,
-                    intArrayOf(withAlpha(color, 210), withAlpha(color, 95), Color.TRANSPARENT),
-                    floatArrayOf(0f, 0.48f, 1f),
-                    Shader.TileMode.CLAMP,
-                )
-                canvas.drawRect(0f, 0f, w, h, glowPaint)
-            }
-        }
-
-        private fun drawSolarHaloFrame(
-            canvas: Canvas,
-            w: Float,
-            h: Float,
-            colors: List<Int>,
-            tiltX: Float,
-            tiltY: Float,
-        ) {
-            val bg = darken(colors.getOrElse(0) { 0xFF06060A.toInt() }, 0.35f)
-            val primary = colors.getOrElse(1) { 0xFF5642E6.toInt() }
-            val secondary = colors.getOrElse(2) { 0xFFE06C4F.toInt() }
-            val accent = colors.getOrElse(3) { 0xFF12A89D.toInt() }
-
-            canvas.drawColor(bg)
-
-            val t = phaseSeconds * 0.5f
-            val orbRadius = minOf(w, h) * 0.30f
-            val cx = w * 0.5f + tiltX * w * 0.07f + sin(t * 0.4f) * w * 0.02f
-            val cy = h * 0.48f + tiltY * h * 0.05f + cos(t * 0.35f) * h * 0.018f
-
-            // Outer ambient halo
+            // Soft directional warm/cool atmospheric bloom
+            val lightX = w * (0.5f + tiltX * 0.35f + 0.16f * sin(phaseSeconds * 0.55f))
+            val lightY = h * (0.28f + tiltY * 0.25f + 0.08f * cos(phaseSeconds * 0.45f))
             glowPaint.shader = RadialGradient(
-                cx + cos(t) * orbRadius * 0.18f,
-                cy + sin(t) * orbRadius * 0.18f,
-                orbRadius * 2.4f,
-                intArrayOf(withAlpha(primary, 175), withAlpha(secondary, 95), Color.TRANSPARENT),
-                floatArrayOf(0.28f, 0.56f, 1f),
+                lightX,
+                lightY,
+                max(w, h) * 0.72f,
+                intArrayOf(
+                    withAlpha(0xFFFFD8A8.toInt(), (72 * alpha).toInt()),
+                    withAlpha(0xFF5642E6.toInt(), (44 * alpha).toInt()),
+                    Color.TRANSPARENT,
+                ),
+                floatArrayOf(0f, 0.48f, 1f),
                 Shader.TileMode.CLAMP,
             )
             canvas.drawRect(0f, 0f, w, h, glowPaint)
 
-            // Secondary drifting sheen
+            // Cinema depth vignette
             glowPaint.shader = RadialGradient(
-                cx - sin(t * 0.8f) * orbRadius * 0.55f,
-                cy + cos(t * 0.8f) * orbRadius * 0.45f,
-                orbRadius * 1.45f,
-                withAlpha(accent, 145),
+                w * 0.5f,
+                h * 0.5f,
+                max(w, h) * 0.72f,
+                intArrayOf(Color.TRANSPARENT, withAlpha(Color.BLACK, (125 * alpha).toInt())),
+                floatArrayOf(0.52f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(0f, 0f, w, h, glowPaint)
+        }
+
+        private fun drawHoloPrismOverlay(
+            canvas: Canvas,
+            w: Float,
+            h: Float,
+            tiltX: Float,
+            tiltY: Float,
+            intensity: Float,
+        ) {
+            val alpha = intensity.coerceIn(0f, 1f)
+            if (alpha < 0.01f) return
+
+            val t = phaseSeconds * 0.9f
+            val shiftX = tiltX * w * 0.32f + sin(t) * w * 0.18f
+            val shiftY = tiltY * h * 0.24f + cos(t * 0.8f) * h * 0.14f
+
+            // Diagonal iridescent prism sweep
+            glowPaint.shader = LinearGradient(
+                shiftX - w * 0.3f,
+                shiftY,
+                shiftX + w * 1.1f,
+                shiftY + h * 0.85f,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    withAlpha(0xFF5642E6.toInt(), (92 * alpha).toInt()),
+                    withAlpha(0xFF12D6C5.toInt(), (98 * alpha).toInt()),
+                    withAlpha(0xFFFF7EB3.toInt(), (88 * alpha).toInt()),
+                    Color.TRANSPARENT,
+                ),
+                floatArrayOf(0f, 0.28f, 0.52f, 0.74f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(0f, 0f, w, h, glowPaint)
+
+            // Secondary specular flare tied closely to tilt angle
+            glowPaint.shader = RadialGradient(
+                w * (0.5f - tiltX * 0.42f),
+                h * (0.38f - tiltY * 0.32f),
+                max(w, h) * 0.52f,
+                intArrayOf(
+                    withAlpha(Color.WHITE, (68 * alpha).toInt()),
+                    Color.TRANSPARENT,
+                ),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(0f, 0f, w, h, glowPaint)
+        }
+
+        private fun drawChromaticWaveOverlay(
+            canvas: Canvas,
+            w: Float,
+            h: Float,
+            tiltX: Float,
+            tiltY: Float,
+            intensity: Float,
+        ) {
+            val alpha = intensity.coerceIn(0f, 1f)
+            if (alpha < 0.01f) return
+
+            // Smooth traveling light band
+            val bandCenterY = ((phaseSeconds * 0.18f) % 1.4f - 0.2f) * h + tiltY * h * 0.08f
+            val bandHalfH = h * 0.14f
+            bandPaint.shader = LinearGradient(
+                0f,
+                bandCenterY - bandHalfH,
+                0f,
+                bandCenterY + bandHalfH,
+                intArrayOf(
+                    Color.TRANSPARENT,
+                    withAlpha(0xFF12D6C5.toInt(), (86 * alpha).toInt()),
+                    withAlpha(0xFFFF6B81.toInt(), (72 * alpha).toInt()),
+                    Color.TRANSPARENT,
+                ),
+                floatArrayOf(0f, 0.45f, 0.6f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(0f, (bandCenterY - bandHalfH).coerceAtLeast(0f), w, (bandCenterY + bandHalfH).coerceAtMost(h), bandPaint)
+
+            // Dual subtle chromatic edge tints shifting gently with tilt
+            val shift = (tiltX * 0.5f + 0.5f).coerceIn(0f, 1f)
+            bandPaint.shader = null
+            bandPaint.color = withAlpha(0xFF12D6C5.toInt(), (110 * alpha * (0.4f + 0.6f * shift)).toInt())
+            val y1 = (phaseSeconds * 110f) % h
+            canvas.drawRect(0f, y1, w, y1 + 3f, bandPaint)
+
+            bandPaint.color = withAlpha(0xFFFF6B81.toInt(), (95 * alpha * (0.4f + 0.6f * (1f - shift))).toInt())
+            val y2 = ((phaseSeconds * 78f) + h * 0.48f) % h
+            canvas.drawRect(0f, y2, w, y2 + 2f, bandPaint)
+        }
+
+        private fun drawFallbackGradient(
+            canvas: Canvas,
+            w: Float,
+            h: Float,
+            tiltX: Float,
+            tiltY: Float,
+        ) {
+            bgPaint.shader = LinearGradient(
+                0f, 0f, w, h,
+                0xFF0A0B14.toInt(),
+                0xFF1D1A38.toInt(),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(0f, 0f, w, h, bgPaint)
+            glowPaint.shader = RadialGradient(
+                w * (0.5f + tiltX * 0.2f),
+                h * (0.45f + tiltY * 0.2f),
+                max(w, h) * 0.65f,
+                withAlpha(0xFF5642E6.toInt(), 120),
                 Color.TRANSPARENT,
                 Shader.TileMode.CLAMP,
             )
-            canvas.drawCircle(cx, cy, orbRadius * 1.45f, glowPaint)
-
-            // Crisp obsidian eclipse core
-            bgPaint.shader = null
-            bgPaint.color = Color.rgb(6, 6, 10)
-            canvas.drawCircle(cx, cy, orbRadius * 0.90f, bgPaint)
+            canvas.drawRect(0f, 0f, w, h, glowPaint)
         }
 
         private fun ensurePhotoLoadedOnRenderThread(config: LiveWallpaperConfig) {
-            if (config.mode != LiveWallpaperMode.PARALLAX_PHOTO) {
-                if (cachedPhotoBitmap != null) {
-                    releaseCachedBitmap()
-                }
-                return
-            }
-
-            val key = "${config.photoLocalPath.orEmpty()}|${config.photoDrawableRes ?: 0}"
+            val key = config.photoCacheKey
             if (key == cachedPhotoKey && cachedPhotoBitmap != null && !cachedPhotoBitmap!!.isRecycled) {
                 return
             }
@@ -853,17 +801,18 @@ class TintaLiveWallpaperService : WallpaperService() {
             val decoded = try {
                 when {
                     !config.photoLocalPath.isNullOrBlank() -> decodeSampledFile(config.photoLocalPath)
-                    config.photoDrawableRes != null -> decodeSampledResource(config.photoDrawableRes)
+                    config.photoDrawableRes != null && config.photoDrawableRes != 0 ->
+                        decodeSampledResource(config.photoDrawableRes)
                     else -> {
                         val fallbackRes = CuratedCatalog.starterWallpapers.firstOrNull()?.drawableRes
                         fallbackRes?.let { decodeSampledResource(it) }
                     }
                 }
             } catch (oom: OutOfMemoryError) {
-                Log.e(TAG, "OOM decoding parallax photo, falling back to Aurora", oom)
+                Log.e(TAG, "OOM decoding live wallpaper photo", oom)
                 null
             } catch (t: Throwable) {
-                Log.w(TAG, "Failed decoding parallax photo, falling back to Aurora", t)
+                Log.w(TAG, "Failed decoding live wallpaper photo", t)
                 null
             }
             cachedPhotoBitmap = decoded
@@ -910,15 +859,16 @@ class TintaLiveWallpaperService : WallpaperService() {
 
         private fun withAlpha(color: Int, alpha: Int): Int =
             Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
-
-        private fun darken(color: Int, factor: Float): Int = Color.rgb(
-            (Color.red(color) * factor).toInt().coerceIn(0, 255),
-            (Color.green(color) * factor).toInt().coerceIn(0, 255),
-            (Color.blue(color) * factor).toInt().coerceIn(0, 255),
-        )
     }
 
     companion object {
+        fun isAlreadyActive(context: Context): Boolean = runCatching {
+            val wm = WallpaperManager.getInstance(context)
+            val info = wm.wallpaperInfo ?: return@runCatching false
+            info.packageName == context.packageName &&
+                info.serviceName == TintaLiveWallpaperService::class.java.name
+        }.getOrDefault(false)
+
         fun launchLiveWallpaperPicker(context: Context): Result<Unit> = runCatching {
             val component = ComponentName(context, TintaLiveWallpaperService::class.java)
             val directIntent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {

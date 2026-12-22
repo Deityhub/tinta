@@ -35,7 +35,6 @@ import com.example.data.ErrorContext
 import com.example.data.ExportAspectSize
 import com.example.data.ExtractedPalette
 import com.example.data.LiveWallpaperConfig
-import com.example.data.LiveWallpaperMode
 import com.example.data.LiveWallpaperPreferencesRepository
 import com.example.data.LocalBackupManager
 import com.example.data.NegativePromptPreset
@@ -203,6 +202,9 @@ class PrismWallViewModel(
 
     private val _isRotatingNow = MutableStateFlow(false)
     val isRotatingNow: StateFlow<Boolean> = _isRotatingNow.asStateFlow()
+
+    private val _isApplyingLiveWallpaper = MutableStateFlow(false)
+    val isApplyingLiveWallpaper: StateFlow<Boolean> = _isApplyingLiveWallpaper.asStateFlow()
 
     private val _selectedTab = MutableStateFlow(AppTab.CREATE)
     val selectedTab: StateFlow<AppTab> = _selectedTab.asStateFlow()
@@ -1328,32 +1330,53 @@ class PrismWallViewModel(
         _events.tryEmit(UiEvent.ShowMessage("Loaded preset \"${config.deriveTitle()}\""))
     }
 
-    fun saveAndLaunchLiveWallpaper(config: LiveWallpaperConfig) {
+    fun applyLiveWallpaperFromPreview(
+        item: WallpaperItem,
+        editParams: WallpaperEditParams,
+        config: LiveWallpaperConfig,
+        openSystemPicker: Boolean,
+        onComplete: () -> Unit,
+    ) {
+        if (_isApplyingLiveWallpaper.value) return
         viewModelScope.launch {
-            runCatching {
-                liveWallpaperPreferences.saveConfig(config)
-            }.onSuccess {
-                TintaLiveWallpaperService.launchLiveWallpaperPicker(appContext).onFailure { err ->
-                    emitThrowableError(err, "Couldn't open the live wallpaper preview on this device.")
-                }
-            }.onFailure { err ->
-                emitThrowableError(err, "Couldn't save live wallpaper settings.")
+            _isApplyingLiveWallpaper.value = true
+            val version = System.currentTimeMillis()
+            val result = runCatching {
+                val (resolvedPath, resolvedRes) = deviceHelper.prepareLiveWallpaperSource(
+                    item = item,
+                    editParams = editParams,
+                    version = version,
+                )
+                val finalConfig = config.copy(
+                    photoWallpaperId = item.id,
+                    photoLocalPath = resolvedPath,
+                    photoDrawableRes = resolvedRes,
+                    photoTitle = item.title,
+                    photoVersion = version,
+                )
+                liveWallpaperPreferences.saveConfig(finalConfig)
+                finalConfig
             }
-        }
-    }
-
-    fun setItemAsLiveParallax(item: WallpaperItem) {
-        viewModelScope.launch {
-            val current = liveWallpaperPreferences.getConfig()
-            val updated = current.copy(
-                mode = LiveWallpaperMode.PARALLAX_PHOTO,
-                photoWallpaperId = item.id,
-                photoLocalPath = item.localPath,
-                photoDrawableRes = item.drawableRes,
-                photoTitle = item.title,
-                parallaxEnabled = true,
+            _isApplyingLiveWallpaper.value = false
+            result.fold(
+                onSuccess = {
+                    onComplete()
+                    if (openSystemPicker) {
+                        TintaLiveWallpaperService.launchLiveWallpaperPicker(appContext).onFailure { err ->
+                            emitThrowableError(err, "Couldn't open the live wallpaper preview on this device.")
+                        }
+                    } else {
+                        _events.tryEmit(
+                            UiEvent.ShowMessage(
+                                "Live wallpaper updated to \"${item.title}\" (${config.effect.label})",
+                            ),
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    emitThrowableError(err, "Couldn't prepare live wallpaper. Please try again.", ErrorContext.MEDIA_IO)
+                },
             )
-            saveAndLaunchLiveWallpaper(updated)
         }
     }
 

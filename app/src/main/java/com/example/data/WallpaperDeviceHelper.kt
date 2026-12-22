@@ -57,6 +57,9 @@ class WallpaperDeviceHelper(private val context: Context) {
     val widgetPreviewFile: File
         get() = File(context.filesDir, "widget_current.png")
 
+    val liveWallpaperDir: File
+        get() = File(context.filesDir, "live_wallpaper").apply { if (!exists()) mkdirs() }
+
     suspend fun loadBitmapFromUri(uri: Uri): Result<Bitmap> = withContext(Dispatchers.IO) {
         runCatching {
             val resolver = context.contentResolver
@@ -255,6 +258,64 @@ class WallpaperDeviceHelper(private val context: Context) {
         val targetW = metrics.widthPixels.coerceAtLeast(1080)
         val targetH = metrics.heightPixels.coerceAtLeast(1920)
         processBitmapForWallpaper(source, targetW, targetH, editParams)
+    }
+
+    /**
+     * Ensures the live wallpaper service always has a durable, readable image source matching
+     * the exact wallpaper opened in preview (including any edits when modified).
+     */
+    suspend fun prepareLiveWallpaperSource(
+        item: WallpaperItem,
+        editParams: WallpaperEditParams,
+        version: Long,
+    ): Pair<String?, Int?> = withContext(Dispatchers.IO) {
+        if (!editParams.isModified) {
+            if (!item.localPath.isNullOrBlank()) {
+                val srcFile = File(item.localPath)
+                if (srcFile.exists() && srcFile.canRead() && srcFile.length() > 0L) {
+                    // If the file sits in cacheDir, copy to durable liveWallpaperDir so OS cleanup never breaks it
+                    val isVolatileCache = runCatching {
+                        srcFile.canonicalPath.startsWith(context.cacheDir.canonicalPath)
+                    }.getOrDefault(false)
+                    if (!isVolatileCache) {
+                        return@withContext item.localPath to null
+                    }
+                    val target = File(liveWallpaperDir, "live_active_$version.png")
+                    srcFile.copyTo(target, overwrite = true)
+                    pruneOldLiveSnapshots(keepFile = target)
+                    return@withContext target.absolutePath to null
+                }
+            }
+            if (item.drawableRes != null && item.drawableRes != 0) {
+                return@withContext null to item.drawableRes
+            }
+        }
+
+        val rendered = renderEditedBitmap(item, editParams)
+        val target = File(liveWallpaperDir, "live_active_$version.png")
+        try {
+            FileOutputStream(target).use { out ->
+                if (!rendered.compress(Bitmap.CompressFormat.PNG, 95, out)) {
+                    throw IOException("Failed to save live wallpaper snapshot.")
+                }
+            }
+        } finally {
+            if (!rendered.isRecycled) {
+                rendered.recycle()
+            }
+        }
+        pruneOldLiveSnapshots(keepFile = target)
+        target.absolutePath to null
+    }
+
+    private fun pruneOldLiveSnapshots(keepFile: File) {
+        runCatching {
+            liveWallpaperDir.listFiles()?.forEach { file ->
+                if (file.isFile && file.absolutePath != keepFile.absolutePath) {
+                    file.delete()
+                }
+            }
+        }
     }
 
     suspend fun downloadToGallery(

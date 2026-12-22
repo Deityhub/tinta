@@ -29,4 +29,38 @@ class ExampleUnitTest {
     assertTrue(ProceduralPattern.PRISM_RIBBON in ProceduralPattern.entries)
     assertTrue(ProceduralPattern.TOPO_CONTOUR in ProceduralPattern.entries)
   }
+
+  @Test
+  fun liveParallax_modelsAndLegacyMigrationWork() {
+    assertEquals(
+      com.example.data.ParallaxEffect.GYRO_DEPTH,
+      com.example.data.ParallaxEffect.fromStored("PARALLAX_PHOTO"),
+    )
+    assertEquals(
+      com.example.data.ParallaxEffect.CINEMATIC_3D,
+      com.example.data.ParallaxEffect.fromStored("DEPTH_CINEMATIC"),
+    )
+    assertEquals(
+      com.example.data.ParallaxEffect.CHROMATIC_WAVE,
+      com.example.data.ParallaxEffect.fromStored("GLITCH_WAVE"),
+    )
+    assertEquals(
+      com.example.data.MotionAxis.HORIZONTAL,
+      com.example.data.MotionAxis.fromStored("HORIZONTAL"),
+    )
+    assertEquals(
+      com.example.data.MotionAxis.BOTH,
+      com.example.data.MotionAxis.fromStored("UNKNOWN"),
+    )
+
+    val cfgA = com.example.data.LiveWallpaperConfig(
+      photoWallpaperId = "w1",
+      photoLocalPath = "/tmp/a.png",
+      photoVersion = 1L,
+    )
+    val cfgB = cfgA.copy(photoVersion = 2L)
+    assertNotEquals(cfgA.photoCacheKey, cfgB.photoCacheKey)
+    assertTrue(cfgA.hasPhotoSource)
+    assertFalse(com.example.data.LiveWallpaperConfig().hasPhotoSource)
+  }
 }

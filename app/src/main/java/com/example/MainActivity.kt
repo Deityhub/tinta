@@ -32,9 +32,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import com.example.data.CuratedCatalog
-import com.example.data.PromptMode
-import com.example.data.WallpaperItem
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DarkMode
@@ -101,7 +98,6 @@ import com.example.ui.components.AutoRotateSettingsSheet
 import com.example.ui.components.KromellControlHubSheet
 import com.example.ui.components.KromellSnackbarHost
 import com.example.ui.components.KromellSplashScreen
-import com.example.ui.components.LiveWallpaperSheet
 import com.example.ui.components.LocalDialogStyle
 import com.example.ui.components.PrismLogoMark
 import com.example.ui.components.StorageManagerSheet
@@ -242,7 +238,6 @@ private fun KromellApp(
     var showHistorySheet by remember { mutableStateOf(false) }
     var showAutoRotateSheet by remember { mutableStateOf(false) }
     var showStorageSheet by remember { mutableStateOf(false) }
-    var showLiveWallpaperSheet by remember { mutableStateOf(false) }
 
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val studioState by viewModel.studioState.collectAsStateWithLifecycle()
@@ -250,6 +245,7 @@ private fun KromellApp(
     val aiProviderConfig by viewModel.aiProviderConfig.collectAsStateWithLifecycle()
     val autoRotateConfig by viewModel.autoRotateConfig.collectAsStateWithLifecycle()
     val liveWallpaperConfig by viewModel.liveWallpaperConfig.collectAsStateWithLifecycle()
+    val isApplyingLiveWallpaper by viewModel.isApplyingLiveWallpaper.collectAsStateWithLifecycle()
     val isRotatingNow by viewModel.isRotatingNow.collectAsStateWithLifecycle()
     val exploreCatalog by viewModel.exploreCatalog.collectAsStateWithLifecycle()
     val exploreFilter by viewModel.exploreFilter.collectAsStateWithLifecycle()
@@ -480,7 +476,6 @@ private fun KromellApp(
                                     isExportingMultiSizes = isExportingMultiSizes,
                                     onImportDesignPreset = viewModel::importDesignPreset,
                                     onExportDesignMultipleSizes = viewModel::exportDesignMultipleSizes,
-                                    onOpenLiveFromDesign = { showLiveWallpaperSheet = true },
                                     onShowToast = { msg, err -> viewModel.emitToast(msg, err) },
                                 )
                                 AppTab.EXPLORE -> ExploreScreen(
@@ -578,7 +573,17 @@ private fun KromellApp(
                     viewModel.openSystemWallpaperPicker(item, editParams)
                 },
                 isExportingMultiSizes = isExportingMultiSizes,
-                onSetAsLiveParallax = { viewModel.setItemAsLiveParallax(item) },
+                liveWallpaperConfig = liveWallpaperConfig,
+                isApplyingLiveWallpaper = isApplyingLiveWallpaper,
+                onApplyLiveWallpaper = { editParams, config, openSystemPicker, onComplete ->
+                    viewModel.applyLiveWallpaperFromPreview(
+                        item = item,
+                        editParams = editParams,
+                        config = config,
+                        openSystemPicker = openSystemPicker,
+                        onComplete = onComplete,
+                    )
+                },
                 onExportMultipleSizes = { sizes, editParams ->
                     viewModel.exportWallpaperMultipleSizes(item, editParams, sizes)
                 },
@@ -616,11 +621,6 @@ private fun KromellApp(
             aiProviderConfig = aiProviderConfig,
             appliedHistoryCount = appliedHistory.size,
             storageStats = storageStats,
-            liveWallpaperModeLabel = liveWallpaperConfig.mode.label,
-            onOpenLiveWallpaper = {
-                showControlHubSheet = false
-                showLiveWallpaperSheet = true
-            },
             onOpenAutoRotate = {
                 showControlHubSheet = false
                 showAutoRotateSheet = true
@@ -639,27 +639,6 @@ private fun KromellApp(
                 showStorageSheet = true
             },
             onDismiss = { showControlHubSheet = false },
-        )
-    }
-
-    if (showLiveWallpaperSheet) {
-        val proceduralDefault = remember(studioState.procedural, studioState.selectedAspect, studioState.selectedResolution) {
-            WallpaperItem(
-                id = "procedural_current_${System.currentTimeMillis()}",
-                title = studioState.procedural.deriveTitle(),
-                prompt = "Procedural Design: ${studioState.procedural.pattern.label}",
-                style = studioState.procedural.pattern.label,
-                aspectRatio = studioState.selectedAspect.label,
-                resolution = studioState.selectedResolution.label,
-                drawableRes = CuratedCatalog.starterWallpapers.first().drawableRes,
-            )
-        }
-        LiveWallpaperSheet(
-            currentConfig = liveWallpaperConfig,
-            availableWallpapers = (creations + favorites + exploreCatalog).distinctBy { it.id },
-            defaultWallpaper = if (selectedTab == AppTab.CREATE && studioState.promptMode == PromptMode.PROCEDURAL) proceduralDefault else null,
-            onSaveAndApply = viewModel::saveAndLaunchLiveWallpaper,
-            onDismiss = { showLiveWallpaperSheet = false },
         )
     }
 
