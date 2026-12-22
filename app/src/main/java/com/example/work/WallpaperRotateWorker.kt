@@ -267,6 +267,7 @@ private suspend fun performWallpaperRotation(
             collectionDao = collectionDao,
             editConfigDao = editConfigDao,
             promptRecipeDao = db.promptRecipeDao(),
+            customEditorLookDao = db.customEditorLookDao(),
             deviceHelper = deviceHelper,
         )
         val promptToUse = config.dailyFreshPrompt.trim().ifBlank {

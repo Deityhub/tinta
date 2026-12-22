@@ -79,6 +79,7 @@ import com.example.data.ActiveWallpapersState
 import com.example.data.CollectionSummary
 import com.example.data.ColorFamily
 import com.example.data.WallpaperItem
+import com.example.data.WallpaperMood
 import com.example.data.WallpaperSortOrder
 import com.example.ui.components.KromellFilterPill
 import com.example.ui.components.KromellPopupDialog
@@ -107,12 +108,15 @@ fun FavoritesScreen(
     searchQuery: String,
     sortOrder: WallpaperSortOrder,
     selectedColorFilter: ColorFamily = ColorFamily.ALL,
+    selectedMoodFilter: WallpaperMood = WallpaperMood.ALL,
     isImportingPhoto: Boolean = false,
     activeWallpapers: ActiveWallpapersState,
     deletingItemId: String?,
     onSearchQueryChange: (String) -> Unit,
     onSortOrderChange: (WallpaperSortOrder) -> Unit,
     onColorFilterChange: (ColorFamily) -> Unit = {},
+    onMoodFilterChange: (WallpaperMood) -> Unit = {},
+    onClearFilters: () -> Unit = {},
     onImportPhoto: (Uri) -> Unit = {},
     onBatchFavorite: (List<WallpaperItem>) -> Unit = {},
     onBatchAddToCollection: (String, List<WallpaperItem>) -> Unit = { _, _ -> },
@@ -408,6 +412,37 @@ fun FavoritesScreen(
                                 )
                             }
                         }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            WallpaperMood.entries.forEach { mood ->
+                                KromellFilterPill(
+                                    selected = mood == selectedMoodFilter,
+                                    label = mood.label,
+                                    onClick = { onMoodFilterChange(mood) },
+                                    selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                    selectedContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    modifier = Modifier.testTag("library_mood_${mood.name.lowercase()}"),
+                                )
+                            }
+                            if (searchQuery.isNotBlank() ||
+                                selectedColorFilter != ColorFamily.ALL ||
+                                selectedMoodFilter != WallpaperMood.ALL
+                            ) {
+                                KromellFilterPill(
+                                    selected = false,
+                                    label = "Clear filters",
+                                    onClick = onClearFilters,
+                                    unselectedContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                                    unselectedContentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.testTag("library_clear_filters"),
+                                )
+                            }
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(4.dp))
@@ -436,7 +471,9 @@ fun FavoritesScreen(
                     FavoritesEmptyState(
                         filter = activeFilter,
                         isCollectionDetail = selectedCollection != null,
-                        hasSearch = searchQuery.isNotBlank(),
+                        hasSearch = searchQuery.isNotBlank() ||
+                            selectedColorFilter != ColorFamily.ALL ||
+                            selectedMoodFilter != WallpaperMood.ALL,
                         onNavigateToCreate = onNavigateToCreate,
                         onNavigateToExplore = onNavigateToExplore,
                     )

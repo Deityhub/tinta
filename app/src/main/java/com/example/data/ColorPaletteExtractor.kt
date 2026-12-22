@@ -16,9 +16,22 @@ enum class ColorFamily(val label: String, val swatchHex: Long) {
     NEUTRAL("Neutral", 0xFF8E9099),
 }
 
+enum class WallpaperMood(val label: String) {
+    ALL("All Moods"),
+    OLED_DARK("OLED Dark"),
+    CALM_MINIMAL("Calm"),
+    VIBRANT_BOLD("Vibrant"),
+    WARM_COZY("Warm"),
+    COOL_AIRY("Cool"),
+}
+
 data class ExtractedPalette(
     val dominantColors: List<Int> = emptyList(),
     val primaryFamily: ColorFamily = ColorFamily.NEUTRAL,
+    val averageLuminance: Float = 0.5f,
+    val averageSaturation: Float = 0.3f,
+    val darkRatio: Float = 0f,
+    val mood: WallpaperMood = WallpaperMood.CALM_MINIMAL,
 )
 
 object ColorPaletteExtractor {
@@ -35,6 +48,8 @@ object ColorPaletteExtractor {
         val bucketB = HashMap<Int, Long>()
 
         var darkPixels = 0
+        var lumSum = 0.0
+        var satSum = 0.0
         val hsv = FloatArray(3)
         var sumCool = 0
         var sumViolet = 0
@@ -52,10 +67,12 @@ object ColorPaletteExtractor {
             bucketG[key] = (bucketG[key] ?: 0L) + g
             bucketB[key] = (bucketB[key] ?: 0L) + b
 
+            lumSum += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
             Color.RGBToHSV(r, g, b, hsv)
             val hue = hsv[0]
             val sat = hsv[1]
             val value = hsv[2]
+            satSum += sat
             if (value < 0.22f) {
                 darkPixels++
             } else if (sat > 0.18f) {
@@ -86,8 +103,12 @@ object ColorPaletteExtractor {
         }
 
         val total = pixels.size.toFloat().coerceAtLeast(1f)
+        val darkRatio = (darkPixels / total).coerceIn(0f, 1f)
+        val avgLum = (lumSum / total).toFloat().coerceIn(0f, 1f)
+        val avgSat = (satSum / total).toFloat().coerceIn(0f, 1f)
+
         val family = when {
-            darkPixels / total > 0.56f -> ColorFamily.OLED
+            darkRatio > 0.56f -> ColorFamily.OLED
             maxOf(sumWarm, sumEmerald, sumCool, sumViolet) < (total * 0.08f).toInt() -> ColorFamily.NEUTRAL
             sumViolet >= maxOf(sumWarm, sumEmerald, sumCool) -> ColorFamily.VIOLET
             sumWarm >= maxOf(sumEmerald, sumCool) -> ColorFamily.WARM
@@ -95,7 +116,34 @@ object ColorPaletteExtractor {
             else -> ColorFamily.COOL
         }
 
-        ExtractedPalette(dominantColors = swatches, primaryFamily = family)
+        val mood = classifyMood(
+            darkRatio = darkRatio,
+            averageLuminance = avgLum,
+            averageSaturation = avgSat,
+            primaryFamily = family,
+        )
+
+        ExtractedPalette(
+            dominantColors = swatches,
+            primaryFamily = family,
+            averageLuminance = avgLum,
+            averageSaturation = avgSat,
+            darkRatio = darkRatio,
+            mood = mood,
+        )
+    }
+
+    fun classifyMood(
+        darkRatio: Float,
+        averageLuminance: Float,
+        averageSaturation: Float,
+        primaryFamily: ColorFamily,
+    ): WallpaperMood = when {
+        darkRatio >= 0.52f || averageLuminance <= 0.24f || primaryFamily == ColorFamily.OLED -> WallpaperMood.OLED_DARK
+        averageSaturation >= 0.48f -> WallpaperMood.VIBRANT_BOLD
+        primaryFamily == ColorFamily.WARM -> WallpaperMood.WARM_COZY
+        primaryFamily == ColorFamily.COOL || primaryFamily == ColorFamily.EMERALD -> WallpaperMood.COOL_AIRY
+        else -> WallpaperMood.CALM_MINIMAL
     }
 
     fun colorToHex(color: Int): String = String.format("#%06X", 0xFFFFFF and color)
@@ -103,13 +151,54 @@ object ColorPaletteExtractor {
     fun guessFamilyForCatalogItem(item: WallpaperItem): ColorFamily {
         val text = "${item.title} ${item.prompt} ${item.style}".lowercase()
         return when {
-            text.contains("oled") || text.contains("obsidian") || text.contains("eclipse") || text.contains("pitch-black") -> ColorFamily.OLED
-            text.contains("violet") || text.contains("nebula") || text.contains("indigo") || text.contains("plum") -> ColorFamily.VIOLET
-            text.contains("amber") || text.contains("sunset") || text.contains("coral") || text.contains("gold") || text.contains("alpenglow") || text.contains("dune") -> ColorFamily.WARM
+            text.contains("oled") || text.contains("obsidian") || text.contains("eclipse") || text.contains("pitch-black") || text.contains("midnight") -> ColorFamily.OLED
+            text.contains("violet") || text.contains("nebula") || text.contains("indigo") || text.contains("plum") || text.contains("lavender") -> ColorFamily.VIOLET
+            text.contains("amber") || text.contains("sunset") || text.contains("coral") || text.contains("gold") || text.contains("alpenglow") || text.contains("dune") || text.contains("peach") || text.contains("terracotta") -> ColorFamily.WARM
             text.contains("emerald") || text.contains("aurora") || text.contains("monstera") || text.contains("jade") || text.contains("cedar") || text.contains("botanical") || text.contains("sage") -> ColorFamily.EMERALD
-            text.contains("azure") || text.contains("cobalt") || text.contains("turquoise") || text.contains("cyan") || text.contains("glacier") || text.contains("arctic") -> ColorFamily.COOL
+            text.contains("azure") || text.contains("cobalt") || text.contains("turquoise") || text.contains("cyan") || text.contains("glacier") || text.contains("arctic") || text.contains("ocean") -> ColorFamily.COOL
             else -> ColorFamily.NEUTRAL
         }
+    }
+
+    fun guessMoodForCatalogItem(item: WallpaperItem): WallpaperMood {
+        val text = "${item.title} ${item.prompt} ${item.style}".lowercase()
+        return when {
+            text.contains("oled") || text.contains("obsidian") || text.contains("eclipse") || text.contains("starfield") || text.contains("midnight") || text.contains("night") -> WallpaperMood.OLED_DARK
+            text.contains("electric") || text.contains("vibrant") || text.contains("iridescent") || text.contains("neon") || text.contains("chromatic") || text.contains("aurora") -> WallpaperMood.VIBRANT_BOLD
+            text.contains("amber") || text.contains("golden") || text.contains("sunset") || text.contains("sunrise") || text.contains("alpenglow") || text.contains("dune") || text.contains("warm") || text.contains("coral") -> WallpaperMood.WARM_COZY
+            text.contains("mist") || text.contains("minimal") || text.contains("travertine") || text.contains("frosted") || text.contains("pearl") || text.contains("silk") || text.contains("serene") || text.contains("calm") -> WallpaperMood.CALM_MINIMAL
+            text.contains("azure") || text.contains("arctic") || text.contains("glacier") || text.contains("emerald") || text.contains("cyan") || text.contains("jade") -> WallpaperMood.COOL_AIRY
+            else -> WallpaperMood.CALM_MINIMAL
+        }
+    }
+
+    fun matchesColor(
+        item: WallpaperItem,
+        colorFilter: ColorFamily,
+        cachedPalette: ExtractedPalette?,
+    ): Boolean {
+        if (colorFilter == ColorFamily.ALL) return true
+        val family = cachedPalette?.primaryFamily ?: guessFamilyForCatalogItem(item)
+        return family == colorFilter
+    }
+
+    fun matchesMood(
+        item: WallpaperItem,
+        moodFilter: WallpaperMood,
+        cachedPalette: ExtractedPalette?,
+    ): Boolean {
+        if (moodFilter == WallpaperMood.ALL) return true
+        if (cachedPalette != null) {
+            return when (moodFilter) {
+                WallpaperMood.OLED_DARK -> cachedPalette.darkRatio >= 0.45f || cachedPalette.averageLuminance <= 0.28f || cachedPalette.primaryFamily == ColorFamily.OLED
+                WallpaperMood.CALM_MINIMAL -> cachedPalette.averageSaturation <= 0.36f && cachedPalette.darkRatio < 0.7f
+                WallpaperMood.VIBRANT_BOLD -> cachedPalette.averageSaturation >= 0.42f
+                WallpaperMood.WARM_COZY -> cachedPalette.primaryFamily == ColorFamily.WARM
+                WallpaperMood.COOL_AIRY -> cachedPalette.primaryFamily == ColorFamily.COOL || cachedPalette.primaryFamily == ColorFamily.EMERALD
+                WallpaperMood.ALL -> true
+            }
+        }
+        return guessMoodForCatalogItem(item) == moodFilter
     }
 
     private fun colorDistance(c1: Int, c2: Int): Int {

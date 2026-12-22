@@ -112,6 +112,36 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
     }
 }
 
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `wallpaper_edit_configs` ADD COLUMN `sharpness` REAL NOT NULL DEFAULT 0.0")
+        db.execSQL("ALTER TABLE `wallpaper_edit_configs` ADD COLUMN `deband` REAL NOT NULL DEFAULT 0.0")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `custom_editor_looks` (
+                `id` TEXT NOT NULL,
+                `name` TEXT NOT NULL,
+                `dimAlpha` REAL NOT NULL,
+                `blurRadius` INTEGER NOT NULL,
+                `brightness` REAL NOT NULL,
+                `contrast` REAL NOT NULL,
+                `saturation` REAL NOT NULL,
+                `warmth` REAL NOT NULL,
+                `vignette` REAL NOT NULL,
+                `grain` REAL NOT NULL,
+                `topScrimAlpha` REAL NOT NULL,
+                `bottomScrimAlpha` REAL NOT NULL,
+                `oledBlackBoost` REAL NOT NULL,
+                `sharpness` REAL NOT NULL,
+                `deband` REAL NOT NULL,
+                `createdAt` INTEGER NOT NULL,
+                PRIMARY KEY(`id`)
+            )
+            """.trimIndent(),
+        )
+    }
+}
+
 @Database(
     entities = [
         WallpaperEntity::class,
@@ -120,8 +150,9 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
         WallpaperCollectionCrossRef::class,
         WallpaperEditConfigEntity::class,
         PromptRecipeEntity::class,
+        CustomEditorLookEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class PrismWallDatabase : RoomDatabase() {
@@ -130,6 +161,7 @@ abstract class PrismWallDatabase : RoomDatabase() {
     abstract fun collectionDao(): CollectionDao
     abstract fun editConfigDao(): WallpaperEditConfigDao
     abstract fun promptRecipeDao(): PromptRecipeDao
+    abstract fun customEditorLookDao(): CustomEditorLookDao
 
     companion object {
         @Volatile
@@ -142,7 +174,7 @@ abstract class PrismWallDatabase : RoomDatabase() {
                     PrismWallDatabase::class.java,
                     "prismwall.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { instance = it }
             }

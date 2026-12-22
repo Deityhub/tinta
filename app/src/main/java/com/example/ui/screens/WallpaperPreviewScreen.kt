@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.filled.Gradient
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material.icons.outlined.Compare
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
@@ -84,6 +86,8 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.CollectionSummary
 import com.example.data.ColorPaletteExtractor
+import com.example.data.CustomEditorLook
+import com.example.data.EditorHistoryState
 import com.example.data.ExportAspectSize
 import com.example.data.ExtractedPalette
 import com.example.data.LiveWallpaperConfig
@@ -106,6 +110,7 @@ fun WallpaperPreviewScreen(
     savedEditConfig: WallpaperEditParams,
     extractedPalette: ExtractedPalette,
     collections: List<CollectionSummary>,
+    customLooks: List<CustomEditorLook> = emptyList(),
     isDownloading: Boolean,
     isApplying: Boolean,
     isSharing: Boolean,
@@ -117,6 +122,9 @@ fun WallpaperPreviewScreen(
     onDownload: (WallpaperEditParams) -> Unit,
     onSaveEditConfig: (WallpaperEditParams) -> Unit,
     onSaveEditedCopy: (WallpaperEditParams) -> Unit,
+    onSaveCustomLook: (String, WallpaperEditParams) -> Unit = { _, _ -> },
+    onDeleteCustomLook: (String) -> Unit = {},
+    onApplyLookToCollection: (String, String, CustomEditorLook) -> Unit = { _, _, _ -> },
     onApplyWallpaper: (WallpaperTarget, WallpaperEditParams) -> Unit,
     onOpenSystemWallpaperPicker: (WallpaperEditParams) -> Unit = {},
     isExportingMultiSizes: Boolean = false,
@@ -148,9 +156,30 @@ fun WallpaperPreviewScreen(
 
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var editParams by remember(item.id, savedEditConfig) { mutableStateOf(savedEditConfig) }
+    var editHistory by remember(item.id, savedEditConfig) { mutableStateOf(EditorHistoryState()) }
+    var isComparingOriginal by remember { mutableStateOf(false) }
+
+    val displayedParams = if (isComparingOriginal) WallpaperEditParams() else editParams
+
+    fun applyDiscreteEdit(next: WallpaperEditParams) {
+        editHistory = editHistory.push(previous = editParams, next = next)
+        editParams = next
+    }
 
     fun resetEdits() {
-        editParams = WallpaperEditParams()
+        applyDiscreteEdit(WallpaperEditParams())
+    }
+
+    fun performUndo() {
+        val (restored, nextHistory) = editHistory.undo(editParams)
+        editParams = restored
+        editHistory = nextHistory
+    }
+
+    fun performRedo() {
+        val (restored, nextHistory) = editHistory.redo(editParams)
+        editParams = restored
+        editHistory = nextHistory
     }
 
     val cdDownload = stringResource(R.string.cd_download)
@@ -183,17 +212,42 @@ fun WallpaperPreviewScreen(
                 indication = null,
             ) { chromeVisible = !chromeVisible },
     ) {
-        // Wallpaper image with unified preview pipeline (rotate/flip, tone, OLED, blur)
+        // Wallpaper image with unified preview pipeline (switches cleanly to untouched original while comparing)
         EditedWallpaperImage(
             item = item,
-            editParams = editParams,
+            editParams = displayedParams,
             contentDescription = item.title,
-            extraTranslationX = editParams.offsetXFraction * containerSize.width,
-            extraTranslationY = editParams.offsetYFraction * containerSize.height,
+            extraTranslationX = displayedParams.offsetXFraction * containerSize.width,
+            extraTranslationY = displayedParams.offsetYFraction * containerSize.height,
         )
 
         // Dim, top/bottom scrims, vignette & film grain matching export parameters 1:1
-        WallpaperEditOverlays(editParams = editParams)
+        WallpaperEditOverlays(editParams = displayedParams)
+
+        // Floating indicator while holding Before/After compare
+        AnimatedVisibility(
+            visible = isComparingOriginal,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 64.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.76f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.36f)),
+                modifier = Modifier.testTag("comparing_original_badge"),
+            ) {
+                Text(
+                    text = "ORIGINAL",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
+        }
 
         // Top Bar Chrome
         AnimatedVisibility(
@@ -328,47 +382,103 @@ fun WallpaperPreviewScreen(
                 AnimatedVisibility(visible = showAdjustPanel) {
                     WallpaperEditorPanel(
                         params = editParams,
+                        customLooks = customLooks,
+                        collections = collections,
+                        canUndo = editHistory.canUndo,
+                        canRedo = editHistory.canRedo,
                         isSavingCopy = isSavingCopy,
                         onParamsChange = { editParams = it },
+                        onDiscreteParamsChange = ::applyDiscreteEdit,
+                        onSliderDragStart = { editHistory = editHistory.beginGesture(editParams) },
+                        onSliderDragFinish = { editHistory = editHistory.commitGesture(editParams) },
+                        onUndo = ::performUndo,
+                        onRedo = ::performRedo,
+                        onSaveLook = { name -> onSaveCustomLook(name, editParams) },
+                        onDeleteLook = onDeleteCustomLook,
+                        onApplyLookToCollection = onApplyLookToCollection,
                         onSaveConfig = { onSaveEditConfig(editParams) },
                         onSaveCopy = { onSaveEditedCopy(editParams) },
                         onReset = { resetEdits() },
-                        modifier = Modifier.padding(bottom = 14.dp),
+                        modifier = Modifier.padding(bottom = 10.dp),
                     )
                 }
 
-                if (!showAdjustPanel && editParams.isModified) {
-                    Box(
+                if (editParams.isModified) {
+                    Row(
                         modifier = Modifier
-                            .align(Alignment.Start)
-                            .padding(bottom = 8.dp)
-                            .minimumInteractiveComponentSize()
-                            .clip(CircleShape)
-                            .clickable { resetEdits() }
-                            .testTag("reset_edits_pill"),
-                        contentAlignment = Alignment.CenterStart,
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = Color.White.copy(alpha = 0.18f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                            color = if (isComparingOriginal) Color.White else Color.White.copy(alpha = 0.18f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .pointerInput(Unit) {
+                                    detectTapGestures(
+                                        onPress = {
+                                            isComparingOriginal = true
+                                            try {
+                                                tryAwaitRelease()
+                                            } finally {
+                                                isComparingOriginal = false
+                                            }
+                                        },
+                                    )
+                                }
+                                .testTag("hold_compare_pill"),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Refresh,
-                                    contentDescription = null,
-                                    tint = Color.White,
+                                    imageVector = Icons.Outlined.Compare,
+                                    contentDescription = "Hold to compare original",
+                                    tint = if (isComparingOriginal) Color(0xFF13121A) else Color.White,
                                     modifier = Modifier.size(14.dp),
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Reset framing & edits",
+                                    text = if (isComparingOriginal) "Showing original" else "Hold to compare",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
+                                    color = if (isComparingOriginal) Color(0xFF13121A) else Color.White,
                                 )
+                            }
+                        }
+
+                        if (!showAdjustPanel) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .clickable { resetEdits() }
+                                    .testTag("reset_edits_pill"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Refresh,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Reset",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                    )
+                                }
                             }
                         }
                     }

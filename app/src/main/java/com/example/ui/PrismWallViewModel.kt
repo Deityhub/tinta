@@ -30,11 +30,13 @@ import com.example.data.CollectionSummary
 import com.example.data.ColorFamily
 import com.example.data.ColorPaletteExtractor
 import com.example.data.CuratedCatalog
+import com.example.data.CustomEditorLook
 import com.example.data.DialogStyle
 import com.example.data.ErrorContext
 import com.example.data.ExportAspectSize
 import com.example.data.ExtractedPalette
 import com.example.data.LiveWallpaperConfig
+import com.example.data.WallpaperMood
 import com.example.data.LiveWallpaperPreferencesRepository
 import com.example.data.LocalBackupManager
 import com.example.data.NegativePromptPreset
@@ -218,6 +220,9 @@ class PrismWallViewModel(
     private val _exploreColorFilter = MutableStateFlow(ColorFamily.ALL)
     val exploreColorFilter: StateFlow<ColorFamily> = _exploreColorFilter.asStateFlow()
 
+    private val _exploreMoodFilter = MutableStateFlow(WallpaperMood.ALL)
+    val exploreMoodFilter: StateFlow<WallpaperMood> = _exploreMoodFilter.asStateFlow()
+
     private val _exploreSearchQuery = MutableStateFlow("")
     val exploreSearchQuery: StateFlow<String> = _exploreSearchQuery.asStateFlow()
 
@@ -232,6 +237,11 @@ class PrismWallViewModel(
 
     private val _favoritesColorFilter = MutableStateFlow(ColorFamily.ALL)
     val favoritesColorFilter: StateFlow<ColorFamily> = _favoritesColorFilter.asStateFlow()
+
+    private val _favoritesMoodFilter = MutableStateFlow(WallpaperMood.ALL)
+    val favoritesMoodFilter: StateFlow<WallpaperMood> = _favoritesMoodFilter.asStateFlow()
+
+    private val _paletteCache = MutableStateFlow<Map<String, ExtractedPalette>>(emptyMap())
 
     private val _isImportingLibraryPhoto = MutableStateFlow(false)
     val isImportingLibraryPhoto: StateFlow<Boolean> = _isImportingLibraryPhoto.asStateFlow()
@@ -295,9 +305,22 @@ class PrismWallViewModel(
         viewModelScope.launch {
             runCatching { wallpaperRepository.ensureStarterRecipes() }
         }
+        viewModelScope.launch {
+            // Index real color/mood palettes for curated catalog and saved wallpapers in background
+            indexMissingPalettes(CuratedCatalog.starterWallpapers)
+            wallpaperRepository.allSavedFlow.collect { saved ->
+                indexMissingPalettes(saved)
+            }
+        }
     }
 
     val promptRecipes: StateFlow<List<PromptRecipe>> = wallpaperRepository.promptRecipesFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList(),
+    )
+
+    val customEditorLooks: StateFlow<List<CustomEditorLook>> = wallpaperRepository.customEditorLooksFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = emptyList(),
@@ -371,18 +394,43 @@ class PrismWallViewModel(
         initialValue = emptyList(),
     )
 
-    val filteredFavorites: StateFlow<List<WallpaperItem>> = combine(
-        favorites,
+    private data class CatalogFilterArgs(
+        val query: String,
+        val sort: WallpaperSortOrder,
+        val color: ColorFamily,
+        val mood: WallpaperMood,
+    )
+
+    private val favoritesFilterArgs = combine(
         _favoritesSearchQuery,
         _favoritesSortOrder,
         _favoritesColorFilter,
-    ) { items, query, sort, colorFilter ->
-        val colored = if (colorFilter == ColorFamily.ALL) {
-            items
-        } else {
-            items.filter { ColorPaletteExtractor.guessFamilyForCatalogItem(it) == colorFilter }
+        _favoritesMoodFilter,
+    ) { query, sort, color, mood ->
+        CatalogFilterArgs(query, sort, color, mood)
+    }
+
+    private val exploreFilterArgs = combine(
+        _exploreFilter,
+        _exploreColorFilter,
+        _exploreMoodFilter,
+        _exploreSearchQuery,
+        _exploreSortOrder,
+    ) { style, color, mood, query, sort ->
+        style to CatalogFilterArgs(query, sort, color, mood)
+    }
+
+    val filteredFavorites: StateFlow<List<WallpaperItem>> = combine(
+        favorites,
+        favoritesFilterArgs,
+        _paletteCache,
+    ) { items, args, palettes ->
+        val filtered = items.filter { item ->
+            val p = palettes[item.id]
+            ColorPaletteExtractor.matchesColor(item, args.color, p) &&
+                ColorPaletteExtractor.matchesMood(item, args.mood, p)
         }
-        applySearchAndSort(colored, query, sort)
+        applySearchAndSort(filtered, args.query, args.sort, palettes)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -391,16 +439,15 @@ class PrismWallViewModel(
 
     val filteredCreations: StateFlow<List<WallpaperItem>> = combine(
         creations,
-        _favoritesSearchQuery,
-        _favoritesSortOrder,
-        _favoritesColorFilter,
-    ) { items, query, sort, colorFilter ->
-        val colored = if (colorFilter == ColorFamily.ALL) {
-            items
-        } else {
-            items.filter { ColorPaletteExtractor.guessFamilyForCatalogItem(it) == colorFilter }
+        favoritesFilterArgs,
+        _paletteCache,
+    ) { items, args, palettes ->
+        val filtered = items.filter { item ->
+            val p = palettes[item.id]
+            ColorPaletteExtractor.matchesColor(item, args.color, p) &&
+                ColorPaletteExtractor.matchesMood(item, args.mood, p)
         }
-        applySearchAndSort(colored, query, sort)
+        applySearchAndSort(filtered, args.query, args.sort, palettes)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -409,11 +456,9 @@ class PrismWallViewModel(
 
     val exploreCatalog: StateFlow<List<WallpaperItem>> = combine(
         savedWallpapers,
-        _exploreFilter,
-        _exploreColorFilter,
-        _exploreSearchQuery,
-        _exploreSortOrder,
-    ) { saved, filter, colorFilter, query, sort ->
+        exploreFilterArgs,
+        _paletteCache,
+    ) { saved, (filter, args), palettes ->
         val savedById = saved.associateBy { it.id }
         val curatedMerged = CuratedCatalog.starterWallpapers.map { starter ->
             val match = savedById[starter.id]
@@ -426,12 +471,12 @@ class PrismWallViewModel(
         } else {
             combined.filter { it.style == filter.displayName }
         }
-        val colorFiltered = if (colorFilter == ColorFamily.ALL) {
-            styleFiltered
-        } else {
-            styleFiltered.filter { ColorPaletteExtractor.guessFamilyForCatalogItem(it) == colorFilter }
+        val visualFiltered = styleFiltered.filter { item ->
+            val p = palettes[item.id]
+            ColorPaletteExtractor.matchesColor(item, args.color, p) &&
+                ColorPaletteExtractor.matchesMood(item, args.mood, p)
         }
-        applySearchAndSort(colorFiltered, query, sort)
+        applySearchAndSort(visualFiltered, args.query, args.sort, palettes)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -442,10 +487,9 @@ class PrismWallViewModel(
         _selectedCollectionId,
         collections,
         savedWallpapers,
-        combine(_favoritesSearchQuery, _favoritesSortOrder, _favoritesColorFilter) { q, s, c ->
-            Triple(q, s, c)
-        },
-    ) { colId, cols, saved, (query, sort, colorFilter) ->
+        favoritesFilterArgs,
+        _paletteCache,
+    ) { colId, cols, saved, args, palettes ->
         if (colId == null) return@combine emptyList()
         val col = cols.firstOrNull { it.id == colId } ?: return@combine emptyList()
         val savedById = saved.associateBy { it.id }
@@ -455,12 +499,12 @@ class PrismWallViewModel(
         }
         val allItems = (saved.filter { it.isUserGenerated } + curatedMerged).associateBy { it.id }
         val members = col.wallpaperIds.mapNotNull { allItems[it] ?: savedById[it] }
-        val colored = if (colorFilter == ColorFamily.ALL) {
-            members
-        } else {
-            members.filter { ColorPaletteExtractor.guessFamilyForCatalogItem(it) == colorFilter }
+        val visualFiltered = members.filter { item ->
+            val p = palettes[item.id]
+            ColorPaletteExtractor.matchesColor(item, args.color, p) &&
+                ColorPaletteExtractor.matchesMood(item, args.mood, p)
         }
-        applySearchAndSort(colored, query, sort)
+        applySearchAndSort(visualFiltered, args.query, args.sort, palettes)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -1219,6 +1263,17 @@ class PrismWallViewModel(
         _exploreColorFilter.value = family
     }
 
+    fun setExploreMoodFilter(mood: WallpaperMood) {
+        _exploreMoodFilter.value = mood
+    }
+
+    fun clearExploreFilters() {
+        _exploreFilter.value = WallpaperStyle.ALL
+        _exploreColorFilter.value = ColorFamily.ALL
+        _exploreMoodFilter.value = WallpaperMood.ALL
+        _exploreSearchQuery.value = ""
+    }
+
     fun setExploreSearchQuery(query: String) {
         _exploreSearchQuery.value = query
     }
@@ -1237,6 +1292,16 @@ class PrismWallViewModel(
 
     fun setFavoritesColorFilter(color: ColorFamily) {
         _favoritesColorFilter.value = color
+    }
+
+    fun setFavoritesMoodFilter(mood: WallpaperMood) {
+        _favoritesMoodFilter.value = mood
+    }
+
+    fun clearFavoritesFilters() {
+        _favoritesSearchQuery.value = ""
+        _favoritesColorFilter.value = ColorFamily.ALL
+        _favoritesMoodFilter.value = WallpaperMood.ALL
     }
 
     fun importPhotoToLibrary(uri: Uri) {
@@ -1516,19 +1581,42 @@ class PrismWallViewModel(
         }
     }
 
+    private suspend fun indexMissingPalettes(items: List<WallpaperItem>) {
+        val existing = _paletteCache.value
+        val missing = items.filter { it.id !in existing && (!it.localPath.isNullOrBlank() || it.drawableRes != null) }
+        if (missing.isEmpty()) return
+        val extracted = mutableMapOf<String, ExtractedPalette>()
+        for (item in missing) {
+            deviceHelper.extractPalette(item).onSuccess { palette ->
+                extracted[item.id] = palette
+            }
+        }
+        if (extracted.isNotEmpty()) {
+            _paletteCache.update { it + extracted }
+        }
+    }
+
     private fun applySearchAndSort(
         items: List<WallpaperItem>,
         query: String,
         sort: WallpaperSortOrder,
+        palettes: Map<String, ExtractedPalette>,
     ): List<WallpaperItem> {
         val q = query.trim().lowercase()
         val searched = if (q.isEmpty()) {
             items
         } else {
             items.filter { item ->
+                val palette = palettes[item.id]
+                val colorLabel = (palette?.primaryFamily ?: ColorPaletteExtractor.guessFamilyForCatalogItem(item)).label.lowercase()
+                val moodLabel = (palette?.mood ?: ColorPaletteExtractor.guessMoodForCatalogItem(item)).label.lowercase()
                 item.title.lowercase().contains(q) ||
                     item.prompt.lowercase().contains(q) ||
-                    item.style.lowercase().contains(q)
+                    item.style.lowercase().contains(q) ||
+                    item.resolution.lowercase().contains(q) ||
+                    item.aspectRatio.lowercase().contains(q) ||
+                    colorLabel.contains(q) ||
+                    moodLabel.contains(q)
             }
         }
         return when (sort) {
@@ -1550,10 +1638,11 @@ class PrismWallViewModel(
     fun openPreview(item: WallpaperItem) {
         _previewFallbackItem.value = item
         _previewItemId.value = item.id
-        _previewPalette.value = ExtractedPalette()
+        _previewPalette.value = _paletteCache.value[item.id] ?: ExtractedPalette()
         paletteJob?.cancel()
         paletteJob = viewModelScope.launch {
             deviceHelper.extractPalette(item).onSuccess { palette ->
+                _paletteCache.update { it + (item.id to palette) }
                 if (_previewItemId.value == item.id) {
                     _previewPalette.value = palette
                 }
@@ -1871,6 +1960,39 @@ class PrismWallViewModel(
                 }
                 .onFailure { err ->
                     emitThrowableError(err, "Couldn't save your edits. Please try again.")
+                }
+        }
+    }
+
+    fun saveCustomEditorLook(name: String, params: WallpaperEditParams) {
+        viewModelScope.launch {
+            runCatching { wallpaperRepository.saveCustomEditorLook(name, params) }
+                .onSuccess { look ->
+                    _events.tryEmit(UiEvent.ShowMessage("Saved look \"${look.name}\""))
+                }
+                .onFailure { err ->
+                    emitThrowableError(err, "Couldn't save custom look. Please try again.")
+                }
+        }
+    }
+
+    fun deleteCustomEditorLook(id: String) {
+        viewModelScope.launch {
+            runCatching { wallpaperRepository.deleteCustomEditorLook(id) }
+                .onSuccess { _events.tryEmit(UiEvent.ShowMessage("Removed saved look")) }
+                .onFailure { err -> emitThrowableError(err, "Couldn't remove look.") }
+        }
+    }
+
+    fun applyCustomLookToCollection(collectionId: String, collectionName: String, look: CustomEditorLook) {
+        viewModelScope.launch {
+            runCatching { wallpaperRepository.applyCustomLookToCollection(collectionId, look) }
+                .onSuccess { count ->
+                    val label = if (count == 1) "1 wallpaper" else "$count wallpapers"
+                    _events.tryEmit(UiEvent.ShowMessage("Applied \"${look.name}\" to $label in $collectionName"))
+                }
+                .onFailure { err ->
+                    emitThrowableError(err, "Couldn't apply look to collection.")
                 }
         }
     }

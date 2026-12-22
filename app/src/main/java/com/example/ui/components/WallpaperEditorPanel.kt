@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,21 +20,32 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.CopyAll
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,10 +53,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.CollectionSummary
 import com.example.data.CropAlignment
+import com.example.data.CustomEditorLook
 import com.example.data.WallpaperEditParams
 import com.example.data.WallpaperFilterPreset
 import kotlin.math.roundToInt
@@ -55,32 +72,46 @@ private enum class EditorTab(val label: String) {
     FRAME("Frame"),
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WallpaperEditorPanel(
     params: WallpaperEditParams,
+    customLooks: List<CustomEditorLook>,
+    collections: List<CollectionSummary>,
+    canUndo: Boolean,
+    canRedo: Boolean,
     isSavingCopy: Boolean,
     onParamsChange: (WallpaperEditParams) -> Unit,
+    onDiscreteParamsChange: (WallpaperEditParams) -> Unit,
+    onSliderDragStart: () -> Unit,
+    onSliderDragFinish: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onSaveLook: (String) -> Unit,
+    onDeleteLook: (String) -> Unit,
+    onApplyLookToCollection: (String, String, CustomEditorLook) -> Unit,
     onSaveConfig: () -> Unit,
     onSaveCopy: () -> Unit,
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var activeTab by remember { mutableStateOf(EditorTab.PRESETS) }
+    var showSaveLookDialog by remember { mutableStateOf(false) }
+    var managingLook by remember { mutableStateOf<CustomEditorLook?>(null) }
 
     Surface(
         shape = RoundedCornerShape(26.dp),
-        color = Color.Black.copy(alpha = 0.78f),
+        color = Color.Black.copy(alpha = 0.80f),
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
         modifier = modifier
             .fillMaxWidth()
             .testTag("adjust_panel"),
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            // Header row: Reset + Save Config + Save Copy
+            // Header row: title + Undo/Redo + Reset + Save + Copy
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     text = "Editor",
@@ -88,25 +119,46 @@ fun WallpaperEditorPanel(
                     color = Color.White,
                     modifier = Modifier.weight(1f),
                 )
+                IconButton(
+                    onClick = onUndo,
+                    enabled = canUndo,
+                    modifier = Modifier.testTag("editor_undo_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Undo,
+                        contentDescription = "Undo edit",
+                        tint = if (canUndo) Color.White else Color.White.copy(alpha = 0.30f),
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                IconButton(
+                    onClick = onRedo,
+                    enabled = canRedo,
+                    modifier = Modifier.testTag("editor_redo_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Redo,
+                        contentDescription = "Redo edit",
+                        tint = if (canRedo) Color.White else Color.White.copy(alpha = 0.30f),
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
                 if (params.isModified) {
-                    TextButton(
+                    IconButton(
                         onClick = onReset,
-                        contentPadding = PaddingValues(horizontal = 10.dp),
                         modifier = Modifier.testTag("reset_edits_button"),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Refresh,
-                            contentDescription = null,
+                            contentDescription = "Reset edits",
                             tint = Color.White,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(19.dp),
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Reset", color = Color.White, style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 TextButton(
                     onClick = onSaveConfig,
-                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
                     modifier = Modifier.testTag("save_edit_config_button"),
                 ) {
                     Icon(
@@ -115,13 +167,13 @@ fun WallpaperEditorPanel(
                         tint = Color.White,
                         modifier = Modifier.size(16.dp),
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     Text("Save", color = Color.White, style = MaterialTheme.typography.labelMedium)
                 }
                 TextButton(
                     onClick = onSaveCopy,
                     enabled = !isSavingCopy,
-                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
                     modifier = Modifier.testTag("save_edited_copy_button"),
                 ) {
                     if (isSavingCopy) {
@@ -138,7 +190,7 @@ fun WallpaperEditorPanel(
                             modifier = Modifier.size(16.dp),
                         )
                     }
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     Text("Copy", color = Color.White, style = MaterialTheme.typography.labelMedium)
                 }
             }
@@ -160,24 +212,113 @@ fun WallpaperEditorPanel(
 
             when (activeTab) {
                 EditorTab.PRESETS -> {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        WallpaperFilterPreset.entries.forEach { preset ->
-                            val isSelected = params.presetName == preset.name
-                            KromellFilterPill(
-                                selected = isSelected,
-                                label = preset.label,
-                                onClick = { onParamsChange(params.withPreset(preset)) },
-                                selectedContainerColor = Color.White,
-                                selectedContentColor = Color(0xFF13121A),
-                                unselectedContainerColor = Color.White.copy(alpha = 0.15f),
-                                unselectedContentColor = Color.White,
-                                modifier = Modifier.testTag("preset_${preset.name.lowercase()}"),
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            WallpaperFilterPreset.entries.forEach { preset ->
+                                val isSelected = params.presetName == preset.name
+                                KromellFilterPill(
+                                    selected = isSelected,
+                                    label = preset.label,
+                                    onClick = { onDiscreteParamsChange(params.withPreset(preset)) },
+                                    selectedContainerColor = Color.White,
+                                    selectedContentColor = Color(0xFF13121A),
+                                    unselectedContainerColor = Color.White.copy(alpha = 0.15f),
+                                    unselectedContentColor = Color.White,
+                                    modifier = Modifier.testTag("preset_${preset.name.lowercase()}"),
+                                )
+                            }
+                        }
+
+                        // Custom saved looks row
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .combinedClickable(
+                                        onClick = { showSaveLookDialog = true },
+                                    )
+                                    .testTag("save_custom_look_button"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Add,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Save Look",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
+                                    )
+                                }
+                            }
+
+                            customLooks.forEach { look ->
+                                val isSelected = params.presetName == look.presetKey
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isSelected) Color.White else Color.White.copy(alpha = 0.18f),
+                                    border = if (isSelected) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.20f)),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(CircleShape)
+                                        .combinedClickable(
+                                            onClick = { onDiscreteParamsChange(params.withCustomLook(look)) },
+                                            onLongClick = { managingLook = look },
+                                        )
+                                        .testTag("custom_look_${look.id}"),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.BookmarkBorder,
+                                            contentDescription = null,
+                                            tint = if (isSelected) Color(0xFF13121A) else Color.White.copy(alpha = 0.9f),
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = look.name,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (isSelected) Color(0xFF13121A) else Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (customLooks.isNotEmpty()) {
+                            Text(
+                                text = "Long-press a saved look to apply it to a collection or delete it.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.62f),
                             )
                         }
                     }
@@ -186,7 +327,7 @@ fun WallpaperEditorPanel(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 240.dp)
+                            .heightIn(max = 248.dp)
                             .verticalScroll(rememberScrollState()),
                     ) {
                         Row(
@@ -207,7 +348,7 @@ fun WallpaperEditorPanel(
                                     selected = active,
                                     label = label,
                                     onClick = {
-                                        onParamsChange(
+                                        onDiscreteParamsChange(
                                             params.copy(
                                                 oledBlackBoost = boost,
                                                 vignette = maxOf(params.vignette, vig).let { if (boost == 0f) 0f else it },
@@ -229,7 +370,11 @@ fun WallpaperEditorPanel(
                             value = params.brightness,
                             range = -0.35f..0.35f,
                             tag = "brightness_slider",
-                            onValueChange = { onParamsChange(params.copy(brightness = it, presetName = "CUSTOM")) },
+                            onValueChange = {
+                                onSliderDragStart()
+                                onParamsChange(params.copy(brightness = it, presetName = "CUSTOM"))
+                            },
+                            onValueChangeFinished = onSliderDragFinish,
                         )
                         EditorSliderRow(
                             label = "Contrast",
@@ -237,7 +382,11 @@ fun WallpaperEditorPanel(
                             value = params.contrast,
                             range = 0.6f..1.6f,
                             tag = "contrast_slider",
-                            onValueChange = { onParamsChange(params.copy(contrast = it, presetName = "CUSTOM")) },
+                            onValueChange = {
+                                onSliderDragStart()
+                                onParamsChange(params.copy(contrast = it, presetName = "CUSTOM"))
+                            },
+                            onValueChangeFinished = onSliderDragFinish,
                         )
                         EditorSliderRow(
                             label = "Saturate",
@@ -245,7 +394,11 @@ fun WallpaperEditorPanel(
                             value = params.saturation,
                             range = 0f..1.8f,
                             tag = "saturation_slider",
-                            onValueChange = { onParamsChange(params.copy(saturation = it, presetName = "CUSTOM")) },
+                            onValueChange = {
+                                onSliderDragStart()
+                                onParamsChange(params.copy(saturation = it, presetName = "CUSTOM"))
+                            },
+                            onValueChangeFinished = onSliderDragFinish,
                         )
                         EditorSliderRow(
                             label = "Warmth",
@@ -253,7 +406,11 @@ fun WallpaperEditorPanel(
                             value = params.warmth,
                             range = -0.4f..0.4f,
                             tag = "warmth_slider",
-                            onValueChange = { onParamsChange(params.copy(warmth = it, presetName = "CUSTOM")) },
+                            onValueChange = {
+                                onSliderDragStart()
+                                onParamsChange(params.copy(warmth = it, presetName = "CUSTOM"))
+                            },
+                            onValueChangeFinished = onSliderDragFinish,
                         )
                         EditorSliderRow(
                             label = "OLED",
@@ -261,7 +418,11 @@ fun WallpaperEditorPanel(
                             value = params.oledBlackBoost,
                             range = 0f..0.4f,
                             tag = "oled_boost_slider",
-                            onValueChange = { onParamsChange(params.copy(oledBlackBoost = it, presetName = "CUSTOM")) },
+                            onValueChange = {
+                                onSliderDragStart()
+                                onParamsChange(params.copy(oledBlackBoost = it, presetName = "CUSTOM"))
+                            },
+                            onValueChangeFinished = onSliderDragFinish,
                         )
                         EditorSliderRow(
                             label = "Vignette",
@@ -269,7 +430,11 @@ fun WallpaperEditorPanel(
                             value = params.vignette,
                             range = 0f..0.8f,
                             tag = "vignette_slider",
-                            onValueChange = { onParamsChange(params.copy(vignette = it, presetName = "CUSTOM")) },
+                            onValueChange = {
+                                onSliderDragStart()
+                                onParamsChange(params.copy(vignette = it, presetName = "CUSTOM"))
+                            },
+                            onValueChangeFinished = onSliderDragFinish,
                         )
                         EditorSliderRow(
                             label = "Grain",
@@ -277,7 +442,35 @@ fun WallpaperEditorPanel(
                             value = params.grain,
                             range = 0f..0.4f,
                             tag = "grain_slider",
-                            onValueChange = { onParamsChange(params.copy(grain = it, presetName = "CUSTOM")) },
+                            onValueChange = {
+                                onSliderDragStart()
+                                onParamsChange(params.copy(grain = it, presetName = "CUSTOM"))
+                            },
+                            onValueChangeFinished = onSliderDragFinish,
+                        )
+                        EditorSliderRow(
+                            label = "Sharp",
+                            valueText = "${(params.sharpness * 100).roundToInt()}%",
+                            value = params.sharpness,
+                            range = 0f..1f,
+                            tag = "sharpness_slider",
+                            onValueChange = {
+                                onSliderDragStart()
+                                onParamsChange(params.copy(sharpness = it, presetName = "CUSTOM"))
+                            },
+                            onValueChangeFinished = onSliderDragFinish,
+                        )
+                        EditorSliderRow(
+                            label = "Deband",
+                            valueText = "${(params.deband * 100).roundToInt()}%",
+                            value = params.deband,
+                            range = 0f..1f,
+                            tag = "deband_slider",
+                            onValueChange = {
+                                onSliderDragStart()
+                                onParamsChange(params.copy(deband = it, presetName = "CUSTOM"))
+                            },
+                            onValueChangeFinished = onSliderDragFinish,
                         )
                     }
                 }
@@ -307,7 +500,7 @@ fun WallpaperEditorPanel(
                                     selected = active,
                                     label = label,
                                     onClick = {
-                                        onParamsChange(
+                                        onDiscreteParamsChange(
                                             params.copy(
                                                 topScrimAlpha = topA,
                                                 bottomScrimAlpha = botA,
@@ -328,7 +521,11 @@ fun WallpaperEditorPanel(
                             value = params.dimAlpha,
                             range = 0f..0.6f,
                             tag = "dim_slider",
-                            onValueChange = { onParamsChange(params.copy(dimAlpha = it)) },
+                            onValueChange = {
+                                onSliderDragStart()
+                                onParamsChange(params.copy(dimAlpha = it))
+                            },
+                            onValueChangeFinished = onSliderDragFinish,
                         )
                         EditorSliderRow(
                             label = "Blur",
@@ -336,7 +533,11 @@ fun WallpaperEditorPanel(
                             value = params.blurRadius.toFloat(),
                             range = 0f..25f,
                             tag = "blur_slider",
-                            onValueChange = { onParamsChange(params.copy(blurRadius = it.roundToInt())) },
+                            onValueChange = {
+                                onSliderDragStart()
+                                onParamsChange(params.copy(blurRadius = it.roundToInt()))
+                            },
+                            onValueChangeFinished = onSliderDragFinish,
                         )
                         EditorSliderRow(
                             label = "Clock",
@@ -344,7 +545,11 @@ fun WallpaperEditorPanel(
                             value = params.topScrimAlpha,
                             range = 0f..0.65f,
                             tag = "top_scrim_slider",
-                            onValueChange = { onParamsChange(params.copy(topScrimAlpha = it)) },
+                            onValueChange = {
+                                onSliderDragStart()
+                                onParamsChange(params.copy(topScrimAlpha = it))
+                            },
+                            onValueChangeFinished = onSliderDragFinish,
                         )
                         EditorSliderRow(
                             label = "Dock",
@@ -352,7 +557,11 @@ fun WallpaperEditorPanel(
                             value = params.bottomScrimAlpha,
                             range = 0f..0.65f,
                             tag = "bottom_scrim_slider",
-                            onValueChange = { onParamsChange(params.copy(bottomScrimAlpha = it)) },
+                            onValueChange = {
+                                onSliderDragStart()
+                                onParamsChange(params.copy(bottomScrimAlpha = it))
+                            },
+                            onValueChangeFinished = onSliderDragFinish,
                         )
                     }
                 }
@@ -374,7 +583,7 @@ fun WallpaperEditorPanel(
                             label = { it.label },
                             tagFor = { "crop_align_${it.name.lowercase()}" },
                             onSelect = { alignment ->
-                                onParamsChange(
+                                onDiscreteParamsChange(
                                     params.copy(
                                         cropAlignment = alignment,
                                         offsetYFraction = 0f,
@@ -393,7 +602,7 @@ fun WallpaperEditorPanel(
                         ) {
                             FilledTonalButton(
                                 onClick = {
-                                    onParamsChange(
+                                    onDiscreteParamsChange(
                                         params.copy(rotationDegrees = (params.rotationDegrees + 90) % 360),
                                     )
                                 },
@@ -420,7 +629,7 @@ fun WallpaperEditorPanel(
                             }
                             FilledTonalButton(
                                 onClick = {
-                                    onParamsChange(params.copy(flipHorizontal = !params.flipHorizontal))
+                                    onDiscreteParamsChange(params.copy(flipHorizontal = !params.flipHorizontal))
                                 },
                                 shape = CircleShape,
                                 colors = ButtonDefaults.filledTonalButtonColors(
@@ -449,6 +658,117 @@ fun WallpaperEditorPanel(
             }
         }
     }
+
+    if (showSaveLookDialog) {
+        SaveCustomLookDialog(
+            onDismiss = { showSaveLookDialog = false },
+            onSave = { name ->
+                onSaveLook(name)
+                showSaveLookDialog = false
+            },
+        )
+    }
+
+    managingLook?.let { look ->
+        ManageCustomLookDialog(
+            look = look,
+            collections = collections,
+            onDismiss = { managingLook = null },
+            onApplyToCollection = { colId, colName ->
+                onApplyLookToCollection(colId, colName, look)
+                managingLook = null
+            },
+            onDelete = {
+                onDeleteLook(look.id)
+                managingLook = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun SaveCustomLookDialog(
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    KromellPopupDialog(
+        onDismissRequest = onDismiss,
+        title = "Save custom look",
+        message = "Saves tone, OLED, scrims, sharpness & de-banding without changing crop or rotation.",
+        icon = Icons.Filled.BookmarkBorder,
+        confirmLabel = "Save Look",
+        confirmTestTag = "confirm_save_custom_look_button",
+        onConfirm = { onSave(name.trim().ifBlank { "Custom Look" }) },
+        content = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                label = { Text("Look name") },
+                placeholder = { Text("e.g. Midnight Crisp") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("custom_look_name_input"),
+            )
+        },
+    )
+}
+
+@Composable
+private fun ManageCustomLookDialog(
+    look: CustomEditorLook,
+    collections: List<CollectionSummary>,
+    onDismiss: () -> Unit,
+    onApplyToCollection: (String, String) -> Unit,
+    onDelete: () -> Unit,
+) {
+    KromellPopupDialog(
+        onDismissRequest = onDismiss,
+        title = look.name,
+        message = look.summaryTags().joinToString(" · "),
+        icon = Icons.Outlined.CollectionsBookmark,
+        confirmLabel = "Delete Look",
+        isDestructive = true,
+        confirmTestTag = "delete_custom_look_button",
+        dismissLabel = "Close",
+        onConfirm = onDelete,
+        content = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (collections.isNotEmpty()) {
+                    Text(
+                        text = "Apply to collection",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    collections.forEach { col ->
+                        OutlinedButton(
+                            onClick = { onApplyToCollection(col.id, col.name) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("apply_look_collection_${col.id}"),
+                        ) {
+                            Text(
+                                text = "${col.name} (${col.itemCount})",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "Create a collection in Library to batch-apply this look across multiple wallpapers.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+    )
 }
 
 @Composable
@@ -459,6 +779,7 @@ private fun EditorSliderRow(
     range: ClosedFloatingPointRange<Float>,
     tag: String,
     onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit = {},
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -468,11 +789,12 @@ private fun EditorSliderRow(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = Color.White,
-            modifier = Modifier.width(56.dp),
+            modifier = Modifier.width(58.dp),
         )
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
             valueRange = range,
             colors = SliderDefaults.colors(
                 thumbColor = Color.White,

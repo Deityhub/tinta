@@ -71,6 +71,8 @@ object WallpaperEditRenderer {
     fun needsPixelPreviewBitmap(editParams: WallpaperEditParams): Boolean =
         editParams.oledBlackBoost > 0.005f ||
             editParams.blurRadius > 0 ||
+            editParams.sharpness > 0.005f ||
+            editParams.deband > 0.005f ||
             needsRotationOrFlip(editParams)
 
     fun clampedDimAlpha(dimAlpha: Float): Float = dimAlpha.coerceIn(0f, MAX_DIM_ALPHA)
@@ -278,6 +280,14 @@ object WallpaperEditRenderer {
             working = blurred
         }
 
+        if (editParams.sharpness > 0.005f) {
+            working = applySharpness(working, source, editParams.sharpness)
+        }
+
+        if (editParams.deband > 0.005f) {
+            working = applyDeband(working, source, editParams.deband)
+        }
+
         // Return an independent copy if nothing created a new bitmap so UI callers never alias cache
         return if (working === source) {
             source.copy(Bitmap.Config.ARGB_8888, false)
@@ -321,6 +331,14 @@ object WallpaperEditRenderer {
             val blurred = applyFastBoxBlur(working, editParams.blurRadius)
             if (working !== source && working !== blurred) working.recycle()
             working = blurred
+        }
+
+        if (editParams.sharpness > 0.005f) {
+            working = applySharpness(working, source, editParams.sharpness)
+        }
+
+        if (editParams.deband > 0.005f) {
+            working = applyDeband(working, source, editParams.deband)
         }
 
         val needsOverlay = editParams.dimAlpha > 0.005f ||
@@ -430,6 +448,140 @@ object WallpaperEditRenderer {
         bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
         applyFilmGrainToPixels(pixels, intensity)
         bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
+    }
+
+    /**
+     * Pure-Kotlin edge-aware unsharp mask sharpening.
+     * Enhances micro-contrast along edges while suppressing flat-area noise amplification.
+     */
+    fun applySharpnessToPixels(pixels: IntArray, width: Int, height: Int, strength: Float) {
+        val amount = strength.coerceIn(0f, 1f) * 1.45f
+        if (amount <= 0.01f || width < 3 || height < 3) return
+        val copy = pixels.copyOf()
+        for (y in 1 until height - 1) {
+            val row = y * width
+            val rowUp = (y - 1) * width
+            val rowDown = (y + 1) * width
+            for (x in 1 until width - 1) {
+                val idx = row + x
+                val c = copy[idx]
+                val l = copy[idx - 1]
+                val rt = copy[idx + 1]
+                val u = copy[rowUp + x]
+                val d = copy[rowDown + x]
+
+                val cr = (c shr 16) and 0xFF
+                val cg = (c shr 8) and 0xFF
+                val cb = c and 0xFF
+
+                val avgR = (((l shr 16) and 0xFF) + ((rt shr 16) and 0xFF) + ((u shr 16) and 0xFF) + ((d shr 16) and 0xFF)) shr 2
+                val avgG = (((l shr 8) and 0xFF) + ((rt shr 8) and 0xFF) + ((u shr 8) and 0xFF) + ((d shr 8) and 0xFF)) shr 2
+                val avgB = ((l and 0xFF) + (rt and 0xFF) + (u and 0xFF) + (d and 0xFF)) shr 2
+
+                val dr = cr - avgR
+                val dg = cg - avgG
+                val db = cb - avgB
+
+                // Small coring threshold avoids boosting flat-sky compression noise
+                val nr = if (abs(dr) <= 2) cr else (cr + (dr * amount)).roundToInt().coerceIn(0, 255)
+                val ng = if (abs(dg) <= 2) cg else (cg + (dg * amount)).roundToInt().coerceIn(0, 255)
+                val nb = if (abs(db) <= 2) cb else (cb + (db * amount)).roundToInt().coerceIn(0, 255)
+                pixels[idx] = (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
+            }
+        }
+    }
+
+    /**
+     * Pure-Kotlin gradient de-banding: smooths low-contrast stair-step bands without softening edges,
+     * followed by subtle deterministic interleaved dithering for clean 8-bit OLED gradients.
+     */
+    fun applyDebandToPixels(pixels: IntArray, width: Int, height: Int, strength: Float) {
+        val s = strength.coerceIn(0f, 1f)
+        if (s <= 0.01f || width < 3 || height < 3) return
+        val copy = pixels.copyOf()
+        val threshold = (4f + s * 14f).roundToInt()
+        val ditherAmp = s * 2.2f
+        val stride = (1 + (s * 2f).roundToInt()).coerceAtLeast(1)
+
+        for (y in 0 until height) {
+            val row = y * width
+            val yUp = (y - stride).coerceAtLeast(0) * width
+            val yDn = (y + stride).coerceAtMost(height - 1) * width
+            for (x in 0 until width) {
+                val idx = row + x
+                val c = copy[idx]
+                val cr = (c shr 16) and 0xFF
+                val cg = (c shr 8) and 0xFF
+                val cb = c and 0xFF
+
+                val xLt = (x - stride).coerceAtLeast(0)
+                val xRt = (x + stride).coerceAtMost(width - 1)
+                val n1 = copy[row + xLt]
+                val n2 = copy[row + xRt]
+                val n3 = copy[yUp + x]
+                val n4 = copy[yDn + x]
+
+                val avgR = (((n1 shr 16) and 0xFF) + ((n2 shr 16) and 0xFF) + ((n3 shr 16) and 0xFF) + ((n4 shr 16) and 0xFF)) shr 2
+                val avgG = (((n1 shr 8) and 0xFF) + ((n2 shr 8) and 0xFF) + ((n3 shr 8) and 0xFF) + ((n4 shr 8) and 0xFF)) shr 2
+                val avgB = ((n1 and 0xFF) + (n2 and 0xFF) + (n3 and 0xFF) + (n4 and 0xFF)) shr 2
+
+                val outR: Float
+                val outG: Float
+                val outB: Float
+                if (abs(cr - avgR) <= threshold && abs(cg - avgG) <= threshold && abs(cb - avgB) <= threshold) {
+                    val blend = 0.55f * s + 0.25f
+                    outR = cr + (avgR - cr) * blend
+                    outG = cg + (avgG - cg) * blend
+                    outB = cb + (avgB - cb) * blend
+                } else {
+                    outR = cr.toFloat()
+                    outG = cg.toFloat()
+                    outB = cb.toFloat()
+                }
+
+                // Deterministic interleaved gradient noise breaks up 8-bit quantization bands
+                val ign = ((52.9829189f * ((0.06711056f * x + 0.00583715f * y) % 1f)) % 1f)
+                val dither = (ign - 0.5f) * 2f * ditherAmp
+                val nr = (outR + dither).roundToInt().coerceIn(0, 255)
+                val ng = (outG + dither).roundToInt().coerceIn(0, 255)
+                val nb = (outB + dither).roundToInt().coerceIn(0, 255)
+                pixels[idx] = (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
+            }
+        }
+    }
+
+    private fun applySharpness(current: Bitmap, source: Bitmap, strength: Float): Bitmap {
+        val w = current.width
+        val h = current.height
+        val mutable = if (current.isMutable && current !== source) {
+            current
+        } else {
+            val copy = current.copy(Bitmap.Config.ARGB_8888, true)
+            if (current !== source) current.recycle()
+            copy
+        }
+        val pixels = IntArray(w * h)
+        mutable.getPixels(pixels, 0, w, 0, 0, w, h)
+        applySharpnessToPixels(pixels, w, h, strength)
+        mutable.setPixels(pixels, 0, w, 0, 0, w, h)
+        return mutable
+    }
+
+    private fun applyDeband(current: Bitmap, source: Bitmap, strength: Float): Bitmap {
+        val w = current.width
+        val h = current.height
+        val mutable = if (current.isMutable && current !== source) {
+            current
+        } else {
+            val copy = current.copy(Bitmap.Config.ARGB_8888, true)
+            if (current !== source) current.recycle()
+            copy
+        }
+        val pixels = IntArray(w * h)
+        mutable.getPixels(pixels, 0, w, 0, 0, w, h)
+        applyDebandToPixels(pixels, w, h, strength)
+        mutable.setPixels(pixels, 0, w, 0, 0, w, h)
+        return mutable
     }
 
     fun cropBitmapWithEdits(

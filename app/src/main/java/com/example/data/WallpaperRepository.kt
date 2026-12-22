@@ -12,6 +12,7 @@ class WallpaperRepository(
     private val collectionDao: CollectionDao,
     private val editConfigDao: WallpaperEditConfigDao,
     private val promptRecipeDao: PromptRecipeDao,
+    private val customEditorLookDao: CustomEditorLookDao,
     private val deviceHelper: WallpaperDeviceHelper,
 ) {
     val allSavedFlow: Flow<List<WallpaperItem>> = dao.observeAll().map { entities ->
@@ -19,6 +20,10 @@ class WallpaperRepository(
     }
 
     val promptRecipesFlow: Flow<List<PromptRecipe>> = promptRecipeDao.observeAll().map { entities ->
+        entities.map { it.toDomain() }
+    }
+
+    val customEditorLooksFlow: Flow<List<CustomEditorLook>> = customEditorLookDao.observeAll().map { entities ->
         entities.map { it.toDomain() }
     }
 
@@ -322,6 +327,27 @@ class WallpaperRepository(
 
     suspend fun getEditConfig(wallpaperId: String): WallpaperEditParams? =
         editConfigDao.getById(wallpaperId)?.toParams()
+
+    suspend fun saveCustomEditorLook(name: String, params: WallpaperEditParams): CustomEditorLook {
+        val id = "look_${UUID.randomUUID().toString().take(10)}"
+        val look = params.toCustomEditorLook(id = id, name = name)
+        customEditorLookDao.upsert(look.toEntity())
+        return look
+    }
+
+    suspend fun deleteCustomEditorLook(id: String) {
+        customEditorLookDao.deleteById(id)
+    }
+
+    suspend fun applyCustomLookToCollection(collectionId: String, look: CustomEditorLook): Int {
+        val members = collectionDao.getWallpaperIdsInCollection(collectionId)
+        for (wallpaperId in members) {
+            val existing = editConfigDao.getById(wallpaperId)?.toParams() ?: WallpaperEditParams()
+            val updated = existing.withCustomLook(look)
+            editConfigDao.upsert(updated.toEntity(wallpaperId))
+        }
+        return members.size
+    }
 
     suspend fun saveEditedCopy(source: WallpaperItem, editParams: WallpaperEditParams): WallpaperItem {
         val rendered = deviceHelper.renderEditedBitmap(source, editParams)

@@ -131,6 +131,7 @@ class MainActivity : ComponentActivity() {
             collectionDao = db.collectionDao(),
             editConfigDao = db.editConfigDao(),
             promptRecipeDao = db.promptRecipeDao(),
+            customEditorLookDao = db.customEditorLookDao(),
             deviceHelper = deviceHelper,
         )
         val themePreferences = ThemePreferencesRepository(applicationContext)
@@ -250,6 +251,7 @@ private fun KromellApp(
     val exploreCatalog by viewModel.exploreCatalog.collectAsStateWithLifecycle()
     val exploreFilter by viewModel.exploreFilter.collectAsStateWithLifecycle()
     val exploreColorFilter by viewModel.exploreColorFilter.collectAsStateWithLifecycle()
+    val exploreMoodFilter by viewModel.exploreMoodFilter.collectAsStateWithLifecycle()
     val exploreSearchQuery by viewModel.exploreSearchQuery.collectAsStateWithLifecycle()
     val exploreSortOrder by viewModel.exploreSortOrder.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
@@ -262,6 +264,7 @@ private fun KromellApp(
     val favoritesSearchQuery by viewModel.favoritesSearchQuery.collectAsStateWithLifecycle()
     val favoritesSortOrder by viewModel.favoritesSortOrder.collectAsStateWithLifecycle()
     val favoritesColorFilter by viewModel.favoritesColorFilter.collectAsStateWithLifecycle()
+    val favoritesMoodFilter by viewModel.favoritesMoodFilter.collectAsStateWithLifecycle()
     val isImportingLibraryPhoto by viewModel.isImportingLibraryPhoto.collectAsStateWithLifecycle()
     val isExportingMultiSizes by viewModel.isExportingMultiSizes.collectAsStateWithLifecycle()
     val appliedHistory by viewModel.appliedHistory.collectAsStateWithLifecycle()
@@ -270,6 +273,7 @@ private fun KromellApp(
     val previewItem by viewModel.previewItem.collectAsStateWithLifecycle()
     val previewPalette by viewModel.previewPalette.collectAsStateWithLifecycle()
     val editConfigs by viewModel.editConfigs.collectAsStateWithLifecycle()
+    val customEditorLooks by viewModel.customEditorLooks.collectAsStateWithLifecycle()
     val variationsState by viewModel.variationsState.collectAsStateWithLifecycle()
     val storageStats by viewModel.storageStats.collectAsStateWithLifecycle()
     val isStorageBusy by viewModel.isStorageBusy.collectAsStateWithLifecycle()
@@ -482,11 +486,14 @@ private fun KromellApp(
                                     items = exploreCatalog,
                                     selectedFilter = exploreFilter,
                                     selectedColorFilter = exploreColorFilter,
+                                    selectedMoodFilter = exploreMoodFilter,
                                     searchQuery = exploreSearchQuery,
                                     sortOrder = exploreSortOrder,
                                     activeWallpapers = activeWallpapers,
                                     onSelectFilter = viewModel::setExploreFilter,
                                     onSelectColorFilter = viewModel::setExploreColorFilter,
+                                    onSelectMoodFilter = viewModel::setExploreMoodFilter,
+                                    onClearFilters = viewModel::clearExploreFilters,
                                     onSearchQueryChange = viewModel::setExploreSearchQuery,
                                     onSortOrderChange = viewModel::setExploreSortOrder,
                                     onOpenPreview = viewModel::openPreview,
@@ -504,12 +511,15 @@ private fun KromellApp(
                                     searchQuery = favoritesSearchQuery,
                                     sortOrder = favoritesSortOrder,
                                     selectedColorFilter = favoritesColorFilter,
+                                    selectedMoodFilter = favoritesMoodFilter,
                                     isImportingPhoto = isImportingLibraryPhoto,
                                     activeWallpapers = activeWallpapers,
                                     deletingItemId = deletingItemId,
                                     onSearchQueryChange = viewModel::setFavoritesSearchQuery,
                                     onSortOrderChange = viewModel::setFavoritesSortOrder,
                                     onColorFilterChange = viewModel::setFavoritesColorFilter,
+                                    onMoodFilterChange = viewModel::setFavoritesMoodFilter,
+                                    onClearFilters = viewModel::clearFavoritesFilters,
                                     onImportPhoto = viewModel::importPhotoToLibrary,
                                     onBatchFavorite = { items -> viewModel.batchSetFavorites(items, true) },
                                     onBatchAddToCollection = viewModel::batchAddToCollection,
@@ -555,6 +565,7 @@ private fun KromellApp(
                 savedEditConfig = editConfigs[item.id] ?: WallpaperEditParams(),
                 extractedPalette = previewPalette,
                 collections = collections,
+                customLooks = customEditorLooks,
                 isDownloading = isDownloading,
                 isApplying = isApplying,
                 isSharing = isSharing,
@@ -566,6 +577,9 @@ private fun KromellApp(
                 onDownload = { params -> viewModel.downloadWallpaper(item, params) },
                 onSaveEditConfig = { params -> viewModel.saveEditConfig(item.id, params) },
                 onSaveEditedCopy = { params -> viewModel.saveEditedCopy(item, params) },
+                onSaveCustomLook = { name, params -> viewModel.saveCustomEditorLook(name, params) },
+                onDeleteCustomLook = viewModel::deleteCustomEditorLook,
+                onApplyLookToCollection = viewModel::applyCustomLookToCollection,
                 onApplyWallpaper = { target, editParams ->
                     viewModel.applyWallpaper(item, target, editParams)
                 },

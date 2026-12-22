@@ -312,16 +312,12 @@ data class WallpaperEditParams(
     val topScrimAlpha: Float = 0f,
     val bottomScrimAlpha: Float = 0f,
     val oledBlackBoost: Float = 0f,
+    val sharpness: Float = 0f,
+    val deband: Float = 0f,
     val presetName: String = WallpaperFilterPreset.ORIGINAL.name,
 ) {
-    val isModified: Boolean
-        get() = scale > 1.01f ||
-            kotlin.math.abs(offsetXFraction) > 0.005f ||
-            kotlin.math.abs(offsetYFraction) > 0.005f ||
-            cropAlignment != CropAlignment.CENTER ||
-            (rotationDegrees % 360) != 0 ||
-            flipHorizontal ||
-            dimAlpha > 0.005f ||
+    val hasLookEdits: Boolean
+        get() = dimAlpha > 0.005f ||
             blurRadius > 0 ||
             kotlin.math.abs(brightness) > 0.005f ||
             kotlin.math.abs(contrast - 1f) > 0.01f ||
@@ -331,7 +327,18 @@ data class WallpaperEditParams(
             grain > 0.005f ||
             topScrimAlpha > 0.005f ||
             bottomScrimAlpha > 0.005f ||
-            oledBlackBoost > 0.005f
+            oledBlackBoost > 0.005f ||
+            sharpness > 0.005f ||
+            deband > 0.005f
+
+    val isModified: Boolean
+        get() = scale > 1.01f ||
+            kotlin.math.abs(offsetXFraction) > 0.005f ||
+            kotlin.math.abs(offsetYFraction) > 0.005f ||
+            cropAlignment != CropAlignment.CENTER ||
+            (rotationDegrees % 360) != 0 ||
+            flipHorizontal ||
+            hasLookEdits
 
     fun withPreset(preset: WallpaperFilterPreset): WallpaperEditParams = copy(
         brightness = preset.brightness,
@@ -343,6 +350,23 @@ data class WallpaperEditParams(
         oledBlackBoost = preset.oledBlackBoost,
         topScrimAlpha = preset.topScrimAlpha,
         presetName = preset.name,
+    )
+
+    fun withCustomLook(look: CustomEditorLook): WallpaperEditParams = copy(
+        dimAlpha = look.dimAlpha,
+        blurRadius = look.blurRadius,
+        brightness = look.brightness,
+        contrast = look.contrast,
+        saturation = look.saturation,
+        warmth = look.warmth,
+        vignette = look.vignette,
+        grain = look.grain,
+        topScrimAlpha = look.topScrimAlpha,
+        bottomScrimAlpha = look.bottomScrimAlpha,
+        oledBlackBoost = look.oledBlackBoost,
+        sharpness = look.sharpness,
+        deband = look.deband,
+        presetName = look.presetKey,
     )
 
     fun toColorMatrixArray(): FloatArray {

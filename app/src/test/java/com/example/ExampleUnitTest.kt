@@ -130,4 +130,103 @@ class ExampleUnitTest {
       com.example.data.WallpaperEditRenderer.normalizeScreenDimensions(1920, 1080),
     )
   }
+
+  @Test
+  fun editorHistory_discreteAndGestureUndoRedoWork() {
+    val base = com.example.data.WallpaperEditParams()
+    val dimmed = base.copy(dimAlpha = 0.3f)
+    val blurred = dimmed.copy(blurRadius = 8)
+
+    var history = com.example.data.EditorHistoryState()
+    history = history.push(base, dimmed)
+    assertTrue(history.canUndo)
+    assertFalse(history.canRedo)
+
+    // Gesture drag from dimmed -> blurred commits as a single undo step
+    history = history.beginGesture(dimmed)
+    history = history.commitGesture(blurred)
+
+    val (afterUndo1, h1) = history.undo(blurred)
+    assertEquals(dimmed, afterUndo1)
+    assertTrue(h1.canRedo)
+
+    val (afterRedo, h2) = h1.redo(afterUndo1)
+    assertEquals(blurred, afterRedo)
+    assertTrue(h2.canUndo)
+
+    // New discrete edit clears redo branch
+    val (afterUndo2, h3) = h2.undo(blurred)
+    val flipped = afterUndo2.copy(flipHorizontal = true)
+    val h4 = h3.push(afterUndo2, flipped)
+    assertFalse(h4.canRedo)
+  }
+
+  @Test
+  fun customEditorLook_preservesFramingWhenApplied() {
+    val framed = com.example.data.WallpaperEditParams(
+      scale = 1.8f,
+      offsetXFraction = 0.1f,
+      rotationDegrees = 90,
+      flipHorizontal = true,
+    )
+    val look = com.example.data.CustomEditorLook(
+      id = "test_look",
+      name = "Midnight Crisp",
+      oledBlackBoost = 0.25f,
+      sharpness = 0.6f,
+      deband = 0.4f,
+    )
+    val applied = framed.withCustomLook(look)
+    assertEquals(1.8f, applied.scale, 0.001f)
+    assertEquals(90, applied.rotationDegrees)
+    assertTrue(applied.flipHorizontal)
+    assertEquals(0.25f, applied.oledBlackBoost, 0.001f)
+    assertEquals(0.6f, applied.sharpness, 0.001f)
+    assertEquals(0.4f, applied.deband, 0.001f)
+    assertEquals("LOOK:test_look", applied.presetName)
+    assertTrue(look.summaryTags().contains("OLED"))
+    assertTrue(look.summaryTags().contains("Sharp"))
+    assertTrue(look.summaryTags().contains("Deband"))
+  }
+
+  @Test
+  fun colorPaletteExtractor_classifiesAndMatchesMoods() {
+    assertEquals(
+      com.example.data.WallpaperMood.OLED_DARK,
+      com.example.data.ColorPaletteExtractor.classifyMood(0.65f, 0.18f, 0.2f, com.example.data.ColorFamily.OLED),
+    )
+    assertEquals(
+      com.example.data.WallpaperMood.VIBRANT_BOLD,
+      com.example.data.ColorPaletteExtractor.classifyMood(0.1f, 0.55f, 0.62f, com.example.data.ColorFamily.VIOLET),
+    )
+    assertEquals(
+      com.example.data.WallpaperMood.WARM_COZY,
+      com.example.data.ColorPaletteExtractor.classifyMood(0.1f, 0.6f, 0.35f, com.example.data.ColorFamily.WARM),
+    )
+    assertEquals(
+      com.example.data.WallpaperMood.COOL_AIRY,
+      com.example.data.ColorPaletteExtractor.classifyMood(0.1f, 0.6f, 0.30f, com.example.data.ColorFamily.COOL),
+    )
+  }
+
+  @Test
+  fun wallpaperEditRenderer_sharpenBoostsEdgeAndDebandIsDeterministic() {
+    // 5x5 image with a bright center pixel surrounded by mid-gray
+    val gray = (0xFF shl 24) or (120 shl 16) or (120 shl 8) or 120
+    val bright = (0xFF shl 24) or (170 shl 16) or (170 shl 8) or 170
+    val pixels = IntArray(25) { gray }.also { it[12] = bright }
+    com.example.data.WallpaperEditRenderer.applySharpnessToPixels(pixels, 5, 5, 0.8f)
+    val sharpenedCenterR = (pixels[12] shr 16) and 0xFF
+    assertTrue("Expected sharpened edge > 170, got $sharpenedCenterR", sharpenedCenterR > 170)
+
+    // De-banding should produce identical results for identical input
+    val band1 = IntArray(25) { i ->
+      val v = 100 + (i % 5) * 2
+      (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+    }
+    val band2 = band1.copyOf()
+    com.example.data.WallpaperEditRenderer.applyDebandToPixels(band1, 5, 5, 0.5f)
+    com.example.data.WallpaperEditRenderer.applyDebandToPixels(band2, 5, 5, 0.5f)
+    assertArrayEquals(band1, band2)
+  }
 }

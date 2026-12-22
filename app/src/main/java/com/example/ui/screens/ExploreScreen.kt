@@ -45,6 +45,7 @@ import com.example.data.ActiveWallpapersState
 import com.example.data.ColorFamily
 import com.example.data.CuratedCatalog
 import com.example.data.WallpaperItem
+import com.example.data.WallpaperMood
 import com.example.data.WallpaperSortOrder
 import com.example.data.WallpaperStyle
 import com.example.ui.components.KromellFilterPill
@@ -57,11 +58,14 @@ fun ExploreScreen(
     items: List<WallpaperItem>,
     selectedFilter: WallpaperStyle,
     selectedColorFilter: ColorFamily,
+    selectedMoodFilter: WallpaperMood = WallpaperMood.ALL,
     searchQuery: String,
     sortOrder: WallpaperSortOrder,
     activeWallpapers: ActiveWallpapersState,
     onSelectFilter: (WallpaperStyle) -> Unit,
     onSelectColorFilter: (ColorFamily) -> Unit,
+    onSelectMoodFilter: (WallpaperMood) -> Unit = {},
+    onClearFilters: () -> Unit = {},
     onSearchQueryChange: (String) -> Unit,
     onSortOrderChange: (WallpaperSortOrder) -> Unit,
     onOpenPreview: (WallpaperItem) -> Unit,
@@ -218,6 +222,40 @@ fun ExploreScreen(
                             )
                         }
                     }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        WallpaperMood.entries.forEach { mood ->
+                            val selected = mood == selectedMoodFilter
+                            KromellFilterPill(
+                                selected = selected,
+                                label = mood.label,
+                                onClick = { onSelectMoodFilter(mood) },
+                                selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                selectedContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.testTag("explore_mood_${mood.name.lowercase()}"),
+                            )
+                        }
+                        if (searchQuery.isNotBlank() ||
+                            selectedFilter != WallpaperStyle.ALL ||
+                            selectedColorFilter != ColorFamily.ALL ||
+                            selectedMoodFilter != WallpaperMood.ALL
+                        ) {
+                            KromellFilterPill(
+                                selected = false,
+                                label = "Clear filters",
+                                onClick = onClearFilters,
+                                unselectedContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                                unselectedContentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.testTag("explore_clear_filters"),
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(4.dp))
                 }
             }
@@ -255,6 +293,7 @@ fun ExploreScreen(
                             Text(
                                 text = when {
                                     searchQuery.isNotBlank() -> "No matches for \"$searchQuery\""
+                                    selectedMoodFilter != WallpaperMood.ALL -> "No ${selectedMoodFilter.label} pieces yet"
                                     selectedColorFilter != ColorFamily.ALL -> "No ${selectedColorFilter.label} pieces yet"
                                     else -> "No ${selectedFilter.displayName} pieces yet"
                                 },
@@ -264,8 +303,10 @@ fun ExploreScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = when {
-                                    searchQuery.isNotBlank() || selectedColorFilter != ColorFamily.ALL -> {
-                                        "Try a different keyword or reset the style and color filters."
+                                    searchQuery.isNotBlank() ||
+                                        selectedColorFilter != ColorFamily.ALL ||
+                                        selectedMoodFilter != WallpaperMood.ALL -> {
+                                        "Try a different keyword or reset the style, color, and mood filters."
                                     }
                                     else -> "Create one in the Studio to add it here automatically."
                                 },
@@ -273,17 +314,31 @@ fun ExploreScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Spacer(modifier = Modifier.height(18.dp))
-                            Button(
-                                onClick = onNavigateToStudio,
-                                shape = CircleShape,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.AutoAwesome,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Open Studio")
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (searchQuery.isNotBlank() ||
+                                    selectedFilter != WallpaperStyle.ALL ||
+                                    selectedColorFilter != ColorFamily.ALL ||
+                                    selectedMoodFilter != WallpaperMood.ALL
+                                ) {
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = onClearFilters,
+                                        shape = CircleShape,
+                                    ) {
+                                        Text("Clear filters")
+                                    }
+                                }
+                                Button(
+                                    onClick = onNavigateToStudio,
+                                    shape = CircleShape,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AutoAwesome,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Open Studio")
+                                }
                             }
                         }
                     }

@@ -23,6 +23,8 @@ data class WallpaperEditConfigEntity(
     val topScrimAlpha: Float = 0f,
     val bottomScrimAlpha: Float = 0f,
     val oledBlackBoost: Float = 0f,
+    val sharpness: Float = 0f,
+    val deband: Float = 0f,
     val presetName: String = WallpaperFilterPreset.ORIGINAL.name,
     val updatedAt: Long = System.currentTimeMillis(),
 )
@@ -46,6 +48,8 @@ fun WallpaperEditConfigEntity.toParams(): WallpaperEditParams = WallpaperEditPar
     topScrimAlpha = topScrimAlpha,
     bottomScrimAlpha = bottomScrimAlpha,
     oledBlackBoost = oledBlackBoost,
+    sharpness = sharpness,
+    deband = deband,
     presetName = presetName,
 )
 
@@ -69,6 +73,8 @@ fun WallpaperEditParams.toEntity(wallpaperId: String): WallpaperEditConfigEntity
         topScrimAlpha = topScrimAlpha,
         bottomScrimAlpha = bottomScrimAlpha,
         oledBlackBoost = oledBlackBoost,
+        sharpness = sharpness,
+        deband = deband,
         presetName = presetName,
         updatedAt = System.currentTimeMillis(),
     )

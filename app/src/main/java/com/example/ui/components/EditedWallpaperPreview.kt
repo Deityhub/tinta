@@ -107,6 +107,8 @@ fun EditedWallpaperImage(
         editParams.warmth,
         editParams.oledBlackBoost,
         editParams.blurRadius,
+        editParams.sharpness,
+        editParams.deband,
     ) {
         val base = basePreviewBitmap
         if (!needsPixelPipeline || base == null) {

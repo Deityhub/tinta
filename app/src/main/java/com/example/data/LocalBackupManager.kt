@@ -116,6 +116,8 @@ object LocalBackupManager {
                                     put("topScrimAlpha", e.topScrimAlpha.toDouble())
                                     put("bottomScrimAlpha", e.bottomScrimAlpha.toDouble())
                                     put("oledBlackBoost", e.oledBlackBoost.toDouble())
+                                    put("sharpness", e.sharpness.toDouble())
+                                    put("deband", e.deband.toDouble())
                                     put("presetName", e.presetName)
                                 },
                             )
@@ -264,6 +266,8 @@ object LocalBackupManager {
                             topScrimAlpha = obj.optDouble("topScrimAlpha", 0.0).toFloat(),
                             bottomScrimAlpha = obj.optDouble("bottomScrimAlpha", 0.0).toFloat(),
                             oledBlackBoost = obj.optDouble("oledBlackBoost", 0.0).toFloat(),
+                            sharpness = obj.optDouble("sharpness", 0.0).toFloat(),
+                            deband = obj.optDouble("deband", 0.0).toFloat(),
                             presetName = obj.optString("presetName", WallpaperFilterPreset.ORIGINAL.name),
                         ),
                     )
