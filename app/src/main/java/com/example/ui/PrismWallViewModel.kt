@@ -65,7 +65,7 @@ import com.example.data.WallpaperStyle
 import com.example.data.WallpaperTarget
 import com.example.ui.components.ProviderConnectionUiStatus
 import com.example.ui.components.VariationsState
-import com.example.work.KromellWidgetProvider
+import com.example.work.TintaWidgetProvider
 import com.example.work.WallpaperRotationScheduler
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
@@ -1968,7 +1968,7 @@ class PrismWallViewModel(
                 onSuccess = { msg ->
                     runCatching {
                         wallpaperRepository.recordAppliedWallpaper(item, target)
-                        KromellWidgetProvider.refreshAllWidgets(appContext)
+                        TintaWidgetProvider.refreshAllWidgets(appContext)
                     }
                     _events.tryEmit(UiEvent.ShowMessage(msg))
                 },
@@ -2056,7 +2056,7 @@ class PrismWallViewModel(
                 onSuccess = { (hero, msg) ->
                     runCatching {
                         wallpaperRepository.recordAppliedWallpaper(hero, target)
-                        KromellWidgetProvider.refreshAllWidgets(appContext)
+                        TintaWidgetProvider.refreshAllWidgets(appContext)
                     }
                     _events.tryEmit(UiEvent.ShowMessage(msg))
                 },
@@ -2089,7 +2089,7 @@ class PrismWallViewModel(
                     runCatching {
                         wallpaperRepository.recordAppliedWallpaper(lockItem, WallpaperTarget.LOCK)
                         wallpaperRepository.recordAppliedWallpaper(homeItem, WallpaperTarget.HOME)
-                        KromellWidgetProvider.refreshAllWidgets(appContext)
+                        TintaWidgetProvider.refreshAllWidgets(appContext)
                     }
                     _events.tryEmit(UiEvent.ShowMessage(msg))
                 },
@@ -2149,7 +2149,7 @@ class PrismWallViewModel(
                     runCatching {
                         wallpaperRepository.recordAppliedWallpaper(lockItem, WallpaperTarget.LOCK)
                         wallpaperRepository.recordAppliedWallpaper(homeItem, WallpaperTarget.HOME)
-                        KromellWidgetProvider.refreshAllWidgets(appContext)
+                        TintaWidgetProvider.refreshAllWidgets(appContext)
                     }
                     _events.tryEmit(UiEvent.ShowMessage(msg))
                 },

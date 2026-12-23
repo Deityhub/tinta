@@ -81,10 +81,10 @@ import com.example.data.ColorFamily
 import com.example.data.WallpaperItem
 import com.example.data.WallpaperMood
 import com.example.data.WallpaperSortOrder
-import com.example.ui.components.KromellFilterPill
-import com.example.ui.components.KromellPopupDialog
+import com.example.ui.components.TintaFilterPill
+import com.example.ui.components.TintaPopupDialog
 import com.example.ui.components.CreateEditCollectionDialog
-import com.example.ui.components.KromellPillSegmentedRow
+import com.example.ui.components.TintaPillSegmentedRow
 import com.example.ui.components.SearchAndSortBar
 import com.example.ui.components.WallpaperGridCard
 import com.example.ui.components.WallpaperImage
@@ -341,7 +341,7 @@ fun FavoritesScreen(
                             }
                         }
                     } else {
-                        KromellPillSegmentedRow(
+                        TintaPillSegmentedRow(
                             options = LibraryFilter.entries,
                             selected = activeFilter,
                             label = { it.label },
@@ -400,7 +400,7 @@ fun FavoritesScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             ColorFamily.entries.forEach { family ->
-                                KromellFilterPill(
+                                TintaFilterPill(
                                     selected = family == selectedColorFilter,
                                     label = family.label,
                                     leadingDotColor = Color(family.swatchHex),
@@ -419,7 +419,7 @@ fun FavoritesScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             WallpaperMood.entries.forEach { mood ->
-                                KromellFilterPill(
+                                TintaFilterPill(
                                     selected = mood == selectedMoodFilter,
                                     label = mood.label,
                                     onClick = { onMoodFilterChange(mood) },
@@ -433,7 +433,7 @@ fun FavoritesScreen(
                                 selectedColorFilter != ColorFamily.ALL ||
                                 selectedMoodFilter != WallpaperMood.ALL
                             ) {
-                                KromellFilterPill(
+                                TintaFilterPill(
                                     selected = false,
                                     label = "Clear filters",
                                     onClick = onClearFilters,
@@ -639,7 +639,7 @@ fun FavoritesScreen(
     }
 
     pendingDelete?.let { item ->
-        KromellPopupDialog(
+        TintaPopupDialog(
             onDismissRequest = { pendingDelete = null },
             title = "Delete wallpaper?",
             message = "This removes \"${item.title}\" from your local device storage.",
@@ -681,7 +681,7 @@ fun FavoritesScreen(
     }
 
     pendingDeleteCollection?.let { col ->
-        KromellPopupDialog(
+        TintaPopupDialog(
             onDismissRequest = { pendingDeleteCollection = null },
             title = "Delete \"${col.name}\"?",
             message = "This removes the collection folder. Your saved wallpapers will not be deleted.",
@@ -698,7 +698,7 @@ fun FavoritesScreen(
 
     if (showBatchDeleteConfirm) {
         val deletable = selectedItems.filter { it.isUserGenerated }
-        KromellPopupDialog(
+        TintaPopupDialog(
             onDismissRequest = { showBatchDeleteConfirm = false },
             title = "Delete ${deletable.size} wallpapers?",
             message = "Only saved creations and imported photos will be removed from local storage.",
@@ -715,7 +715,7 @@ fun FavoritesScreen(
     }
 
     if (showBatchCollectionDialog) {
-        KromellPopupDialog(
+        TintaPopupDialog(
             onDismissRequest = { showBatchCollectionDialog = false },
             title = "Add to Collection",
             message = if (collections.isEmpty()) {

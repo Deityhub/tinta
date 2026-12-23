@@ -43,7 +43,7 @@
         </provider>
 
         <service
-            android:name=".work.KromellShuffleTileService"
+            android:name=".work.TintaShuffleTileService"
             android:exported="true"
             android:icon="@drawable/ic_qs_shuffle"
             android:label="@string/tile_shuffle_label"
@@ -54,7 +54,7 @@
         </service>
 
         <receiver
-            android:name=".work.KromellWidgetProvider"
+            android:name=".work.TintaWidgetProvider"
             android:exported="true"
             android:label="@string/widget_label">
             <intent-filter>
@@ -64,7 +64,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/kromell_widget_info" />
+                android:resource="@xml/tinta_widget_info" />
         </receiver>
     </application>
 

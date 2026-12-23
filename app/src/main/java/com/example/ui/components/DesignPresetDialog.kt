@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.content.ClipData
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,17 +29,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.DesignPresetCodec
 import com.example.data.ProceduralConfig
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -50,7 +53,8 @@ fun DesignPresetTransferSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
     val shareCode = remember(currentConfig) { DesignPresetCodec.encodeToCode(currentConfig) }
     var importText by remember { mutableStateOf("") }
 
@@ -105,8 +109,10 @@ fun DesignPresetTransferSheet(
             ) {
                 FilledTonalButton(
                     onClick = {
-                        clipboard.setText(AnnotatedString(shareCode))
-                        onCopied()
+                        scope.launch {
+                            clipboard.setClipEntry(ClipData.newPlainText("preset_code", shareCode).toClipEntry())
+                            onCopied()
+                        }
                     },
                     shape = CircleShape,
                     modifier = Modifier
@@ -167,8 +173,15 @@ fun DesignPresetTransferSheet(
             ) {
                 FilledTonalButton(
                     onClick = {
-                        val pasted = clipboard.getText()?.text.orEmpty()
-                        if (pasted.isNotBlank()) importText = pasted
+                        scope.launch {
+                            val clipEntry = clipboard.getClipEntry()
+                            val pasted = if (clipEntry != null && clipEntry.clipData.itemCount > 0) {
+                                clipEntry.clipData.getItemAt(0).text?.toString().orEmpty()
+                            } else {
+                                ""
+                            }
+                            if (pasted.isNotBlank()) importText = pasted
+                        }
                     },
                     shape = CircleShape,
                     modifier = Modifier

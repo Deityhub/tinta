@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Kromell"
+rootProject.name = "Tinta"
 
 include(":app")

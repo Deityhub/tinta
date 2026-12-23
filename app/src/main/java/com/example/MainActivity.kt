@@ -94,9 +94,9 @@ import com.example.ui.UiEvent
 import com.example.ui.components.AiProviderSettingsSheet
 import com.example.ui.components.AppliedHistorySheet
 import com.example.ui.components.AutoRotateSettingsSheet
-import com.example.ui.components.KromellControlHubSheet
-import com.example.ui.components.KromellSnackbarHost
-import com.example.ui.components.KromellSplashScreen
+import com.example.ui.components.TintaControlHubSheet
+import com.example.ui.components.TintaSnackbarHost
+import com.example.ui.components.TintaSplashScreen
 import com.example.ui.components.LocalDialogStyle
 import com.example.ui.components.PrismLogoMark
 import com.example.ui.components.StorageManagerSheet
@@ -159,14 +159,14 @@ class MainActivity : ComponentActivity() {
                     LocalDialogStyle provides resolveDialogStyle(themeSettings.dialogStyle),
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        KromellApp(
+                        TintaApp(
                             viewModel = viewModel,
                             themeSettings = themeSettings,
                             shortcutAction = pendingShortcutAction,
                             onShortcutConsumed = { pendingShortcutAction = null },
                         )
                         if (showSplash) {
-                            KromellSplashScreen(onFinished = { showSplash = false })
+                            TintaSplashScreen(onFinished = { showSplash = false })
                         }
                     }
                 }
@@ -220,7 +220,7 @@ private val Destinations = listOf(
 )
 
 @Composable
-private fun KromellApp(
+private fun TintaApp(
     viewModel: PrismWallViewModel,
     themeSettings: ThemeSettings,
     shortcutAction: String?,
@@ -350,7 +350,7 @@ private fun KromellApp(
                 containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = {
                     if (previewItem == null) {
-                        KromellSnackbarHost(
+                        TintaSnackbarHost(
                             hostState = snackbarHostState,
                             isError = snackbarIsError,
                             modifier = Modifier.padding(bottom = if (useNavRail) 12.dp else 86.dp),
@@ -359,7 +359,7 @@ private fun KromellApp(
                 },
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 topBar = {
-                    KromellTopBar(
+                    TintaTopBar(
                         themeSettings = themeSettings,
                         aiProviderConfig = aiProviderConfig,
                         isAutoRotateEnabled = autoRotateConfig.enabled,
@@ -601,7 +601,7 @@ private fun KromellApp(
                     }
                 },
             )
-            KromellSnackbarHost(
+            TintaSnackbarHost(
                 hostState = snackbarHostState,
                 isError = snackbarIsError,
                 modifier = Modifier
@@ -613,7 +613,7 @@ private fun KromellApp(
     }
 
     if (showControlHubSheet) {
-        KromellControlHubSheet(
+        TintaControlHubSheet(
             activeWallpapers = activeWallpapers,
             autoRotateConfig = autoRotateConfig,
             aiProviderConfig = aiProviderConfig,
@@ -809,7 +809,7 @@ private fun FloatingNavDock(
 }
 
 @Composable
-private fun KromellTopBar(
+private fun TintaTopBar(
     themeSettings: ThemeSettings,
     aiProviderConfig: AiProviderConfig,
     isAutoRotateEnabled: Boolean,

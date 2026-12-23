@@ -45,7 +45,7 @@ import com.example.data.StorageStats
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun KromellControlHubSheet(
+fun TintaControlHubSheet(
     activeWallpapers: ActiveWallpapersState,
     autoRotateConfig: AutoRotateConfig,
     aiProviderConfig: AiProviderConfig,

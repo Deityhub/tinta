@@ -211,7 +211,7 @@ fun StorageManagerSheet(
     }
 
     if (showBulkDeleteConfirm) {
-        KromellPopupDialog(
+        TintaPopupDialog(
             onDismissRequest = { showBulkDeleteConfirm = false },
             title = "Prune unfavorited creations?",
             message = "This deletes all generated wallpapers that are NOT marked as favorites. Curated items and liked creations stay safe.",
