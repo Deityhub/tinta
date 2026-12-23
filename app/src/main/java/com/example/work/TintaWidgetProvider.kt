@@ -86,7 +86,7 @@ class TintaWidgetProvider : AppWidgetProvider() {
             appWidgetManager: AppWidgetManager,
             appWidgetId: Int,
         ) {
-            val views = RemoteViews(context.packageName, R.layout.widget_kromell)
+            val views = RemoteViews(context.packageName, R.layout.widget_tinta)
 
             // Open app intent on card tap
             val openAppIntent = Intent(context, MainActivity::class.java).apply {
