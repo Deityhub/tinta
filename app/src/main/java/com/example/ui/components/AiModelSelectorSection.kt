@@ -191,7 +191,7 @@ fun AiModelSelectorSection(
             )
 
             if (hasImageSubset) {
-                KromellFilterPill(
+                TintaFilterPill(
                     selected = !showOnlyImageModels,
                     label = if (showOnlyImageModels) "Show all (${rawModels.size})" else "Image only",
                     onClick = { showOnlyImageModels = !showOnlyImageModels },

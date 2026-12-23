@@ -50,7 +50,7 @@ val LocalDialogStyle = compositionLocalOf { DialogStyle.DEFAULT }
 fun resolveDialogStyle(preference: DialogStyle): DialogStyle = preference
 
 @Composable
-fun KromellPopupDialog(
+fun TintaPopupDialog(
     onDismissRequest: () -> Unit,
     title: String,
     confirmLabel: String,

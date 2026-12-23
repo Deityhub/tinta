@@ -9,12 +9,25 @@ android {
   namespace = "com.example"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
+  val versionPropsMap = providers.fileContents(
+    rootProject.layout.projectDirectory.file("version.properties"),
+  ).asText.orNull.orEmpty()
+    .lineSequence()
+    .map { it.trim() }
+    .filter { it.isNotEmpty() && !it.startsWith("#") && '=' in it }
+    .associate { line ->
+      val idx = line.indexOf('=')
+      line.substring(0, idx).trim() to line.substring(idx + 1).trim()
+    }
+  val appVersionName = versionPropsMap["VERSION_NAME"]?.takeIf { it.isNotEmpty() } ?: "1.0.0"
+  val appVersionCode = versionPropsMap["VERSION_CODE"]?.toIntOrNull() ?: 1
+
   defaultConfig {
-    applicationId = "com.aistudio.prismwall.kzvqrm"
+    applicationId = "com.tinta.wallpaper"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = appVersionCode
+    versionName = appVersionName
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

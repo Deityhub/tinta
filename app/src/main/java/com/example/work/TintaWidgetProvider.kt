@@ -18,7 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-class KromellWidgetProvider : AppWidgetProvider() {
+class TintaWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(
         context: Context,
@@ -71,7 +71,7 @@ class KromellWidgetProvider : AppWidgetProvider() {
 
         fun refreshAllWidgets(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
-            val component = ComponentName(context, KromellWidgetProvider::class.java)
+            val component = ComponentName(context, TintaWidgetProvider::class.java)
             val ids = manager.getAppWidgetIds(component)
             if (ids.isEmpty()) return
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
@@ -86,7 +86,7 @@ class KromellWidgetProvider : AppWidgetProvider() {
             appWidgetManager: AppWidgetManager,
             appWidgetId: Int,
         ) {
-            val views = RemoteViews(context.packageName, R.layout.widget_kromell)
+            val views = RemoteViews(context.packageName, R.layout.widget_tinta)
 
             // Open app intent on card tap
             val openAppIntent = Intent(context, MainActivity::class.java).apply {
@@ -101,7 +101,7 @@ class KromellWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_root, openPending)
 
             // Shuffle broadcast intent on Next button tap
-            val shuffleIntent = Intent(context, KromellWidgetProvider::class.java).apply {
+            val shuffleIntent = Intent(context, TintaWidgetProvider::class.java).apply {
                 action = ACTION_SHUFFLE_WALLPAPER
             }
             val shufflePending = PendingIntent.getBroadcast(
@@ -113,7 +113,7 @@ class KromellWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_shuffle_button, shufflePending)
 
             // Skip broadcast intent on Skip button tap
-            val skipIntent = Intent(context, KromellWidgetProvider::class.java).apply {
+            val skipIntent = Intent(context, TintaWidgetProvider::class.java).apply {
                 action = ACTION_SKIP_WALLPAPER
             }
             val skipPending = PendingIntent.getBroadcast(

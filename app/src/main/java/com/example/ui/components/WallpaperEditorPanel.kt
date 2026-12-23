@@ -159,7 +159,7 @@ fun WallpaperEditorPanel(
             }
 
             // Tab selector segmented pill
-            KromellPillSegmentedRow(
+            TintaPillSegmentedRow(
                 options = EditorTab.entries,
                 selected = activeTab,
                 label = { it.label },
@@ -187,7 +187,7 @@ fun WallpaperEditorPanel(
                         ) {
                             WallpaperFilterPreset.entries.forEach { preset ->
                                 val isSelected = params.presetName == preset.name
-                                KromellFilterPill(
+                                TintaFilterPill(
                                     selected = isSelected,
                                     label = preset.label,
                                     onClick = { onDiscreteParamsChange(params.withPreset(preset)) },
@@ -274,7 +274,7 @@ fun WallpaperEditorPanel(
                                 Triple("True Night", 0.36f, 0.42f),
                             ).forEach { (label, boost, vig) ->
                                 val active = kotlin.math.abs(params.oledBlackBoost - boost) < 0.03f
-                                KromellFilterPill(
+                                TintaFilterPill(
                                     selected = active,
                                     label = label,
                                     onClick = {
@@ -426,7 +426,7 @@ fun WallpaperEditorPanel(
                             ).forEach { (label, topA, botA) ->
                                 val active = kotlin.math.abs(params.topScrimAlpha - topA) < 0.03f &&
                                     kotlin.math.abs(params.bottomScrimAlpha - botA) < 0.03f
-                                KromellFilterPill(
+                                TintaFilterPill(
                                     selected = active,
                                     label = label,
                                     onClick = {
@@ -507,7 +507,7 @@ fun WallpaperEditorPanel(
                             color = Color.White.copy(alpha = 0.72f),
                         )
                         Spacer(modifier = Modifier.height(10.dp))
-                        KromellPillSegmentedRow(
+                        TintaPillSegmentedRow(
                             options = CropAlignment.entries,
                             selected = params.cropAlignment,
                             label = { it.label },
@@ -702,7 +702,7 @@ private fun SaveCustomLookDialog(
     onSave: (String) -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
-    KromellPopupDialog(
+    TintaPopupDialog(
         onDismissRequest = onDismiss,
         title = "Save custom look",
         message = "Saves tone, OLED, scrims, sharpness & de-banding without changing crop or rotation.",
@@ -733,7 +733,7 @@ private fun ManageCustomLookDialog(
     onApplyToCollection: (String, String) -> Unit,
     onDelete: () -> Unit,
 ) {
-    KromellPopupDialog(
+    TintaPopupDialog(
         onDismissRequest = onDismiss,
         title = look.name,
         message = look.summaryTags().joinToString(" · "),

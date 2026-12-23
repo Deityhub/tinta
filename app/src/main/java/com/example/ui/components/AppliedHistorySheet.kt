@@ -333,7 +333,7 @@ fun AppliedHistorySheet(
     }
 
     if (showClearDialog) {
-        KromellPopupDialog(
+        TintaPopupDialog(
             onDismissRequest = { showClearDialog = false },
             title = "Clear history?",
             message = "This clears the applied wallpaper log. Your saved creations and favorites stay intact.",

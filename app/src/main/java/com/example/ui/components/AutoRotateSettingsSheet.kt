@@ -409,7 +409,7 @@ fun AutoRotateSettingsSheet(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 recipes.forEach { recipe ->
-                                    KromellFilterPill(
+                                    TintaFilterPill(
                                         selected = dailyFreshPrompt.trim() == recipe.promptText.trim(),
                                         label = recipe.name,
                                         onClick = {
@@ -447,7 +447,7 @@ fun AutoRotateSettingsSheet(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             WallpaperStyle.entries.filter { it != WallpaperStyle.ALL }.forEach { style ->
-                                KromellFilterPill(
+                                TintaFilterPill(
                                     selected = dailyFreshStyle == style,
                                     label = style.displayName,
                                     onClick = { dailyFreshStyle = style },
@@ -485,7 +485,7 @@ fun AutoRotateSettingsSheet(
                     Spacer(modifier = Modifier.height(16.dp))
                     Text("INTERVAL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.height(8.dp))
-                    KromellPillSegmentedRow(
+                    TintaPillSegmentedRow(
                         options = RotationIntervals,
                         selected = intervalHours,
                         label = { "${it}h" },
@@ -567,7 +567,7 @@ fun AutoRotateSettingsSheet(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 SolarLatitudeBand.entries.forEach { band ->
-                                    KromellFilterPill(
+                                    TintaFilterPill(
                                         selected = solarBand == band,
                                         label = band.label,
                                         onClick = { solarBand = band },
@@ -588,7 +588,7 @@ fun AutoRotateSettingsSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         DayStartHours.forEach { h ->
-                            KromellFilterPill(
+                            TintaFilterPill(
                                 selected = dayStartHour == h,
                                 label = "$h:00 AM",
                                 onClick = { dayStartHour = h },
@@ -616,7 +616,7 @@ fun AutoRotateSettingsSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         NightStartHours.forEach { h ->
-                            KromellFilterPill(
+                            TintaFilterPill(
                                 selected = nightStartHour == h,
                                 label = "${h - 12}:00 PM",
                                 onClick = { nightStartHour = h },
@@ -641,7 +641,7 @@ fun AutoRotateSettingsSheet(
 
                 Text("APPLY TO", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.height(8.dp))
-                KromellPillSegmentedRow(
+                TintaPillSegmentedRow(
                     options = WallpaperTarget.entries,
                     selected = target,
                     label = {
@@ -776,7 +776,7 @@ private fun SourcePoolPicker(
     ) {
         AutoRotateSource.entries.forEach { option ->
             val selected = selectedSource == option
-            KromellFilterPill(
+            TintaFilterPill(
                 selected = selected,
                 label = option.label,
                 onClick = { onSelectSource(option) },
@@ -793,7 +793,7 @@ private fun SourcePoolPicker(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             collections.forEach { col ->
-                KromellFilterPill(
+                TintaFilterPill(
                     selected = selectedCollectionId == col.id,
                     label = "${col.name} (${col.itemCount})",
                     onClick = { onSelectCollection(col.id) },

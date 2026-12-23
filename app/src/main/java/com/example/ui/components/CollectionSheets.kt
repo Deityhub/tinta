@@ -410,7 +410,7 @@ fun CreateEditCollectionDialog(
     var name by remember(initialName) { mutableStateOf(initialName) }
     val valid = name.trim().isNotEmpty()
 
-    KromellPopupDialog(
+    TintaPopupDialog(
         onDismissRequest = onDismiss,
         title = title,
         icon = if (initialName.isEmpty()) Icons.Outlined.CreateNewFolder else Icons.Outlined.Edit,
