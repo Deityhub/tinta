@@ -9,7 +9,7 @@
         android:shortcutDisabledMessage="@string/shortcut_disabled">
         <intent
             android:action="com.example.action.SHORTCUT_SHUFFLE"
-            android:targetPackage="com.aistudio.prismwall.kzvqrm"
+            android:targetPackage="com.tinta.wallpaper"
             android:targetClass="com.example.MainActivity" />
     </shortcut>
 
@@ -22,7 +22,7 @@
         android:shortcutDisabledMessage="@string/shortcut_disabled">
         <intent
             android:action="com.example.action.SHORTCUT_STUDIO"
-            android:targetPackage="com.aistudio.prismwall.kzvqrm"
+            android:targetPackage="com.tinta.wallpaper"
             android:targetClass="com.example.MainActivity" />
     </shortcut>
 
@@ -35,7 +35,7 @@
         android:shortcutDisabledMessage="@string/shortcut_disabled">
         <intent
             android:action="com.example.action.SHORTCUT_LIBRARY"
-            android:targetPackage="com.aistudio.prismwall.kzvqrm"
+            android:targetPackage="com.tinta.wallpaper"
             android:targetClass="com.example.MainActivity" />
     </shortcut>
 </shortcuts>

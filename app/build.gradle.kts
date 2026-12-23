@@ -23,7 +23,7 @@ android {
   val appVersionCode = versionPropsMap["VERSION_CODE"]?.toIntOrNull() ?: 1
 
   defaultConfig {
-    applicationId = "com.aistudio.prismwall.kzvqrm"
+    applicationId = "com.tinta.wallpaper"
     minSdk = 24
     targetSdk = 37
     versionCode = appVersionCode

@@ -131,7 +131,7 @@ VERSION_CODE=1
 
 `app/build.gradle.kts` reads `VERSION_NAME` and `VERSION_CODE` via Gradle's configuration-cache-safe file provider API so every local and CI build shares the exact version metadata.
 
-> **Note:** The app's `applicationId` is currently `com.aistudio.prismwall.kzvqrm`, a remnant of the project's previous name. You may want to update it to `com.tinta.wallpaper` (or similar) in `app/build.gradle.kts` before publishing.
+> **Note:** The app's `applicationId` is configured as `com.tinta.wallpaper` in `app/build.gradle.kts`.
 
 ---
 
