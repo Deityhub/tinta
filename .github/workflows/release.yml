@@ -159,6 +159,71 @@ jobs:
             git push origin "$TAG_NAME"
           fi
 
+      - name: Generate release notes
+        if: steps.version.outputs.version_changed == 'true'
+        run: |
+          set -euo pipefail
+          TAG_NAME="v${{ steps.version.outputs.version_name }}"
+          PREV_TAG="$(git tag --sort=-version:refname --list 'v*' | grep -v "^${TAG_NAME}$" | head -n 1 || true)"
+          if [ -n "$PREV_TAG" ]; then
+            CHANGELOG="$(git log --no-merges --pretty=format:'- %s (%h)' "${PREV_TAG}..HEAD" || true)"
+          else
+            CHANGELOG="$(git log --no-merges --pretty=format:'- %s (%h)' -n 20 || true)"
+          fi
+          if [ -z "$CHANGELOG" ]; then
+            CHANGELOG="- No changes listed"
+          fi
+          cat > release-notes.md <<NOTES_EOF
+          ## Tinta ${TAG_NAME}
+
+          - **Version:** \`${TAG_NAME}\` (code ${{ steps.version.outputs.version_code }})
+          - **Build:** ${{ steps.build_apk.outputs.build_type }}
+
+          ### Changes since ${PREV_TAG:-previous release}
+
+          ${CHANGELOG}
+
+          The release APK is attached below as a downloadable asset.
+          NOTES_EOF
+
+      - name: Create or update GitHub Release
+        if: steps.version.outputs.version_changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+        run: |
+          set -euo pipefail
+          TAG_NAME="v${{ steps.version.outputs.version_name }}"
+          VERSION_NAME="${{ steps.version.outputs.version_name }}"
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release edit "$TAG_NAME" \
+              --title "Tinta v${VERSION_NAME}" \
+              --notes-file release-notes.md
+            echo "Updated existing release ${TAG_NAME}"
+          else
+            gh release create "$TAG_NAME" \
+              --title "Tinta v${VERSION_NAME}" \
+              --notes-file release-notes.md \
+              --latest
+            echo "Created release ${TAG_NAME}"
+          fi
+
+      - name: Publish APK to release
+        if: steps.version.outputs.version_changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+        run: |
+          set -euo pipefail
+          TAG_NAME="v${{ steps.version.outputs.version_name }}"
+          APK_NAME="${{ steps.build_apk.outputs.apk_name }}"
+          APK_PATH="release-artifacts/${APK_NAME}"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "::error::APK not found at ${APK_PATH}"
+            exit 1
+          fi
+          gh release upload "$TAG_NAME" "$APK_PATH" --clobber
+          echo "Published ${APK_NAME} to release ${TAG_NAME}"
+
       - name: Create PR from main into dev
         env:
           GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
@@ -181,7 +246,7 @@ jobs:
 
           PR_TITLE="chore: sync main (v${VERSION_NAME}) into dev"
           if [ "$VERSION_CHANGED" = "true" ]; then
-            BUILD_NOTE="APK artifact \`${{ steps.build_apk.outputs.apk_name }}\` (${{ steps.build_apk.outputs.build_type }}) was built for **v${VERSION_NAME}**."
+            BUILD_NOTE="APK artifact \`${{ steps.build_apk.outputs.apk_name }}\` (${{ steps.build_apk.outputs.build_type }}) was built for **v${VERSION_NAME}** and attached to the GitHub Release."
           else
             BUILD_NOTE="No version change detected on this merge; APK build was skipped."
           fi
