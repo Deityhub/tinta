@@ -10,19 +10,31 @@
 
 ## Table of Contents
 
-- [Features](#features)
-- [Screenshots](#screenshots)
-- [Tech Stack](#tech-stack)
-- [Project Structure](#project-structure)
-- [Versioning](#versioning)
-- [GitHub Actions CI/CD Workflows](#github-actions-cicd-workflows)
-- [Required GitHub Secrets](#required-github-secrets)
-- [Generating & Encoding a Release Keystore](#generating--encoding-a-release-keystore)
-- [Local Development](#local-development)
-- [AI Provider Setup](#ai-provider-setup)
-- [Contributing](#contributing)
-- [License](#license)
-- [Troubleshooting](#troubleshooting)
+- [Tinta](#tinta)
+  - [Table of Contents](#table-of-contents)
+  - [Screenshots](#screenshots)
+  - [Features](#features)
+    - [1. Create Studio](#1-create-studio)
+    - [2. Explore](#2-explore)
+    - [3. Full-Resolution Non-Destructive Editor](#3-full-resolution-non-destructive-editor)
+    - [4. Library, Backup \& Android Integrations](#4-library-backup--android-integrations)
+  - [Tech Stack](#tech-stack)
+  - [Project Structure](#project-structure)
+  - [Versioning](#versioning)
+  - [GitHub Actions CI/CD Workflows](#github-actions-cicd-workflows)
+    - [`pr-dev.yml` — PR Check (`dev`)](#pr-devyml--pr-check-dev)
+    - [`prepare-release.yml` — Prepare Release](#prepare-releaseyml--prepare-release)
+    - [`release.yml` — Release](#releaseyml--release)
+  - [Required GitHub Secrets](#required-github-secrets)
+    - [Generating \& Encoding a Release Keystore](#generating--encoding-a-release-keystore)
+  - [Local Development](#local-development)
+    - [Prerequisites](#prerequisites)
+    - [Setup](#setup)
+    - [Common Commands](#common-commands)
+  - [AI Provider Setup](#ai-provider-setup)
+  - [Contributing](#contributing)
+  - [License](#license)
+  - [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -295,7 +307,7 @@ This project is licensed under the MIT License. See the [LICENSE](LICENSE) file 
 
 | Issue | Solution |
 |---|---|
-| `debug.keystore` missing | The CI workflow auto-generates it. Locally, run `keytool -genkeypair` or let the debug build create one. |
+| `debug.keystore` missing | The CI workflow auto-generates it. Locally, run `keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000`. |
 | Signing secrets not set | `release.yml` falls back to a debug-signed APK. Set `ANDROID_KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` for signed release builds. |
 | Gradle sync fails | Ensure you're using Gradle 9.6.0+ and AGP 9.5.3+. Check `gradle/libs.versions.toml` and `gradle/wrapper/gradle-wrapper.properties`. |
 | Tests don't run | Ensure `version.properties` exists with `VERSION_NAME` and `VERSION_CODE`. |
