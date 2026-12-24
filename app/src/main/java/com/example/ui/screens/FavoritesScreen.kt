@@ -81,17 +81,18 @@ import com.example.data.ColorFamily
 import com.example.data.WallpaperItem
 import com.example.data.WallpaperMood
 import com.example.data.WallpaperSortOrder
-import com.example.ui.components.TintaFilterPill
-import com.example.ui.components.TintaPopupDialog
+import com.example.data.WallpaperStyle
 import com.example.ui.components.CreateEditCollectionDialog
-import com.example.ui.components.TintaPillSegmentedRow
 import com.example.ui.components.SearchAndSortBar
+import com.example.ui.components.TintaFilterPill
+import com.example.ui.components.TintaPillSegmentedRow
+import com.example.ui.components.TintaPopupDialog
 import com.example.ui.components.WallpaperGridCard
 import com.example.ui.components.WallpaperImage
 
 private enum class LibraryFilter(val label: String) {
-    FAVORITES("Favorites"),
     CREATIONS("Creations"),
+    FAVORITES("Favorites"),
     COLLECTIONS("Collections"),
 }
 
@@ -107,6 +108,7 @@ fun FavoritesScreen(
     selectedCollectionItems: List<WallpaperItem>,
     searchQuery: String,
     sortOrder: WallpaperSortOrder,
+    selectedStyleFilter: WallpaperStyle = WallpaperStyle.ALL,
     selectedColorFilter: ColorFamily = ColorFamily.ALL,
     selectedMoodFilter: WallpaperMood = WallpaperMood.ALL,
     isImportingPhoto: Boolean = false,
@@ -114,6 +116,7 @@ fun FavoritesScreen(
     deletingItemId: String?,
     onSearchQueryChange: (String) -> Unit,
     onSortOrderChange: (WallpaperSortOrder) -> Unit,
+    onStyleFilterChange: (WallpaperStyle) -> Unit = {},
     onColorFilterChange: (ColorFamily) -> Unit = {},
     onMoodFilterChange: (WallpaperMood) -> Unit = {},
     onClearFilters: () -> Unit = {},
@@ -133,7 +136,7 @@ fun FavoritesScreen(
     onOpenStorageManager: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var activeFilter by remember { mutableStateOf(LibraryFilter.FAVORITES) }
+    var activeFilter by remember { mutableStateOf(LibraryFilter.CREATIONS) }
     var pendingDelete by remember { mutableStateOf<WallpaperItem?>(null) }
     var showCreateCollectionDialog by remember { mutableStateOf(false) }
     var pendingRenameCollection by remember { mutableStateOf<CollectionSummary?>(null) }
@@ -399,40 +402,18 @@ fun FavoritesScreen(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            ColorFamily.entries.forEach { family ->
+                            WallpaperStyle.entries.forEach { style ->
+                                val selected = style == selectedStyleFilter
                                 TintaFilterPill(
-                                    selected = family == selectedColorFilter,
-                                    label = family.label,
-                                    leadingDotColor = Color(family.swatchHex),
-                                    onClick = { onColorFilterChange(family) },
-                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                    modifier = Modifier.testTag("library_color_${family.name.lowercase()}"),
+                                    selected = selected,
+                                    label = style.displayName,
+                                    onClick = { onStyleFilterChange(style) },
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedContentColor = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.testTag("library_filter_${style.name.lowercase()}"),
                                 )
                             }
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            WallpaperMood.entries.forEach { mood ->
-                                TintaFilterPill(
-                                    selected = mood == selectedMoodFilter,
-                                    label = mood.label,
-                                    onClick = { onMoodFilterChange(mood) },
-                                    selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                    selectedContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                    modifier = Modifier.testTag("library_mood_${mood.name.lowercase()}"),
-                                )
-                            }
-                            if (searchQuery.isNotBlank() ||
-                                selectedColorFilter != ColorFamily.ALL ||
-                                selectedMoodFilter != WallpaperMood.ALL
-                            ) {
+                            if (searchQuery.isNotBlank() || selectedStyleFilter != WallpaperStyle.ALL) {
                                 TintaFilterPill(
                                     selected = false,
                                     label = "Clear filters",

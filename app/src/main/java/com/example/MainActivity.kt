@@ -258,6 +258,7 @@ private fun TintaApp(
     val selectedCollectionItems by viewModel.selectedCollectionItems.collectAsStateWithLifecycle()
     val favoritesSearchQuery by viewModel.favoritesSearchQuery.collectAsStateWithLifecycle()
     val favoritesSortOrder by viewModel.favoritesSortOrder.collectAsStateWithLifecycle()
+    val favoritesStyleFilter by viewModel.favoritesStyleFilter.collectAsStateWithLifecycle()
     val favoritesColorFilter by viewModel.favoritesColorFilter.collectAsStateWithLifecycle()
     val favoritesMoodFilter by viewModel.favoritesMoodFilter.collectAsStateWithLifecycle()
     val isImportingLibraryPhoto by viewModel.isImportingLibraryPhoto.collectAsStateWithLifecycle()
@@ -505,6 +506,7 @@ private fun TintaApp(
                                     selectedCollectionItems = selectedCollectionItems,
                                     searchQuery = favoritesSearchQuery,
                                     sortOrder = favoritesSortOrder,
+                                    selectedStyleFilter = favoritesStyleFilter,
                                     selectedColorFilter = favoritesColorFilter,
                                     selectedMoodFilter = favoritesMoodFilter,
                                     isImportingPhoto = isImportingLibraryPhoto,
@@ -512,6 +514,7 @@ private fun TintaApp(
                                     deletingItemId = deletingItemId,
                                     onSearchQueryChange = viewModel::setFavoritesSearchQuery,
                                     onSortOrderChange = viewModel::setFavoritesSortOrder,
+                                    onStyleFilterChange = viewModel::setFavoritesStyleFilter,
                                     onColorFilterChange = viewModel::setFavoritesColorFilter,
                                     onMoodFilterChange = viewModel::setFavoritesMoodFilter,
                                     onClearFilters = viewModel::clearFavoritesFilters,
