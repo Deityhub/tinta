@@ -57,6 +57,7 @@ import com.example.ui.components.SearchAndSortBar
 import com.example.ui.components.TintaFilterPill
 import com.example.ui.components.WallpaperGridCard
 import com.example.ui.components.WallpaperImage
+import kotlin.time.Duration.Companion.seconds
 
 @Composable
 fun ExploreScreen(
@@ -92,7 +93,7 @@ fun ExploreScreen(
         LaunchedEffect(featuredWallpapers) {
             if (featuredWallpapers.isNotEmpty()) {
                 while (true) {
-                    kotlinx.coroutines.delay(5_000L)
+                    kotlinx.coroutines.delay(60.seconds)
                     spotlightIndex = (spotlightIndex + 1) % featuredWallpapers.size
                 }
             }
