@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,16 +22,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +60,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.AiProviderConfig
 import com.example.data.AiProviderType
+import com.example.data.CustomAiKey
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,9 +83,43 @@ fun AiProviderSettingsSheet(
     var togetherModel by remember(currentConfig) { mutableStateOf(currentConfig.togetherModel) }
     var xAiKey by remember(currentConfig) { mutableStateOf(currentConfig.xAiApiKey) }
     var xAiModel by remember(currentConfig) { mutableStateOf(currentConfig.xAiModel) }
-    var customBaseUrl by remember(currentConfig) { mutableStateOf(currentConfig.customBaseUrl) }
-    var customKey by remember(currentConfig) { mutableStateOf(currentConfig.customApiKey) }
-    var customModel by remember(currentConfig) { mutableStateOf(currentConfig.customModel) }
+    var customKeys by remember(currentConfig) {
+        mutableStateOf(
+            if (currentConfig.customKeys.isNotEmpty()) {
+                currentConfig.customKeys
+            } else if (currentConfig.customApiKey.isNotBlank()) {
+                listOf(
+                    CustomAiKey(
+                        name = "Custom Key 1",
+                        baseUrl = currentConfig.customBaseUrl,
+                        apiKey = currentConfig.customApiKey,
+                        selectedModel = currentConfig.customModel,
+                    ),
+                )
+            } else {
+                listOf(
+                    CustomAiKey(
+                        name = "Custom Key 1",
+                        baseUrl = "",
+                        apiKey = "",
+                        selectedModel = AiProviderType.CUSTOM_BYOK.defaultImageModel,
+                    ),
+                )
+            },
+        )
+    }
+    var activeCustomKeyId by remember(currentConfig) {
+        mutableStateOf(
+            currentConfig.activeCustomKeyId.ifBlank {
+                customKeys.firstOrNull()?.id.orEmpty()
+            },
+        )
+    }
+
+    val activeCustomKeyIndex = customKeys.indexOfFirst { it.id == activeCustomKeyId }.let {
+        if (it >= 0) it else 0
+    }
+    val activeCustomKey = customKeys.getOrNull(activeCustomKeyIndex) ?: CustomAiKey()
 
     val activeStatus = connectionStatuses[selectedProvider] ?: ProviderConnectionUiStatus()
 
@@ -90,7 +131,7 @@ fun AiProviderSettingsSheet(
                 AiProviderType.OPENAI_BYOK -> openAiModel
                 AiProviderType.TOGETHER_BYOK -> togetherModel
                 AiProviderType.XAI_BYOK -> xAiModel
-                AiProviderType.CUSTOM_BYOK -> customModel
+                AiProviderType.CUSTOM_BYOK -> activeCustomKey.selectedModel
             }.trim()
             if (currentModel.isBlank() || fetched.none { it.id == currentModel }) {
                 val recommended = fetched.firstOrNull { it.isRecommendedImageModel } ?: fetched.first()
@@ -99,7 +140,11 @@ fun AiProviderSettingsSheet(
                     AiProviderType.OPENAI_BYOK -> openAiModel = recommended.id
                     AiProviderType.TOGETHER_BYOK -> togetherModel = recommended.id
                     AiProviderType.XAI_BYOK -> xAiModel = recommended.id
-                    AiProviderType.CUSTOM_BYOK -> customModel = recommended.id
+                    AiProviderType.CUSTOM_BYOK -> {
+                        customKeys = customKeys.mapIndexed { i, key ->
+                            if (i == activeCustomKeyIndex) key.copy(selectedModel = recommended.id) else key
+                        }
+                    }
                 }
             }
         }
@@ -154,7 +199,7 @@ fun AiProviderSettingsSheet(
                     AiProviderType.OPENAI_BYOK -> openAiKey.isNotBlank()
                     AiProviderType.TOGETHER_BYOK -> togetherKey.isNotBlank()
                     AiProviderType.XAI_BYOK -> xAiKey.isNotBlank()
-                    AiProviderType.CUSTOM_BYOK -> customKey.isNotBlank() && customBaseUrl.trim().startsWith("https://")
+                    AiProviderType.CUSTOM_BYOK -> activeCustomKey.apiKey.isNotBlank() && activeCustomKey.baseUrl.trim().startsWith("https://")
                 }
 
                 Surface(
@@ -412,9 +457,86 @@ fun AiProviderSettingsSheet(
                     }
                 }
                 AiProviderType.CUSTOM_BYOK -> {
+                    Text(
+                        text = "SAVED KEY PROFILES",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        customKeys.forEachIndexed { index, key ->
+                            val isSelected = key.id == activeCustomKeyId
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { activeCustomKeyId = key.id },
+                                label = {
+                                    Text(
+                                        text = key.name.ifBlank { "Key ${index + 1}" },
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                },
+                                leadingIcon = if (isSelected) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Filled.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                } else null,
+                            )
+                        }
+                        AssistChip(
+                            onClick = {
+                                val newKey = CustomAiKey(
+                                    name = "Key ${customKeys.size + 1}",
+                                    baseUrl = activeCustomKey.baseUrl,
+                                    apiKey = "",
+                                    selectedModel = AiProviderType.CUSTOM_BYOK.defaultImageModel,
+                                )
+                                customKeys = customKeys + newKey
+                                activeCustomKeyId = newKey.id
+                            },
+                            label = { Text("+ Add Key") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
                     OutlinedTextField(
-                        value = customBaseUrl,
-                        onValueChange = { customBaseUrl = it },
+                        value = activeCustomKey.name,
+                        onValueChange = { newName ->
+                            customKeys = customKeys.mapIndexed { i, item ->
+                                if (i == activeCustomKeyIndex) item.copy(name = newName) else item
+                            }
+                        },
+                        label = { Text("Profile Name") },
+                        placeholder = { Text("e.g. Together FLUX, Local vLLM, DeepInfra") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedTextField(
+                        value = activeCustomKey.baseUrl,
+                        onValueChange = { newUrl ->
+                            customKeys = customKeys.mapIndexed { i, item ->
+                                if (i == activeCustomKeyIndex) item.copy(baseUrl = newUrl) else item
+                            }
+                        },
                         label = { Text("HTTPS Base URL") },
                         placeholder = { Text("https://api.your-provider.com/v1") },
                         singleLine = true,
@@ -427,22 +549,30 @@ fun AiProviderSettingsSheet(
                     SecretKeyField(
                         label = "API Key",
                         placeholder = "Bearer token / API key",
-                        value = customKey,
-                        onValueChange = { customKey = it },
+                        value = activeCustomKey.apiKey,
+                        onValueChange = { newKey ->
+                            customKeys = customKeys.mapIndexed { i, item ->
+                                if (i == activeCustomKeyIndex) item.copy(apiKey = newKey) else item
+                            }
+                        },
                         testTag = "custom_key_input",
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     AiModelSelectorSection(
                         provider = AiProviderType.CUSTOM_BYOK,
-                        apiKey = customKey,
-                        customBaseUrl = customBaseUrl,
-                        selectedModel = customModel,
+                        apiKey = activeCustomKey.apiKey,
+                        customBaseUrl = activeCustomKey.baseUrl,
+                        selectedModel = activeCustomKey.selectedModel,
                         modelInputTag = "custom_model_input",
                         connectionStatus = activeStatus,
                         onTestAndFetch = {
-                            onTestAndFetchModels(AiProviderType.CUSTOM_BYOK, customKey, customBaseUrl)
+                            onTestAndFetchModels(AiProviderType.CUSTOM_BYOK, activeCustomKey.apiKey, activeCustomKey.baseUrl)
                         },
-                        onSelectModel = { customModel = it },
+                        onSelectModel = { newModel ->
+                            customKeys = customKeys.mapIndexed { i, item ->
+                                if (i == activeCustomKeyIndex) item.copy(selectedModel = newModel) else item
+                            }
+                        },
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
@@ -450,12 +580,39 @@ fun AiProviderSettingsSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (customKey.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    if (customKeys.size > 1) {
+                        OutlinedButton(
+                            onClick = {
+                                val remaining = customKeys.filterIndexed { i, _ -> i != activeCustomKeyIndex }
+                                customKeys = remaining
+                                activeCustomKeyId = remaining.first().id
+                            },
+                            enabled = !isSaving,
+                            shape = CircleShape,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.DeleteOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Delete \"${activeCustomKey.name.ifBlank { "This Key Profile" }}\"")
+                        }
+                    } else if (activeCustomKey.apiKey.isNotBlank() || activeCustomKey.baseUrl.isNotBlank()) {
                         ClearKeyRow(
                             isSaving = isSaving,
                             onClear = {
-                                customKey = ""
+                                customKeys = listOf(
+                                    CustomAiKey(
+                                        id = activeCustomKey.id,
+                                        name = "Custom Key 1",
+                                        baseUrl = "",
+                                        apiKey = "",
+                                        selectedModel = AiProviderType.CUSTOM_BYOK.defaultImageModel,
+                                    ),
+                                )
                                 onClearKey(AiProviderType.CUSTOM_BYOK)
                             },
                         )
@@ -511,9 +668,15 @@ fun AiProviderSettingsSheet(
                                 togetherModel = togetherModel.trim(),
                                 xAiApiKey = xAiKey.trim(),
                                 xAiModel = xAiModel.trim(),
-                                customBaseUrl = customBaseUrl.trim(),
-                                customApiKey = customKey.trim(),
-                                customModel = customModel.trim(),
+                                customKeys = customKeys.map {
+                                    it.copy(
+                                        name = it.name.trim(),
+                                        baseUrl = it.baseUrl.trim(),
+                                        apiKey = it.apiKey.trim(),
+                                        selectedModel = it.selectedModel.trim(),
+                                    )
+                                },
+                                activeCustomKeyId = activeCustomKeyId,
                             ),
                         )
                         onDismiss()

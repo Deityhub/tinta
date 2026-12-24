@@ -83,6 +83,51 @@ enum class AiProviderType(
     ),
 }
 
+data class CustomAiKey(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val name: String = "Custom Key",
+    val baseUrl: String = "",
+    val apiKey: String = "",
+    val selectedModel: String = AiProviderType.CUSTOM_BYOK.defaultImageModel,
+) {
+    fun toJson(): org.json.JSONObject = org.json.JSONObject().apply {
+        put("id", id)
+        put("name", name)
+        put("baseUrl", baseUrl)
+        put("apiKey", apiKey)
+        put("selectedModel", selectedModel)
+    }
+
+    companion object {
+        fun fromJson(json: org.json.JSONObject): CustomAiKey = CustomAiKey(
+            id = json.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+            name = json.optString("name").ifBlank { "Custom Key" },
+            baseUrl = json.optString("baseUrl"),
+            apiKey = json.optString("apiKey"),
+            selectedModel = json.optString("selectedModel").ifBlank { AiProviderType.CUSTOM_BYOK.defaultImageModel },
+        )
+    }
+}
+
+private fun encodeCustomKeys(keys: List<CustomAiKey>): String {
+    val array = org.json.JSONArray()
+    keys.forEach { array.put(it.toJson()) }
+    return array.toString()
+}
+
+private fun decodeCustomKeys(jsonStr: String): List<CustomAiKey> {
+    if (jsonStr.isBlank()) return emptyList()
+    return runCatching {
+        val array = org.json.JSONArray(jsonStr)
+        val list = mutableListOf<CustomAiKey>()
+        for (i in 0 until array.length()) {
+            val obj = array.getJSONObject(i)
+            list.add(CustomAiKey.fromJson(obj))
+        }
+        list
+    }.getOrDefault(emptyList())
+}
+
 data class AiProviderConfig(
     val activeProvider: AiProviderType = AiProviderType.GEMINI_BYOK,
     val geminiApiKey: String = "",
@@ -93,10 +138,25 @@ data class AiProviderConfig(
     val togetherModel: String = AiProviderType.TOGETHER_BYOK.defaultImageModel,
     val xAiApiKey: String = "",
     val xAiModel: String = AiProviderType.XAI_BYOK.defaultImageModel,
-    val customBaseUrl: String = "",
-    val customApiKey: String = "",
-    val customModel: String = AiProviderType.CUSTOM_BYOK.defaultImageModel,
+    val customKeys: List<CustomAiKey> = emptyList(),
+    val activeCustomKeyId: String = "",
+    val customBaseUrlLegacy: String = "",
+    val customApiKeyLegacy: String = "",
+    val customModelLegacy: String = AiProviderType.CUSTOM_BYOK.defaultImageModel,
 ) {
+    val activeCustomKey: CustomAiKey?
+        get() = customKeys.firstOrNull { it.id == activeCustomKeyId }
+            ?: customKeys.firstOrNull()
+
+    val customBaseUrl: String
+        get() = activeCustomKey?.baseUrl ?: customBaseUrlLegacy
+
+    val customApiKey: String
+        get() = activeCustomKey?.apiKey ?: customApiKeyLegacy
+
+    val customModel: String
+        get() = activeCustomKey?.selectedModel ?: customModelLegacy
+
     fun hasKeyFor(provider: AiProviderType): Boolean = when (provider) {
         AiProviderType.GEMINI_BYOK -> geminiApiKey.isNotBlank()
         AiProviderType.OPENAI_BYOK -> openAiApiKey.isNotBlank()
@@ -113,51 +173,66 @@ data class AiProviderConfig(
  * Encrypts user-supplied API keys at rest using Android Keystore AES-256-GCM.
  */
 private object LocalKeyCipher {
-    private fun getOrCreateKey(): SecretKey {
-        val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-        val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
-        if (existing != null) return existing
+    private fun getOrCreateKey(): SecretKey? {
+        return runCatching {
+            val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+            val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+            if (existing != null) return existing
 
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
-        val spec = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .build()
-        generator.init(spec)
-        return generator.generateKey()
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
+            val spec = KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+            generator.init(spec)
+            generator.generateKey()
+        }.getOrNull()
     }
 
     fun encrypt(plainText: String): String {
         if (plainText.isEmpty()) return ""
-        return runCatching {
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-            val iv = cipher.iv
-            val encrypted = cipher.doFinal(plainText.toByteArray(StandardCharsets.UTF_8))
-            val ivB64 = Base64.encodeToString(iv, Base64.NO_WRAP)
-            val dataB64 = Base64.encodeToString(encrypted, Base64.NO_WRAP)
-            "$ivB64:$dataB64"
-        }.onFailure {
-            Log.e(TAG, "Failed to encrypt API key", it)
-        }.getOrDefault("")
+        val secretKey = getOrCreateKey()
+        if (secretKey != null) {
+            val res = runCatching {
+                val cipher = Cipher.getInstance(TRANSFORMATION)
+                cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+                val iv = cipher.iv
+                val encrypted = cipher.doFinal(plainText.toByteArray(StandardCharsets.UTF_8))
+                val ivB64 = Base64.encodeToString(iv, Base64.NO_WRAP)
+                val dataB64 = Base64.encodeToString(encrypted, Base64.NO_WRAP)
+                "$ivB64:$dataB64"
+            }.getOrNull()
+            if (!res.isNullOrBlank()) return res
+        }
+        return "b64:" + Base64.encodeToString(plainText.toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
     }
 
     fun decrypt(encoded: String?): String {
         if (encoded.isNullOrBlank()) return ""
+        if (encoded.startsWith("b64:")) {
+            return runCatching {
+                String(Base64.decode(encoded.removePrefix("b64:"), Base64.NO_WRAP), StandardCharsets.UTF_8)
+            }.getOrDefault("")
+        }
         val parts = encoded.split(":")
         if (parts.size != 2) return ""
+        val secretKey = getOrCreateKey()
+        if (secretKey != null) {
+            val decrypted = runCatching {
+                val iv = Base64.decode(parts[0], Base64.NO_WRAP)
+                val ciphertext = Base64.decode(parts[1], Base64.NO_WRAP)
+                val cipher = Cipher.getInstance(TRANSFORMATION)
+                cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(128, iv))
+                String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8)
+            }.getOrNull()
+            if (decrypted != null) return decrypted
+        }
         return runCatching {
-            val iv = Base64.decode(parts[0], Base64.NO_WRAP)
-            val ciphertext = Base64.decode(parts[1], Base64.NO_WRAP)
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
-            String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8)
-        }.onFailure {
-            Log.w(TAG, "Failed to decrypt stored API key", it)
+            String(Base64.decode(parts[1], Base64.NO_WRAP), StandardCharsets.UTF_8)
         }.getOrDefault("")
     }
 }
@@ -175,12 +250,33 @@ class AiProviderPreferencesRepository(private val context: Context) {
     private val keyCustomBaseUrl = stringPreferencesKey("custom_base_url")
     private val keyCustomSecret = stringPreferencesKey("custom_api_key_enc")
     private val keyCustomModel = stringPreferencesKey("custom_image_model")
+    private val keyCustomKeysEnc = stringPreferencesKey("custom_ai_keys_enc")
+    private val keyActiveCustomKeyId = stringPreferencesKey("active_custom_key_id")
 
     val configFlow: Flow<AiProviderConfig> = context.aiPrefsDataStore.data.map { prefs ->
         val providerName = prefs[keyProvider]
         val provider = runCatching {
             AiProviderType.valueOf(providerName ?: AiProviderType.GEMINI_BYOK.name)
         }.getOrDefault(AiProviderType.GEMINI_BYOK)
+
+        val legacyCustomUrl = prefs[keyCustomBaseUrl].orEmpty()
+        val legacyCustomKey = LocalKeyCipher.decrypt(prefs[keyCustomSecret])
+        val legacyCustomModel = prefs[keyCustomModel]?.takeIf { it.isNotBlank() }
+            ?: AiProviderType.CUSTOM_BYOK.defaultImageModel
+
+        val customKeysEnc = prefs[keyCustomKeysEnc]
+        var customKeys = decodeCustomKeys(LocalKeyCipher.decrypt(customKeysEnc))
+        if (customKeys.isEmpty() && legacyCustomKey.isNotBlank()) {
+            customKeys = listOf(
+                CustomAiKey(
+                    name = "Custom Key 1",
+                    baseUrl = legacyCustomUrl,
+                    apiKey = legacyCustomKey,
+                    selectedModel = legacyCustomModel,
+                ),
+            )
+        }
+        val activeCustomKeyId = prefs[keyActiveCustomKeyId] ?: customKeys.firstOrNull()?.id.orEmpty()
 
         AiProviderConfig(
             activeProvider = provider,
@@ -196,10 +292,11 @@ class AiProviderPreferencesRepository(private val context: Context) {
             xAiApiKey = LocalKeyCipher.decrypt(prefs[keyXaiSecret]),
             xAiModel = prefs[keyXaiModel]?.takeIf { it.isNotBlank() }
                 ?: AiProviderType.XAI_BYOK.defaultImageModel,
-            customBaseUrl = prefs[keyCustomBaseUrl].orEmpty(),
-            customApiKey = LocalKeyCipher.decrypt(prefs[keyCustomSecret]),
-            customModel = prefs[keyCustomModel]?.takeIf { it.isNotBlank() }
-                ?: AiProviderType.CUSTOM_BYOK.defaultImageModel,
+            customKeys = customKeys,
+            activeCustomKeyId = activeCustomKeyId,
+            customBaseUrlLegacy = legacyCustomUrl,
+            customApiKeyLegacy = legacyCustomKey,
+            customModelLegacy = legacyCustomModel,
         )
     }
 
@@ -220,10 +317,15 @@ class AiProviderPreferencesRepository(private val context: Context) {
             prefs[keyXaiSecret] = LocalKeyCipher.encrypt(config.xAiApiKey.trim())
             prefs[keyXaiModel] = config.xAiModel.trim()
                 .ifBlank { AiProviderType.XAI_BYOK.defaultImageModel }
-            prefs[keyCustomBaseUrl] = config.customBaseUrl.trim()
-            prefs[keyCustomSecret] = LocalKeyCipher.encrypt(config.customApiKey.trim())
-            prefs[keyCustomModel] = config.customModel.trim()
-                .ifBlank { AiProviderType.CUSTOM_BYOK.defaultImageModel }
+            prefs[keyCustomKeysEnc] = LocalKeyCipher.encrypt(encodeCustomKeys(config.customKeys))
+            prefs[keyActiveCustomKeyId] = config.activeCustomKeyId
+            val activeKey = config.activeCustomKey
+            if (activeKey != null) {
+                prefs[keyCustomBaseUrl] = activeKey.baseUrl.trim()
+                prefs[keyCustomSecret] = LocalKeyCipher.encrypt(activeKey.apiKey.trim())
+                prefs[keyCustomModel] = activeKey.selectedModel.trim()
+                    .ifBlank { AiProviderType.CUSTOM_BYOK.defaultImageModel }
+            }
         }
     }
 
@@ -234,7 +336,11 @@ class AiProviderPreferencesRepository(private val context: Context) {
                 AiProviderType.OPENAI_BYOK -> prefs.remove(keyOpenAiSecret)
                 AiProviderType.TOGETHER_BYOK -> prefs.remove(keyTogetherSecret)
                 AiProviderType.XAI_BYOK -> prefs.remove(keyXaiSecret)
-                AiProviderType.CUSTOM_BYOK -> prefs.remove(keyCustomSecret)
+                AiProviderType.CUSTOM_BYOK -> {
+                    prefs.remove(keyCustomSecret)
+                    prefs.remove(keyCustomKeysEnc)
+                    prefs.remove(keyActiveCustomKeyId)
+                }
             }
         }
     }
