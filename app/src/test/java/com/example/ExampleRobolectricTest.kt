@@ -169,4 +169,41 @@ class ExampleRobolectricTest {
     edited.recycle()
     src.recycle()
   }
+
+  @Test
+  fun `custom AI key profile serialization and selection`() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = com.example.data.AiProviderPreferencesRepository(context)
+
+    val key1 = com.example.data.CustomAiKey(
+      name = "Together FLUX",
+      baseUrl = "https://api.together.xyz/v1",
+      apiKey = "together-secret-123",
+      selectedModel = "black-forest-labs/FLUX.1-schnell",
+    )
+    val key2 = com.example.data.CustomAiKey(
+      name = "Local vLLM",
+      baseUrl = "https://my-local-vllm.internal/v1",
+      apiKey = "vllm-secret-456",
+      selectedModel = "meta-llama/Llama-3.2-Vision",
+    )
+
+    val config = com.example.data.AiProviderConfig(
+      activeProvider = com.example.data.AiProviderType.CUSTOM_BYOK,
+      customKeys = listOf(key1, key2),
+      activeCustomKeyId = key2.id,
+    )
+
+    repo.saveConfig(config)
+
+    val loaded = repo.getConfig()
+    assertEquals(com.example.data.AiProviderType.CUSTOM_BYOK, loaded.activeProvider)
+    assertEquals(2, loaded.customKeys.size)
+    assertEquals(key2.id, loaded.activeCustomKeyId)
+    assertEquals("Local vLLM", loaded.activeCustomKey?.name)
+    assertEquals("https://my-local-vllm.internal/v1", loaded.customBaseUrl)
+    assertEquals("vllm-secret-456", loaded.customApiKey)
+    assertEquals("meta-llama/Llama-3.2-Vision", loaded.customModel)
+    assertTrue(loaded.hasKeyFor(com.example.data.AiProviderType.CUSTOM_BYOK))
+  }
 }
