@@ -115,6 +115,12 @@ fun AiProviderSettingsSheet(
             },
         )
     }
+    var promptProvider by remember(currentConfig) { mutableStateOf(currentConfig.promptProvider) }
+    var geminiTextModel by remember(currentConfig) { mutableStateOf(currentConfig.geminiTextModel) }
+    var openAiTextModel by remember(currentConfig) { mutableStateOf(currentConfig.openAiTextModel) }
+    var togetherTextModel by remember(currentConfig) { mutableStateOf(currentConfig.togetherTextModel) }
+    var xAiTextModel by remember(currentConfig) { mutableStateOf(currentConfig.xAiTextModel) }
+    var customTextModel by remember(currentConfig) { mutableStateOf(currentConfig.customTextModel) }
 
     val activeCustomKeyIndex = customKeys.indexOfFirst { it.id == activeCustomKeyId }.let {
         if (it >= 0) it else 0
@@ -277,6 +283,90 @@ fun AiProviderSettingsSheet(
                 }
             }
 
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Text(
+                text = "PROMPT ENGINE FOR ENHANCE",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Prompt enhancement needs a text model, not an image model. Leave on Auto to use the active provider, or route enhancement to a different provider.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                FilterChip(
+                    selected = promptProvider == null,
+                    onClick = { promptProvider = null },
+                    label = { Text("Auto · ${selectedProvider.displayName.substringBefore(" (")}") },
+                    leadingIcon = if (promptProvider == null) {
+                        {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    } else null,
+                    modifier = Modifier.testTag("prompt_provider_auto"),
+                )
+                AiProviderType.entries.forEach { provider ->
+                    val isPromptProvider = promptProvider == provider
+                    FilterChip(
+                        selected = isPromptProvider,
+                        onClick = { promptProvider = provider },
+                        label = {
+                            Text(provider.displayName.substringBefore(" ("))
+                        },
+                        leadingIcon = if (isPromptProvider) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        } else null,
+                        modifier = Modifier.testTag("prompt_provider_${provider.name.lowercase()}"),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            val activeTextProvider = promptProvider ?: selectedProvider
+            val activeTextModel = when (activeTextProvider) {
+                AiProviderType.GEMINI_BYOK -> geminiTextModel
+                AiProviderType.OPENAI_BYOK -> openAiTextModel
+                AiProviderType.TOGETHER_BYOK -> togetherTextModel
+                AiProviderType.XAI_BYOK -> xAiTextModel
+                AiProviderType.CUSTOM_BYOK -> customTextModel
+            }
+            OutlinedTextField(
+                value = activeTextModel,
+                onValueChange = { newModel ->
+                    when (activeTextProvider) {
+                        AiProviderType.GEMINI_BYOK -> geminiTextModel = newModel
+                        AiProviderType.OPENAI_BYOK -> openAiTextModel = newModel
+                        AiProviderType.TOGETHER_BYOK -> togetherTextModel = newModel
+                        AiProviderType.XAI_BYOK -> xAiTextModel = newModel
+                        AiProviderType.CUSTOM_BYOK -> customTextModel = newModel
+                    }
+                },
+                label = { Text("Text model · ${activeTextProvider.displayName.substringBefore(" (")}") },
+                placeholder = { Text(activeTextProvider.defaultTextModel) },
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("prompt_text_model_input"),
+            )
+
             Spacer(modifier = Modifier.height(16.dp))
 
             when (selectedProvider) {
@@ -394,7 +484,7 @@ fun AiProviderSettingsSheet(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Text-to-image via api.together.ai. Add a Gemini or OpenAI key too if you want Photo Remix or Prompt Refine.",
+                        text = "Text-to-image and FLUX Kontext photo edits via api.together.ai. Prompt Refine uses your selected text model.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -441,7 +531,7 @@ fun AiProviderSettingsSheet(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Text-to-image via api.x.ai with 1K/2K output. Add a Gemini or OpenAI key too if you want Photo Remix or Prompt Refine.",
+                        text = "Text-to-image and image edits via api.x.ai with 1K/2K output. Prompt Refine uses your selected text model.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -576,7 +666,7 @@ fun AiProviderSettingsSheet(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Calls GET {baseUrl}/models & POST {baseUrl}/images/generations. Text-to-image only.",
+                        text = "Calls GET {baseUrl}/models, POST {baseUrl}/images/generations, /images/edits for remix, and /chat/completions for prompt refinement.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -677,6 +767,12 @@ fun AiProviderSettingsSheet(
                                     )
                                 },
                                 activeCustomKeyId = activeCustomKeyId,
+                                promptProvider = promptProvider,
+                                geminiTextModel = geminiTextModel.trim(),
+                                openAiTextModel = openAiTextModel.trim(),
+                                togetherTextModel = togetherTextModel.trim(),
+                                xAiTextModel = xAiTextModel.trim(),
+                                customTextModel = customTextModel.trim(),
                             ),
                         )
                         onDismiss()

@@ -32,6 +32,7 @@ enum class AiProviderType(
     val subtitle: String,
     val badge: String,
     val defaultImageModel: String,
+    val defaultTextModel: String,
     val supportsRemix: Boolean,
     val docsUrl: String?,
     val docsLabel: String?,
@@ -41,6 +42,7 @@ enum class AiProviderType(
         subtitle = "Google AI Studio key · Generate, Remix, Expand & Refine",
         badge = "Recommended",
         defaultImageModel = "gemini-2.5-flash-image",
+        defaultTextModel = "gemini-2.5-flash",
         supportsRemix = true,
         docsUrl = "https://aistudio.google.com/apikey",
         docsLabel = "Get Key at Google AI Studio",
@@ -50,33 +52,37 @@ enum class AiProviderType(
         subtitle = "OpenAI key · gpt-image-1 / DALL·E 3 (Generate & Remix)",
         badge = "Popular",
         defaultImageModel = "gpt-image-1",
+        defaultTextModel = "gpt-4o-mini",
         supportsRemix = true,
         docsUrl = "https://platform.openai.com/api-keys",
         docsLabel = "Get Key at OpenAI",
     ),
     TOGETHER_BYOK(
         displayName = "Together AI (FLUX)",
-        subtitle = "Fast FLUX.1 image generation with your Together key",
+        subtitle = "FLUX generation and Kontext edits with your Together key",
         badge = "FLUX",
         defaultImageModel = "black-forest-labs/FLUX.1-schnell",
+        defaultTextModel = "meta-llama/Llama-3.3-70B-Instruct-Turbo",
         supportsRemix = false,
         docsUrl = "https://api.together.ai/settings/api-keys",
         docsLabel = "Get Key at Together AI",
     ),
     XAI_BYOK(
         displayName = "xAI (Grok)",
-        subtitle = "Grok Imagine generation with your xAI key",
+        subtitle = "Grok Imagine generation and edits with your xAI key",
         badge = "Grok",
         defaultImageModel = "grok-imagine-image-2.0",
+        defaultTextModel = "grok-3-mini",
         supportsRemix = false,
         docsUrl = "https://console.x.ai/",
         docsLabel = "Get Key at xAI Console",
     ),
     CUSTOM_BYOK(
         displayName = "Custom Endpoint",
-        subtitle = "Any OpenAI-compatible HTTPS /images/generations API",
+        subtitle = "Any OpenAI-compatible HTTPS image & chat API",
         badge = "Flexible",
         defaultImageModel = "black-forest-labs/FLUX.1-schnell",
+        defaultTextModel = "gpt-4o-mini",
         supportsRemix = false,
         docsUrl = null,
         docsLabel = null,
@@ -143,6 +149,12 @@ data class AiProviderConfig(
     val customBaseUrlLegacy: String = "",
     val customApiKeyLegacy: String = "",
     val customModelLegacy: String = AiProviderType.CUSTOM_BYOK.defaultImageModel,
+    val promptProvider: AiProviderType? = null,
+    val geminiTextModel: String = AiProviderType.GEMINI_BYOK.defaultTextModel,
+    val openAiTextModel: String = AiProviderType.OPENAI_BYOK.defaultTextModel,
+    val togetherTextModel: String = AiProviderType.TOGETHER_BYOK.defaultTextModel,
+    val xAiTextModel: String = AiProviderType.XAI_BYOK.defaultTextModel,
+    val customTextModel: String = AiProviderType.CUSTOM_BYOK.defaultTextModel,
 ) {
     val activeCustomKey: CustomAiKey?
         get() = customKeys.firstOrNull { it.id == activeCustomKeyId }
@@ -167,6 +179,17 @@ data class AiProviderConfig(
 
     val isActiveProviderConfigured: Boolean
         get() = hasKeyFor(activeProvider)
+
+    val resolvedPromptProvider: AiProviderType
+        get() = promptProvider ?: activeProvider
+
+    fun textModelFor(provider: AiProviderType): String = when (provider) {
+        AiProviderType.GEMINI_BYOK -> geminiTextModel.ifBlank { provider.defaultTextModel }
+        AiProviderType.OPENAI_BYOK -> openAiTextModel.ifBlank { provider.defaultTextModel }
+        AiProviderType.TOGETHER_BYOK -> togetherTextModel.ifBlank { provider.defaultTextModel }
+        AiProviderType.XAI_BYOK -> xAiTextModel.ifBlank { provider.defaultTextModel }
+        AiProviderType.CUSTOM_BYOK -> customTextModel.ifBlank { provider.defaultTextModel }
+    }
 }
 
 /**
@@ -252,6 +275,12 @@ class AiProviderPreferencesRepository(private val context: Context) {
     private val keyCustomModel = stringPreferencesKey("custom_image_model")
     private val keyCustomKeysEnc = stringPreferencesKey("custom_ai_keys_enc")
     private val keyActiveCustomKeyId = stringPreferencesKey("active_custom_key_id")
+    private val keyPromptProvider = stringPreferencesKey("prompt_engine_provider")
+    private val keyGeminiTextModel = stringPreferencesKey("gemini_text_model")
+    private val keyOpenAiTextModel = stringPreferencesKey("openai_text_model")
+    private val keyTogetherTextModel = stringPreferencesKey("together_text_model")
+    private val keyXaiTextModel = stringPreferencesKey("xai_text_model")
+    private val keyCustomTextModel = stringPreferencesKey("custom_text_model")
 
     val configFlow: Flow<AiProviderConfig> = context.aiPrefsDataStore.data.map { prefs ->
         val providerName = prefs[keyProvider]
@@ -277,6 +306,9 @@ class AiProviderPreferencesRepository(private val context: Context) {
             )
         }
         val activeCustomKeyId = prefs[keyActiveCustomKeyId] ?: customKeys.firstOrNull()?.id.orEmpty()
+        val promptProvider = prefs[keyPromptProvider]
+            ?.takeIf { it.isNotBlank() }
+            ?.let { name -> runCatching { AiProviderType.valueOf(name) }.getOrNull() }
 
         AiProviderConfig(
             activeProvider = provider,
@@ -297,6 +329,17 @@ class AiProviderPreferencesRepository(private val context: Context) {
             customBaseUrlLegacy = legacyCustomUrl,
             customApiKeyLegacy = legacyCustomKey,
             customModelLegacy = legacyCustomModel,
+            promptProvider = promptProvider,
+            geminiTextModel = prefs[keyGeminiTextModel]?.takeIf { it.isNotBlank() }
+                ?: AiProviderType.GEMINI_BYOK.defaultTextModel,
+            openAiTextModel = prefs[keyOpenAiTextModel]?.takeIf { it.isNotBlank() }
+                ?: AiProviderType.OPENAI_BYOK.defaultTextModel,
+            togetherTextModel = prefs[keyTogetherTextModel]?.takeIf { it.isNotBlank() }
+                ?: AiProviderType.TOGETHER_BYOK.defaultTextModel,
+            xAiTextModel = prefs[keyXaiTextModel]?.takeIf { it.isNotBlank() }
+                ?: AiProviderType.XAI_BYOK.defaultTextModel,
+            customTextModel = prefs[keyCustomTextModel]?.takeIf { it.isNotBlank() }
+                ?: AiProviderType.CUSTOM_BYOK.defaultTextModel,
         )
     }
 
@@ -319,6 +362,12 @@ class AiProviderPreferencesRepository(private val context: Context) {
                 .ifBlank { AiProviderType.XAI_BYOK.defaultImageModel }
             prefs[keyCustomKeysEnc] = LocalKeyCipher.encrypt(encodeCustomKeys(config.customKeys))
             prefs[keyActiveCustomKeyId] = config.activeCustomKeyId
+            prefs[keyPromptProvider] = config.promptProvider?.name.orEmpty()
+            prefs[keyGeminiTextModel] = config.geminiTextModel.trim().ifBlank { AiProviderType.GEMINI_BYOK.defaultTextModel }
+            prefs[keyOpenAiTextModel] = config.openAiTextModel.trim().ifBlank { AiProviderType.OPENAI_BYOK.defaultTextModel }
+            prefs[keyTogetherTextModel] = config.togetherTextModel.trim().ifBlank { AiProviderType.TOGETHER_BYOK.defaultTextModel }
+            prefs[keyXaiTextModel] = config.xAiTextModel.trim().ifBlank { AiProviderType.XAI_BYOK.defaultTextModel }
+            prefs[keyCustomTextModel] = config.customTextModel.trim().ifBlank { AiProviderType.CUSTOM_BYOK.defaultTextModel }
             val activeKey = config.activeCustomKey
             if (activeKey != null) {
                 prefs[keyCustomBaseUrl] = activeKey.baseUrl.trim()
