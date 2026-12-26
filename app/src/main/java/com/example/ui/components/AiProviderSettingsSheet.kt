@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +57,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import com.example.data.AiProviderConfig
 import com.example.data.AiProviderType
 import com.example.data.CustomAiKey
@@ -383,7 +383,7 @@ fun AiProviderSettingsSheet(
                         label = selectedProvider.docsLabel ?: "Get API Key",
                         onClick = {
                             selectedProvider.docsUrl?.let { url ->
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
                             }
                         },
                     )
@@ -424,7 +424,7 @@ fun AiProviderSettingsSheet(
                         label = selectedProvider.docsLabel ?: "Get API Key",
                         onClick = {
                             selectedProvider.docsUrl?.let { url ->
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
                             }
                         },
                     )
@@ -465,7 +465,7 @@ fun AiProviderSettingsSheet(
                         label = selectedProvider.docsLabel ?: "Get API Key",
                         onClick = {
                             selectedProvider.docsUrl?.let { url ->
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
                             }
                         },
                     )
@@ -512,7 +512,7 @@ fun AiProviderSettingsSheet(
                         label = selectedProvider.docsLabel ?: "Get API Key",
                         onClick = {
                             selectedProvider.docsUrl?.let { url ->
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
                             }
                         },
                     )

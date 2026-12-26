@@ -49,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -94,9 +95,9 @@ fun ProceduralControlsSection(
     onResetDesign: () -> Unit,
     onGrainChange: (Float) -> Unit,
     onScaleChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
     onOpenPresetTransfer: (() -> Unit)? = null,
     onOpenExportSizes: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
 ) {
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
@@ -556,9 +557,9 @@ fun ProceduralControlsSection(
         val initialHsv = remember(stopIdx) {
             FloatArray(3).also { android.graphics.Color.colorToHSV(initialArgb, it) }
         }
-        var hue by remember(stopIdx) { mutableStateOf(initialHsv[0]) }
-        var sat by remember(stopIdx) { mutableStateOf(initialHsv[1]) }
-        var brightness by remember(stopIdx) { mutableStateOf(initialHsv[2]) }
+        var hue by remember(stopIdx) { mutableFloatStateOf(initialHsv[0]) }
+        var sat by remember(stopIdx) { mutableFloatStateOf(initialHsv[1]) }
+        var brightness by remember(stopIdx) { mutableFloatStateOf(initialHsv[2]) }
         var draftHex by remember(stopIdx) { mutableStateOf(initialHex.uppercase()) }
 
         fun syncFromHsv(nextHue: Float, nextSat: Float, nextVal: Float) {

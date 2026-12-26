@@ -109,6 +109,7 @@ fun FavoritesScreen(
     selectedCollectionItems: List<WallpaperItem>,
     searchQuery: String,
     sortOrder: WallpaperSortOrder,
+    modifier: Modifier = Modifier,
     selectedStyleFilter: WallpaperStyle = WallpaperStyle.ALL,
     selectedColorFilter: ColorFamily = ColorFamily.ALL,
     selectedMoodFilter: WallpaperMood = WallpaperMood.ALL,
@@ -136,7 +137,6 @@ fun FavoritesScreen(
     onNavigateToCreate: () -> Unit,
     onNavigateToExplore: () -> Unit,
     onOpenStorageManager: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     var activeFilter by remember { mutableStateOf(LibraryFilter.CREATIONS) }
     var pendingDelete by remember { mutableStateOf<WallpaperItem?>(null) }

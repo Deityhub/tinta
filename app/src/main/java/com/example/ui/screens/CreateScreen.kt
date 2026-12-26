@@ -189,11 +189,11 @@ fun CreateScreen(
     onDownload: (WallpaperItem) -> Unit,
     onApplyWallpaper: (WallpaperItem, WallpaperTarget) -> Unit,
     onApplyWallpaperPair: (WallpaperItem, WallpaperItem) -> Unit,
+    modifier: Modifier = Modifier,
     isExportingMultiSizes: Boolean = false,
     onImportDesignPreset: (ProceduralConfig) -> Unit = {},
     onExportDesignMultipleSizes: (List<ExportAspectSize>) -> Unit = {},
     onShowToast: (String, Boolean) -> Unit = { _, _ -> },
-    modifier: Modifier = Modifier,
 ) {
     var pendingApplyItem by remember { mutableStateOf<WallpaperItem?>(null) }
     var pendingLiveDesignApply by remember { mutableStateOf(false) }

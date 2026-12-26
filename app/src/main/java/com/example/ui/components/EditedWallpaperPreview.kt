@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import com.example.data.CropAlignment
 import com.example.data.WallpaperEditParams
@@ -64,6 +65,7 @@ fun EditedWallpaperImage(
     extraTranslationY: Float = 0f,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val needsPixelPipeline = WallpaperEditRenderer.needsPixelPreviewBitmap(editParams)
 
     val cropAlignment = when (editParams.cropAlignment) {
@@ -85,8 +87,8 @@ fun EditedWallpaperImage(
         }
     }
 
-    val maxPreviewSide = remember(context) {
-        val metrics = context.resources.displayMetrics
+    val maxPreviewSide = remember(resources) {
+        val metrics = resources.displayMetrics
         val displayLongest = max(metrics.widthPixels, metrics.heightPixels)
         max(displayLongest, WallpaperEditRenderer.PREVIEW_MAX_DIMENSION).coerceAtMost(3200)
     }

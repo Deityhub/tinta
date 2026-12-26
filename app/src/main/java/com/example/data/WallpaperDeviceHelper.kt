@@ -17,6 +17,7 @@ import android.provider.MediaStore
 import android.util.Log
 import android.view.WindowManager
 import androidx.core.content.FileProvider
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -177,7 +178,7 @@ class WallpaperDeviceHelper(private val context: Context) {
     }
 
     private fun ensureSoftwareArgb8888(bitmap: Bitmap): Bitmap {
-        return if (bitmap.config == Bitmap.Config.HARDWARE || bitmap.config != Bitmap.Config.ARGB_8888) {
+        return if (bitmap.config != Bitmap.Config.ARGB_8888) {
             val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
             if (copy != null) {
                 if (copy !== bitmap) bitmap.recycle()
@@ -686,7 +687,7 @@ class WallpaperDeviceHelper(private val context: Context) {
             fitW = (outH * srcRatio).toInt().coerceIn(1, outW)
         }
 
-        val canvasBitmap = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val canvasBitmap = createBitmap(outW, outH)
         val canvas = Canvas(canvasBitmap)
 
         // Draw heavily blurred ambient backdrop first to hint seamless color & lighting transitions

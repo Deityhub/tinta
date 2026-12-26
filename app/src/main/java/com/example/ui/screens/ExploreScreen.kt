@@ -63,6 +63,7 @@ import kotlin.time.Duration.Companion.seconds
 fun ExploreScreen(
     items: List<WallpaperItem>,
     selectedFilter: WallpaperStyle,
+    modifier: Modifier = Modifier,
     selectedColorFilter: ColorFamily = ColorFamily.ALL,
     selectedMoodFilter: WallpaperMood = WallpaperMood.ALL,
     searchQuery: String,
@@ -77,7 +78,6 @@ fun ExploreScreen(
     onOpenPreview: (WallpaperItem, List<WallpaperItem>) -> Unit,
     onToggleFavorite: (WallpaperItem) -> Unit,
     onNavigateToStudio: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val columnCount = when {

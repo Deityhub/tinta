@@ -10,24 +10,22 @@
     <string name="cd_share">Share wallpaper</string>
     <string name="cd_back">Go back</string>
     <string name="cd_enhance_prompt">Enhance prompt with AI</string>
-    <string name="cd_toggle_lock_preview">Toggle lock screen preview</string>
     <string name="cd_delete_wallpaper">Delete saved wallpaper</string>
     <string name="cd_dismiss_error">Dismiss error</string>
     <string name="cd_cancel_generation">Cancel generation</string>
-    <string name="cd_applied_history">Applied wallpaper history</string>
-    <string name="cd_toggle_home_preview">Toggle home screen icons preview</string>
     <string name="cd_adjust_wallpaper">Adjust dim and blur</string>
     <string name="cd_clear_search">Clear search query</string>
     <string name="cd_sort_wallpapers">Sort wallpapers</string>
     <string name="cd_add_to_collection">Save to collection</string>
-    <string name="cd_auto_rotate">Auto-rotate wallpaper schedule</string>
     <string name="tile_shuffle_label">Tinta Shuffle</string>
     <string name="widget_label">Tinta Wallpaper</string>
     <string name="widget_description">Preview and shuffle your active wallpaper</string>
+    <string name="widget_brand">TINTA</string>
+    <string name="widget_tap_to_explore">Tap to explore</string>
+    <string name="widget_skip">Skip</string>
+    <string name="widget_next">Next</string>
     <string name="cd_storage_manager">Storage and local backup</string>
     <string name="cd_control_hub">Open Control Hub</string>
-    <string name="cd_toggle_system_preview">Toggle Material You system accent preview</string>
-    <string name="cd_toggle_safe_guides">Toggle camera punch-hole and safe-zone guides</string>
     <string name="shortcut_shuffle_short">Shuffle</string>
     <string name="shortcut_shuffle_long">Shuffle Wallpaper</string>
     <string name="shortcut_studio_short">Studio</string>
@@ -37,7 +35,4 @@
     <string name="shortcut_disabled">Shortcut unavailable</string>
     <string name="cd_import_photo">Import photo from gallery</string>
     <string name="cd_multi_select">Select multiple wallpapers</string>
-    <string name="cd_export_sizes">Export multiple screen sizes</string>
-    <string name="cd_share_preset">Share design preset code</string>
-    <string name="cd_import_preset">Import design preset code</string>
 </resources>
