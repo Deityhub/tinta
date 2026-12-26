@@ -214,7 +214,7 @@ fun FavoritesScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "$totalFavoritesCount liked · $totalCreationsCount created · ${collections.size} collections",
+                                text = "$totalCreationsCount created · $totalFavoritesCount liked · ${collections.size} collections",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
