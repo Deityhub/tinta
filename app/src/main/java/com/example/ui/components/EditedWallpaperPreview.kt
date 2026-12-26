@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -41,6 +42,12 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.max
+
+/**
+ * Saved non-destructive edit presets keyed by wallpaper id. Grid/cover/spotlight images read this
+ * so saved edits appear immediately everywhere a wallpaper is rendered.
+ */
+val LocalWallpaperEditConfigs = compositionLocalOf<Map<String, WallpaperEditParams>> { emptyMap() }
 
 /**
  * Renders a wallpaper image so pixel-level edits (rotation/flip-before-crop, tone ColorMatrix,
@@ -170,7 +177,7 @@ fun EditedWallpaperImage(
                 },
         )
     } else {
-        WallpaperImage(
+        WallpaperImageBase(
             item = item,
             contentDescription = contentDescription,
             contentScale = ContentScale.Crop,

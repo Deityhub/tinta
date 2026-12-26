@@ -98,6 +98,7 @@ import com.example.ui.components.TintaControlHubSheet
 import com.example.ui.components.TintaSnackbarHost
 import com.example.ui.components.TintaSplashScreen
 import com.example.ui.components.LocalDialogStyle
+import com.example.ui.components.LocalWallpaperEditConfigs
 import com.example.ui.components.PrismLogoMark
 import com.example.ui.components.StorageManagerSheet
 import com.example.ui.components.ThemePickerSheet
@@ -152,11 +153,13 @@ class MainActivity : ComponentActivity() {
                 ),
             )
             val themeSettings by viewModel.themeSettings.collectAsStateWithLifecycle()
+            val editConfigs by viewModel.editConfigs.collectAsStateWithLifecycle()
             var showSplash by rememberSaveable { mutableStateOf(true) }
 
             PrismWallTheme(settings = themeSettings) {
                 CompositionLocalProvider(
                     LocalDialogStyle provides resolveDialogStyle(themeSettings.dialogStyle),
+                    LocalWallpaperEditConfigs provides editConfigs,
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         TintaApp(
@@ -267,6 +270,7 @@ private fun TintaApp(
     val activeWallpapers by viewModel.activeWallpapers.collectAsStateWithLifecycle()
     val previousAppliedEntry by viewModel.previousAppliedEntry.collectAsStateWithLifecycle()
     val previewItem by viewModel.previewItem.collectAsStateWithLifecycle()
+    val previewItems by viewModel.previewItems.collectAsStateWithLifecycle()
     val previewPalette by viewModel.previewPalette.collectAsStateWithLifecycle()
     val editConfigs by viewModel.editConfigs.collectAsStateWithLifecycle()
     val customEditorLooks by viewModel.customEditorLooks.collectAsStateWithLifecycle()

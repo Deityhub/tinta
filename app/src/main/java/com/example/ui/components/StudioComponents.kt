@@ -164,6 +164,35 @@ fun WallpaperImage(
     alignment: Alignment = Alignment.Center,
     colorFilter: androidx.compose.ui.graphics.ColorFilter? = null,
 ) {
+    val savedEdit = LocalWallpaperEditConfigs.current[item.id]
+    if (savedEdit != null && savedEdit.isModified) {
+        EditedWallpaperImage(
+            item = item,
+            editParams = savedEdit,
+            contentDescription = contentDescription,
+            modifier = modifier,
+        )
+    } else {
+        WallpaperImageBase(
+            item = item,
+            contentDescription = contentDescription,
+            modifier = modifier,
+            contentScale = contentScale,
+            alignment = alignment,
+            colorFilter = colorFilter,
+        )
+    }
+}
+
+@Composable
+fun WallpaperImageBase(
+    item: WallpaperItem,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    alignment: Alignment = Alignment.Center,
+    colorFilter: androidx.compose.ui.graphics.ColorFilter? = null,
+) {
     val context = LocalContext.current
     when {
         !item.localPath.isNullOrBlank() -> {
