@@ -80,6 +80,7 @@ import com.example.ai.WallpaperAiRepository
 import com.example.data.AiProviderConfig
 import com.example.data.AiProviderPreferencesRepository
 import com.example.data.AutoRotatePreferencesRepository
+import com.example.data.ExplorePreferencesRepository
 import com.example.data.PrismWallDatabase
 import com.example.data.SnackbarActionType
 import com.example.data.ThemeMode
@@ -137,6 +138,7 @@ class MainActivity : ComponentActivity() {
         val themePreferences = ThemePreferencesRepository(applicationContext)
         val aiProviderPreferences = AiProviderPreferencesRepository(applicationContext)
         val autoRotatePreferences = AutoRotatePreferencesRepository(applicationContext)
+        val explorePreferences = ExplorePreferencesRepository(applicationContext)
         val aiRepository = WallpaperAiRepository()
 
         setContent {
@@ -150,6 +152,7 @@ class MainActivity : ComponentActivity() {
                     themePreferences = themePreferences,
                     aiProviderPreferences = aiProviderPreferences,
                     autoRotatePreferences = autoRotatePreferences,
+                    explorePreferences = explorePreferences,
                 ),
             )
             val themeSettings by viewModel.themeSettings.collectAsStateWithLifecycle()
@@ -247,6 +250,8 @@ private fun TintaApp(
     val autoRotateConfig by viewModel.autoRotateConfig.collectAsStateWithLifecycle()
     val isRotatingNow by viewModel.isRotatingNow.collectAsStateWithLifecycle()
     val exploreCatalog by viewModel.exploreCatalog.collectAsStateWithLifecycle()
+    val featuredCatalog by viewModel.featuredCatalog.collectAsStateWithLifecycle()
+    val featuredRotation by viewModel.featuredRotation.collectAsStateWithLifecycle()
     val exploreFilter by viewModel.exploreFilter.collectAsStateWithLifecycle()
     val exploreColorFilter by viewModel.exploreColorFilter.collectAsStateWithLifecycle()
     val exploreMoodFilter by viewModel.exploreMoodFilter.collectAsStateWithLifecycle()
@@ -485,6 +490,9 @@ private fun TintaApp(
                                 )
                                 AppTab.EXPLORE -> ExploreScreen(
                                     items = exploreCatalog,
+                                    featuredItems = featuredCatalog,
+                                    featuredRotation = featuredRotation,
+                                    onFeaturedRotationChange = viewModel::updateFeaturedRotation,
                                     selectedFilter = exploreFilter,
                                     selectedColorFilter = exploreColorFilter,
                                     selectedMoodFilter = exploreMoodFilter,
