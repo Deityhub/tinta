@@ -172,6 +172,7 @@ fun CreateScreen(
     onApplyRecipe: (PromptRecipe) -> Unit,
     onDeleteRecipe: (String) -> Unit,
     onRandomizeBuilder: () -> Unit,
+    onResetStudio: () -> Unit,
     onEditBuilderAsCustomPrompt: () -> Unit,
     onPromptChange: (String) -> Unit,
     onEnhancePrompt: () -> Unit,
@@ -254,6 +255,27 @@ fun CreateScreen(
                                         tint = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.size(19.dp),
                                     )
+                                }
+                            }
+                        }
+                        if (state.promptMode != PromptMode.PROCEDURAL) {
+                            IconButton(
+                                onClick = onResetStudio,
+                                modifier = Modifier.testTag("reset_studio_button"),
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.size(44.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Refresh,
+                                            contentDescription = "Reset ${state.promptMode.label} settings",
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(19.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -461,6 +461,7 @@ private fun TintaApp(
                                     onApplyRecipe = viewModel::applyRecipe,
                                     onDeleteRecipe = viewModel::deleteRecipe,
                                     onRandomizeBuilder = viewModel::randomizeBuilder,
+                                    onResetStudio = viewModel::resetCurrentStudioMode,
                                     onEditBuilderAsCustomPrompt = viewModel::editBuilderAsCustomPrompt,
                                     onPromptChange = viewModel::updatePrompt,
                                     onEnhancePrompt = viewModel::enhancePrompt,

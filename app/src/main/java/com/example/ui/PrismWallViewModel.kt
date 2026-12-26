@@ -848,6 +848,14 @@ class PrismWallViewModel(
         }
     }
 
+    fun resetCurrentStudioMode() {
+        timerJob?.cancel()
+        generationJob?.cancel()
+        val currentMode = _studioState.value.promptMode
+        _studioState.value = StudioUiState(promptMode = currentMode)
+        _events.tryEmit(UiEvent.ShowMessage("Studio settings reset"))
+    }
+
     fun randomizeBuilder() {
         val nextSubject = BuilderSubject.entries.random()
         val nextPalette = BuilderPalette.entries.random()
