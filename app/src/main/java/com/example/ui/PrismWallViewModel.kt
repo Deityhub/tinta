@@ -244,6 +244,7 @@ class PrismWallViewModel(
 
     private val _previewItemId = MutableStateFlow<String?>(null)
     private val _previewFallbackItem = MutableStateFlow<WallpaperItem?>(null)
+    private val _previewQueueItems = MutableStateFlow<List<WallpaperItem>>(emptyList())
 
     private val _previewPalette = MutableStateFlow(ExtractedPalette())
     val previewPalette: StateFlow<ExtractedPalette> = _previewPalette.asStateFlow()
@@ -490,17 +491,57 @@ class PrismWallViewModel(
         _studioState,
     ) { id, fallback, saved, studio ->
         if (id == null) return@combine null
+        resolvePreviewItem(id, fallback, saved, studio)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = null,
+    )
+
+    val previewItems: StateFlow<List<WallpaperItem>> = combine(
+        _previewQueueItems,
+        _previewItemId,
+        _previewFallbackItem,
+        savedWallpapers,
+        _studioState,
+    ) { queueItems, currentId, fallback, saved, studio ->
+        if (currentId == null) return@combine emptyList()
+        val items = if (queueItems.isEmpty()) {
+            listOfNotNull(fallback ?: saved.firstOrNull { it.id == currentId })
+        } else {
+            queueItems
+        }
+        val resolved = items.distinctBy { it.id }.map { queued ->
+            resolvePreviewItem(
+                id = queued.id,
+                fallback = fallback?.takeIf { it.id == queued.id } ?: queued,
+                saved = saved,
+                studio = studio,
+            ) ?: queued
+        }
+        if (resolved.none { it.id == currentId }) {
+            resolvePreviewItem(currentId, fallback, saved, studio)?.let { resolved + it }.orEmpty()
+        } else {
+            resolved
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList(),
+    )
+
+    private fun resolvePreviewItem(
+        id: String,
+        fallback: WallpaperItem?,
+        saved: List<WallpaperItem>,
+        studio: StudioUiState,
+    ): WallpaperItem? =
         saved.firstOrNull { it.id == id }
             ?: CuratedCatalog.starterWallpapers.firstOrNull { it.id == id }
             ?: (studio.generationState as? GenerationUiState.Success)
                 ?.wallpaper
                 ?.takeIf { it.id == id }
             ?: fallback?.takeIf { it.id == id }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = null,
-    )
 
     fun selectTab(tab: AppTab) {
         _selectedTab.value = tab
@@ -805,6 +846,14 @@ class PrismWallViewModel(
         _studioState.update {
             it.copy(remixSourceBitmap = null, remixSourceLabel = "", remixError = null)
         }
+    }
+
+    fun resetCurrentStudioMode() {
+        timerJob?.cancel()
+        generationJob?.cancel()
+        val currentMode = _studioState.value.promptMode
+        _studioState.value = StudioUiState(promptMode = currentMode)
+        _events.tryEmit(UiEvent.ShowMessage("Studio settings reset"))
     }
 
     fun randomizeBuilder() {
@@ -1343,6 +1392,32 @@ class PrismWallViewModel(
         }
     }
 
+    fun removeFromCollection(
+        collectionId: String,
+        item: WallpaperItem,
+        collectionName: String? = null,
+    ) {
+        removeItemsFromCollection(collectionId, listOf(item), collectionName)
+    }
+
+    fun removeItemsFromCollection(
+        collectionId: String,
+        items: List<WallpaperItem>,
+        collectionName: String? = null,
+    ) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            runCatching {
+                wallpaperRepository.removeItemsFromCollection(collectionId, items)
+            }.onSuccess {
+                val label = collectionName?.trim()?.takeIf { it.isNotEmpty() }?.let { " from \"$it\"" }.orEmpty()
+                _events.tryEmit(UiEvent.ShowMessage("Removed ${items.size} wallpaper(s)$label"))
+            }.onFailure { err ->
+                emitThrowableError(err, "Couldn't remove selection from collection.")
+            }
+        }
+    }
+
     fun batchDeleteWallpapers(items: List<WallpaperItem>) {
         val deletable = items.filter { it.isUserGenerated }
         if (deletable.isEmpty()) return
@@ -1562,9 +1637,26 @@ class PrismWallViewModel(
         else -> 1
     }
 
-    fun openPreview(item: WallpaperItem) {
+    fun openPreview(item: WallpaperItem, queue: List<WallpaperItem> = emptyList()) {
+        val ordered = queue.distinctBy { it.id }
+        _previewQueueItems.value = when {
+            ordered.isEmpty() -> listOf(item)
+            ordered.any { it.id == item.id } -> ordered
+            else -> listOf(item) + ordered
+        }
         _previewFallbackItem.value = item
         _previewItemId.value = item.id
+        loadPreviewPalette(item)
+    }
+
+    fun onPreviewPageChanged(item: WallpaperItem) {
+        if (_previewItemId.value == item.id) return
+        _previewFallbackItem.value = item
+        _previewItemId.value = item.id
+        loadPreviewPalette(item)
+    }
+
+    private fun loadPreviewPalette(item: WallpaperItem) {
         _previewPalette.value = _paletteCache.value[item.id] ?: ExtractedPalette()
         paletteJob?.cancel()
         paletteJob = viewModelScope.launch {
@@ -1581,6 +1673,7 @@ class PrismWallViewModel(
         paletteJob?.cancel()
         _previewItemId.value = null
         _previewFallbackItem.value = null
+        _previewQueueItems.value = emptyList()
         _previewPalette.value = ExtractedPalette()
     }
 

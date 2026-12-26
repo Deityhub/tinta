@@ -11,6 +11,10 @@ import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
+import androidx.core.graphics.toColorInt
+import androidx.core.graphics.withRotation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
@@ -87,7 +91,7 @@ data class ProceduralConfig(
                 8 -> "#$cleaned"
                 else -> return null
             }
-            return runCatching { Color.parseColor(normalized) }.getOrNull()
+            return runCatching { normalized.toColorInt() }.getOrNull()
         }
 
         private fun darkenColor(argb: Int, factor: Float): Int {
@@ -150,7 +154,7 @@ object ProceduralWallpaperEngine {
         sourcePhoto: Bitmap?,
         grainScale: Float,
     ): Bitmap {
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(w, h)
         val canvas = Canvas(bitmap)
         val colors = config.parsedColors()
         val rng = Random(config.seed)
@@ -171,7 +175,7 @@ object ProceduralWallpaperEngine {
                 config.photoOverlayStrength.coerceIn(0f, 1f)
             }
             if (overlayStrength > 0.02f) {
-                val overlayBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val overlayBmp = createBitmap(w, h)
                 val overlayCanvas = Canvas(overlayBmp)
                 drawPatternLayer(overlayCanvas, w, h, config, colors, rng, calmHomeVariant)
                 val blendPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -253,9 +257,9 @@ object ProceduralWallpaperEngine {
             val factor = 1f + clampedBlur * 22f
             val smallW = (w / factor).toInt().coerceIn(18, w)
             val smallH = (h / factor).toInt().coerceIn(18, h)
-            val tiny = Bitmap.createScaledBitmap(cropped, smallW, smallH, true)
+            val tiny = cropped.scale(smallW, smallH)
             if (cropped !== source) cropped.recycle()
-            val blurred = Bitmap.createScaledBitmap(tiny, w, h, true)
+            val blurred = tiny.scale(w, h)
             if (tiny !== blurred) tiny.recycle()
             canvas.drawBitmap(blurred, null, dstRect, paint)
             blurred.recycle()
@@ -405,15 +409,15 @@ object ProceduralWallpaperEngine {
         val hf = h.toFloat()
 
         // 1. Render vibrant mesh into an offscreen buffer and optically diffuse it like ground glass
-        val rawLayer = Bitmap.createBitmap(w.coerceAtLeast(1), h.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val rawLayer = createBitmap(w.coerceAtLeast(1), h.coerceAtLeast(1))
         val rawCanvas = Canvas(rawLayer)
         drawMeshGradient(rawCanvas, w, h, colors, rng, scale, calm = false)
 
         val blurSampleW = (24 + ((1f - scale) * 18f)).toInt().coerceIn(18, w.coerceAtLeast(18))
         val blurSampleH = (blurSampleW * (hf / wf.coerceAtLeast(1f))).toInt().coerceIn(18, h.coerceAtLeast(18))
-        val tiny = Bitmap.createScaledBitmap(rawLayer, blurSampleW, blurSampleH, true)
+        val tiny = rawLayer.scale(blurSampleW, blurSampleH)
         rawLayer.recycle()
-        val diffused = Bitmap.createScaledBitmap(tiny, w.coerceAtLeast(1), h.coerceAtLeast(1), true)
+        val diffused = tiny.scale(w.coerceAtLeast(1), h.coerceAtLeast(1))
         if (tiny !== diffused) tiny.recycle()
 
         val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -439,8 +443,8 @@ object ProceduralWallpaperEngine {
         val fluteCount = ((7 + (1f - scale) * 7f).toInt()).coerceIn(6, 16)
         val diagSpan = wf * 1.6f
         val fluteWidth = diagSpan / fluteCount
-        canvas.save()
-        canvas.rotate(if (rng.nextBoolean()) 9f else -9f, wf * 0.5f, hf * 0.5f)
+        val fluteAngle = if (rng.nextBoolean()) 9f else -9f
+        canvas.withRotation(fluteAngle, wf * 0.5f, hf * 0.5f) {
         for (i in -2 until fluteCount + 2) {
             val left = -wf * 0.3f + i * fluteWidth
             val right = left + fluteWidth
@@ -460,7 +464,7 @@ object ProceduralWallpaperEngine {
             }
             canvas.drawRect(left, -hf * 0.2f, right, hf * 1.2f, flutePaint)
         }
-        canvas.restore()
+        }
 
         // 3. Soft floating translucent frosted glass panes with delicate specular rim light
         val paneCount = if (calm) 2 else 3
@@ -474,9 +478,7 @@ object ProceduralWallpaperEngine {
             val angle = (rng.nextFloat() - 0.5f) * 18f
             val rect = RectF(cx - paneW * 0.5f, cy - paneH * 0.5f, cx + paneW * 0.5f, cy + paneH * 0.5f)
 
-            canvas.save()
-            canvas.rotate(angle, cx, cy)
-
+            canvas.withRotation(angle, cx, cy) {
             val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
                     rect.left, rect.top, rect.right, rect.bottom,
@@ -506,7 +508,7 @@ object ProceduralWallpaperEngine {
                 )
             }
             canvas.drawRoundRect(rect, corner, corner, rimPaint)
-            canvas.restore()
+            }
         }
     }
 
@@ -535,8 +537,7 @@ object ProceduralWallpaperEngine {
         val blurPx = max(wf, hf) * (0.028f + (1f - scale) * 0.02f)
         val diagAngle = if (rng.nextBoolean()) -26f else 24f
 
-        canvas.save()
-        canvas.rotate(diagAngle, wf * 0.5f, hf * 0.5f)
+        canvas.withRotation(diagAngle, wf * 0.5f, hf * 0.5f) {
         val spanW = wf * 1.9f
         val spanH = hf * 1.9f
         val startX = -wf * 0.45f
@@ -581,7 +582,7 @@ object ProceduralWallpaperEngine {
             }
             canvas.drawPath(path, foldPaint)
         }
-        canvas.restore()
+        }
     }
 
     private fun drawSolarHalo(
@@ -691,8 +692,7 @@ object ProceduralWallpaperEngine {
         val shaftCount = if (calm) 4 else 6
         val blurPx = max(wf, hf) * 0.018f
         val baseAngle = (rng.nextFloat() - 0.5f) * 34f
-        canvas.save()
-        canvas.rotate(baseAngle, wf * 0.5f, hf * 0.5f)
+        canvas.withRotation(baseAngle, wf * 0.5f, hf * 0.5f) {
 
         for (i in 0 until shaftCount) {
             val c1 = colors[i % colors.size]
@@ -726,7 +726,7 @@ object ProceduralWallpaperEngine {
             val rayX = left + shaftW * 0.52f
             canvas.drawLine(rayX, -hf * 0.4f, rayX, hf * 1.4f, rayPaint)
         }
-        canvas.restore()
+        }
     }
 
     private fun drawTopoContour(

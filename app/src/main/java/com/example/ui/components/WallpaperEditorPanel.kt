@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +33,9 @@ import androidx.compose.material.icons.outlined.CopyAll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,10 +43,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,7 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,7 +71,7 @@ private enum class EditorTab(val label: String) {
     FRAME("Frame"),
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun WallpaperEditorPanel(
     params: WallpaperEditParams,
@@ -93,30 +92,33 @@ fun WallpaperEditorPanel(
     onSaveConfig: () -> Unit,
     onSaveCopy: () -> Unit,
     onReset: () -> Unit,
+    onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var activeTab by remember { mutableStateOf(EditorTab.PRESETS) }
     var showSaveLookDialog by remember { mutableStateOf(false) }
     var managingLook by remember { mutableStateOf<CustomEditorLook?>(null) }
 
-    Surface(
-        shape = RoundedCornerShape(26.dp),
-        color = Color.Black.copy(alpha = 0.80f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("adjust_panel"),
+    TintaModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = modifier,
     ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            // Header row: title + Undo/Redo + Reset + Save + Copy
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp)
+                .testTag("adjust_panel"),
+        ) {
+            // Header row: title + Undo/Redo + Reset
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = "Editor",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(
@@ -127,8 +129,12 @@ fun WallpaperEditorPanel(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Undo,
                         contentDescription = "Undo edit",
-                        tint = if (canUndo) Color.White else Color.White.copy(alpha = 0.30f),
-                        modifier = Modifier.size(19.dp),
+                        tint = if (canUndo) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                        },
+                        modifier = Modifier.size(20.dp),
                     )
                 }
                 IconButton(
@@ -139,8 +145,12 @@ fun WallpaperEditorPanel(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Redo,
                         contentDescription = "Redo edit",
-                        tint = if (canRedo) Color.White else Color.White.copy(alpha = 0.30f),
-                        modifier = Modifier.size(19.dp),
+                        tint = if (canRedo) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                        },
+                        modifier = Modifier.size(20.dp),
                     )
                 }
                 if (params.isModified) {
@@ -151,12 +161,33 @@ fun WallpaperEditorPanel(
                         Icon(
                             imageVector = Icons.Filled.Refresh,
                             contentDescription = "Reset edits",
-                            tint = Color.White,
-                            modifier = Modifier.size(19.dp),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
             }
+
+            // Top actions: save the current look as a reusable preset
+            FilledTonalButton(
+                onClick = { showSaveLookDialog = true },
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                modifier = Modifier.testTag("save_custom_look_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Save Look",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Tab selector segmented pill
             TintaPillSegmentedRow(
@@ -165,18 +196,17 @@ fun WallpaperEditorPanel(
                 label = { it.label },
                 tagFor = { "editor_tab_${it.name.lowercase()}" },
                 onSelect = { activeTab = it },
-                trackColor = Color.White.copy(alpha = 0.12f),
-                selectedContainerColor = Color.White,
-                selectedContentColor = Color(0xFF13121A),
-                unselectedContentColor = Color.White.copy(alpha = 0.86f),
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             when (activeTab) {
                 EditorTab.PRESETS -> {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
@@ -191,10 +221,6 @@ fun WallpaperEditorPanel(
                                     selected = isSelected,
                                     label = preset.label,
                                     onClick = { onDiscreteParamsChange(params.withPreset(preset)) },
-                                    selectedContainerColor = Color.White,
-                                    selectedContentColor = Color(0xFF13121A),
-                                    unselectedContainerColor = Color.White.copy(alpha = 0.15f),
-                                    unselectedContentColor = Color.White,
                                     modifier = Modifier.testTag("preset_${preset.name.lowercase()}"),
                                 )
                             }
@@ -212,8 +238,16 @@ fun WallpaperEditorPanel(
                                     val isSelected = params.presetName == look.presetKey
                                     Surface(
                                         shape = CircleShape,
-                                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.18f),
-                                        border = if (isSelected) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.20f)),
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHigh
+                                        },
+                                        border = if (isSelected) {
+                                            null
+                                        } else {
+                                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                        },
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
                                             .clip(CircleShape)
@@ -230,14 +264,14 @@ fun WallpaperEditorPanel(
                                             Icon(
                                                 imageVector = Icons.Filled.BookmarkBorder,
                                                 contentDescription = null,
-                                                tint = if (isSelected) Color(0xFF13121A) else Color.White.copy(alpha = 0.9f),
+                                                tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.size(14.dp),
                                             )
                                             Spacer(modifier = Modifier.width(5.dp))
                                             Text(
                                                 text = look.name,
                                                 style = MaterialTheme.typography.labelMedium,
-                                                color = if (isSelected) Color(0xFF13121A) else Color.White,
+                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -248,7 +282,7 @@ fun WallpaperEditorPanel(
                             Text(
                                 text = "Long-press a saved look to apply it to a collection or delete it.",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.62f),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -257,7 +291,7 @@ fun WallpaperEditorPanel(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 248.dp)
+                            .weight(1f, fill = false)
                             .verticalScroll(rememberScrollState()),
                     ) {
                         Row(
@@ -286,10 +320,6 @@ fun WallpaperEditorPanel(
                                             ),
                                         )
                                     },
-                                    selectedContainerColor = Color.White,
-                                    selectedContentColor = Color(0xFF13121A),
-                                    unselectedContainerColor = Color.White.copy(alpha = 0.14f),
-                                    unselectedContentColor = Color.White,
                                     modifier = Modifier.testTag("oled_quick_${label.lowercase().replace(' ', '_')}"),
                                 )
                             }
@@ -408,7 +438,7 @@ fun WallpaperEditorPanel(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 228.dp)
+                            .weight(1f, fill = false)
                             .verticalScroll(rememberScrollState()),
                     ) {
                         Row(
@@ -437,10 +467,6 @@ fun WallpaperEditorPanel(
                                             ),
                                         )
                                     },
-                                    selectedContainerColor = Color.White,
-                                    selectedContentColor = Color(0xFF13121A),
-                                    unselectedContainerColor = Color.White.copy(alpha = 0.14f),
-                                    unselectedContentColor = Color.White,
                                     modifier = Modifier.testTag("scrim_quick_${label.lowercase().replace(' ', '_')}"),
                                 )
                             }
@@ -499,12 +525,14 @@ fun WallpaperEditorPanel(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
                             .padding(vertical = 4.dp),
                     ) {
                         Text(
                             text = "Pinch & drag image to zoom (${"%.1f".format(params.scale)}×)",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.72f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         TintaPillSegmentedRow(
@@ -520,10 +548,6 @@ fun WallpaperEditorPanel(
                                     ),
                                 )
                             },
-                            trackColor = Color.White.copy(alpha = 0.12f),
-                            selectedContainerColor = Color.White,
-                            selectedContentColor = Color(0xFF13121A),
-                            unselectedContentColor = Color.White.copy(alpha = 0.86f),
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(
@@ -537,10 +561,6 @@ fun WallpaperEditorPanel(
                                     )
                                 },
                                 shape = CircleShape,
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = Color.White.copy(alpha = 0.16f),
-                                    contentColor = Color.White,
-                                ),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 modifier = Modifier
                                     .weight(1f)
@@ -563,8 +583,16 @@ fun WallpaperEditorPanel(
                                 },
                                 shape = CircleShape,
                                 colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = if (params.flipHorizontal) Color.White else Color.White.copy(alpha = 0.16f),
-                                    contentColor = if (params.flipHorizontal) Color(0xFF13121A) else Color.White,
+                                    containerColor = if (params.flipHorizontal) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    },
+                                    contentColor = if (params.flipHorizontal) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    },
                                 ),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 modifier = Modifier
@@ -587,83 +615,57 @@ fun WallpaperEditorPanel(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Bottom action row: Save Look on the left, Save & Copy on the right
+            // Footer actions: Save edit config + save edited copy
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = Color.White.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .combinedClickable(
-                            onClick = { showSaveLookDialog = true },
-                        )
-                        .testTag("save_custom_look_button"),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Add,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Save Look",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White,
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.weight(1f))
-
-                TextButton(
+                OutlinedButton(
                     onClick = onSaveConfig,
-                    contentPadding = PaddingValues(horizontal = 10.dp),
-                    modifier = Modifier.testTag("save_edit_config_button"),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("save_edit_config_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Save,
                         contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Save", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Save", style = MaterialTheme.typography.labelLarge)
                 }
 
-                TextButton(
+                Button(
                     onClick = onSaveCopy,
                     enabled = !isSavingCopy,
-                    contentPadding = PaddingValues(horizontal = 10.dp),
-                    modifier = Modifier.testTag("save_edited_copy_button"),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("save_edited_copy_button"),
                 ) {
                     if (isSavingCopy) {
                         CircularProgressIndicator(
-                            color = Color.White,
+                            color = LocalContentColor.current,
                             strokeWidth = 2.dp,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Outlined.CopyAll,
                             contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Copy", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Copy", style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -798,7 +800,7 @@ private fun EditorSliderRow(
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.width(58.dp),
         )
         Slider(
@@ -806,11 +808,6 @@ private fun EditorSliderRow(
             onValueChange = onValueChange,
             onValueChangeFinished = onValueChangeFinished,
             valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Color.White,
-                inactiveTrackColor = Color.White.copy(alpha = 0.25f),
-            ),
             modifier = Modifier
                 .weight(1f)
                 .testTag(tag),
@@ -818,7 +815,7 @@ private fun EditorSliderRow(
         Text(
             text = valueText,
             style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = 0.78f),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .width(40.dp)
                 .padding(start = 6.dp),

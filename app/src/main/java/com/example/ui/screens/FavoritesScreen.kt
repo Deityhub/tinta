@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.BookmarkRemove
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Explore
@@ -108,6 +109,7 @@ fun FavoritesScreen(
     selectedCollectionItems: List<WallpaperItem>,
     searchQuery: String,
     sortOrder: WallpaperSortOrder,
+    modifier: Modifier = Modifier,
     selectedStyleFilter: WallpaperStyle = WallpaperStyle.ALL,
     selectedColorFilter: ColorFamily = ColorFamily.ALL,
     selectedMoodFilter: WallpaperMood = WallpaperMood.ALL,
@@ -123,18 +125,18 @@ fun FavoritesScreen(
     onImportPhoto: (Uri) -> Unit = {},
     onBatchFavorite: (List<WallpaperItem>) -> Unit = {},
     onBatchAddToCollection: (String, List<WallpaperItem>) -> Unit = { _, _ -> },
+    onRemoveFromCollection: (String, List<WallpaperItem>) -> Unit = { _, _ -> },
     onBatchDelete: (List<WallpaperItem>) -> Unit = {},
     onSelectCollection: (String?) -> Unit,
     onCreateCollection: (String) -> Unit,
     onRenameCollection: (String, String) -> Unit,
     onDeleteCollection: (String) -> Unit,
-    onOpenPreview: (WallpaperItem) -> Unit,
+    onOpenPreview: (WallpaperItem, List<WallpaperItem>) -> Unit,
     onToggleFavorite: (WallpaperItem) -> Unit,
     onDeleteWallpaper: (WallpaperItem) -> Unit,
     onNavigateToCreate: () -> Unit,
     onNavigateToExplore: () -> Unit,
     onOpenStorageManager: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     var activeFilter by remember { mutableStateOf(LibraryFilter.CREATIONS) }
     var pendingDelete by remember { mutableStateOf<WallpaperItem?>(null) }
@@ -214,7 +216,7 @@ fun FavoritesScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "$totalFavoritesCount liked · $totalCreationsCount created · ${collections.size} collections",
+                                text = "$totalCreationsCount created · $totalFavoritesCount liked · ${collections.size} collections",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -479,7 +481,7 @@ fun FavoritesScreen(
                                         selectedIds + wallpaper.id
                                     }
                                 } else {
-                                    onOpenPreview(wallpaper)
+                                    onOpenPreview(wallpaper, activeItems)
                                 }
                             },
                             onLongClick = {
@@ -520,6 +522,30 @@ fun FavoritesScreen(
                                                 modifier = Modifier.size(16.dp),
                                             )
                                         }
+                                    }
+                                }
+                            }
+                        }
+                        if (!selectionMode && activeFilter == LibraryFilter.COLLECTIONS && selectedCollection != null) {
+                            IconButton(
+                                onClick = { onRemoveFromCollection(selectedCollection.id, listOf(wallpaper)) },
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(top = 34.dp)
+                                    .testTag("remove_from_collection_card_${wallpaper.id}"),
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.56f),
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.BookmarkRemove,
+                                            contentDescription = "Remove from ${selectedCollection.name}",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(17.dp),
+                                        )
                                     }
                                 }
                             }
@@ -596,6 +622,24 @@ fun FavoritesScreen(
                             contentDescription = "Add selected to collection",
                             tint = MaterialTheme.colorScheme.onSurface,
                         )
+                    }
+                    if (activeFilter == LibraryFilter.COLLECTIONS && selectedCollection != null) {
+                        IconButton(
+                            onClick = {
+                                if (selectedItems.isNotEmpty()) {
+                                    onRemoveFromCollection(selectedCollection.id, selectedItems)
+                                    exitSelectionMode()
+                                }
+                            },
+                            enabled = selectedItems.isNotEmpty(),
+                            modifier = Modifier.testTag("batch_remove_collection_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.BookmarkRemove,
+                                contentDescription = "Remove selected from ${selectedCollection.name}",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                     IconButton(
                         onClick = {

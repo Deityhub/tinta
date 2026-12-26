@@ -235,6 +235,16 @@ class WallpaperRepository(
         }
     }
 
+    suspend fun removeItemsFromCollection(collectionId: String, items: List<WallpaperItem>) {
+        items.forEach { item ->
+            collectionDao.deleteCrossRef(collectionId, item.id)
+        }
+    }
+
+    suspend fun removeItemFromCollection(collectionId: String, itemId: String) {
+        collectionDao.deleteCrossRef(collectionId, itemId)
+    }
+
     suspend fun deleteGenerated(item: WallpaperItem) {
         if (!item.isUserGenerated) {
             dao.setFavorite(item.id, false)

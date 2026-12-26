@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -24,8 +25,21 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+
+object TintaSheetDefaults {
+    private const val MaxHeightFraction = 0.86f
+
+    @Composable
+    fun maxHeight(): Dp {
+        val containerHeight = LocalWindowInfo.current.containerSize.height
+        return with(LocalDensity.current) { containerHeight.toDp() * MaxHeightFraction }
+    }
+}
 
 /**
  * Consumes leftover upward scroll and fling deltas after inner scrollable content reaches
@@ -59,9 +73,11 @@ fun TintaModalBottomSheet(
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     useImePadding: Boolean = false,
+    maxHeight: Dp? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scrollGuard = remember { SheetUpwardScrollGuard() }
+    val resolvedMaxHeight = maxHeight ?: TintaSheetDefaults.maxHeight()
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -81,6 +97,7 @@ fun TintaModalBottomSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = resolvedMaxHeight)
                     .then(insetModifier)
                     .nestedScroll(scrollGuard),
                 content = content,

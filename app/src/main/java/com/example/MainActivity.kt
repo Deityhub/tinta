@@ -98,6 +98,7 @@ import com.example.ui.components.TintaControlHubSheet
 import com.example.ui.components.TintaSnackbarHost
 import com.example.ui.components.TintaSplashScreen
 import com.example.ui.components.LocalDialogStyle
+import com.example.ui.components.LocalWallpaperEditConfigs
 import com.example.ui.components.PrismLogoMark
 import com.example.ui.components.StorageManagerSheet
 import com.example.ui.components.ThemePickerSheet
@@ -152,11 +153,13 @@ class MainActivity : ComponentActivity() {
                 ),
             )
             val themeSettings by viewModel.themeSettings.collectAsStateWithLifecycle()
+            val editConfigs by viewModel.editConfigs.collectAsStateWithLifecycle()
             var showSplash by rememberSaveable { mutableStateOf(true) }
 
             PrismWallTheme(settings = themeSettings) {
                 CompositionLocalProvider(
                     LocalDialogStyle provides resolveDialogStyle(themeSettings.dialogStyle),
+                    LocalWallpaperEditConfigs provides editConfigs,
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         TintaApp(
@@ -267,6 +270,7 @@ private fun TintaApp(
     val activeWallpapers by viewModel.activeWallpapers.collectAsStateWithLifecycle()
     val previousAppliedEntry by viewModel.previousAppliedEntry.collectAsStateWithLifecycle()
     val previewItem by viewModel.previewItem.collectAsStateWithLifecycle()
+    val previewItems by viewModel.previewItems.collectAsStateWithLifecycle()
     val previewPalette by viewModel.previewPalette.collectAsStateWithLifecycle()
     val editConfigs by viewModel.editConfigs.collectAsStateWithLifecycle()
     val customEditorLooks by viewModel.customEditorLooks.collectAsStateWithLifecycle()
@@ -457,6 +461,7 @@ private fun TintaApp(
                                     onApplyRecipe = viewModel::applyRecipe,
                                     onDeleteRecipe = viewModel::deleteRecipe,
                                     onRandomizeBuilder = viewModel::randomizeBuilder,
+                                    onResetStudio = viewModel::resetCurrentStudioMode,
                                     onEditBuilderAsCustomPrompt = viewModel::editBuilderAsCustomPrompt,
                                     onPromptChange = viewModel::updatePrompt,
                                     onEnhancePrompt = viewModel::enhancePrompt,
@@ -521,6 +526,10 @@ private fun TintaApp(
                                     onImportPhoto = viewModel::importPhotoToLibrary,
                                     onBatchFavorite = { items -> viewModel.batchSetFavorites(items, true) },
                                     onBatchAddToCollection = viewModel::batchAddToCollection,
+                                    onRemoveFromCollection = { colId, items ->
+                                        val name = collections.firstOrNull { it.id == colId }?.name
+                                        viewModel.removeItemsFromCollection(colId, items, name)
+                                    },
                                     onBatchDelete = viewModel::batchDeleteWallpapers,
                                     onSelectCollection = viewModel::selectCollection,
                                     onCreateCollection = { name -> viewModel.createCollection(name) },
@@ -560,9 +569,11 @@ private fun TintaApp(
         previewItem?.let { item ->
             WallpaperPreviewScreen(
                 item = item,
-                savedEditConfig = editConfigs[item.id] ?: WallpaperEditParams(),
+                items = previewItems,
+                savedEditConfigs = editConfigs,
                 extractedPalette = previewPalette,
                 collections = collections,
+                onPageChanged = viewModel::onPreviewPageChanged,
                 customLooks = customEditorLooks,
                 isDownloading = isDownloading,
                 isApplying = isApplying,
@@ -592,6 +603,10 @@ private fun TintaApp(
                 onExpandToFit = { viewModel.expandWallpaperToFit(item) },
                 onUsePaletteInStudio = viewModel::openProceduralWithPalette,
                 onToggleInCollection = { colId -> viewModel.toggleItemInCollection(colId, item) },
+                onRemoveFromCollection = { colId ->
+                    val name = collections.firstOrNull { it.id == colId }?.name
+                    viewModel.removeFromCollection(colId, item, name)
+                },
                 onCreateCollectionWithItem = { name -> viewModel.createCollection(name, addItem = item) },
                 onShare = { viewModel.shareWallpaper(item) },
                 onUsePrompt = { viewModel.usePromptInStudio(item) },
