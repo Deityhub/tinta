@@ -455,30 +455,6 @@ fun WallpaperPreviewScreen(
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 18.dp),
             ) {
-                AnimatedVisibility(visible = showAdjustPanel) {
-                    WallpaperEditorPanel(
-                        params = editParams,
-                        customLooks = customLooks,
-                        collections = collections,
-                        canUndo = editHistory.canUndo,
-                        canRedo = editHistory.canRedo,
-                        isSavingCopy = isSavingCopy,
-                        onParamsChange = ::updateActiveParams,
-                        onDiscreteParamsChange = ::applyDiscreteEdit,
-                        onSliderDragStart = { editHistory = editHistory.beginGesture(editParams) },
-                        onSliderDragFinish = { editHistory = editHistory.commitGesture(editParams) },
-                        onUndo = ::performUndo,
-                        onRedo = ::performRedo,
-                        onSaveLook = { name -> onSaveCustomLook(name, editParams) },
-                        onDeleteLook = onDeleteCustomLook,
-                        onApplyLookToCollection = onApplyLookToCollection,
-                        onSaveConfig = { onSaveEditConfig(editParams) },
-                        onSaveCopy = { onSaveEditedCopy(editParams) },
-                        onReset = { resetEdits() },
-                        modifier = Modifier.padding(bottom = 10.dp),
-                    )
-                }
-
                 if (editParams.isModified) {
                     Row(
                         modifier = Modifier
@@ -668,6 +644,30 @@ fun WallpaperPreviewScreen(
                 }
             }
         }
+    }
+
+    if (showAdjustPanel) {
+        WallpaperEditorPanel(
+            params = editParams,
+            customLooks = customLooks,
+            collections = collections,
+            canUndo = editHistory.canUndo,
+            canRedo = editHistory.canRedo,
+            isSavingCopy = isSavingCopy,
+            onParamsChange = ::updateActiveParams,
+            onDiscreteParamsChange = ::applyDiscreteEdit,
+            onSliderDragStart = { editHistory = editHistory.beginGesture(editParams) },
+            onSliderDragFinish = { editHistory = editHistory.commitGesture(editParams) },
+            onUndo = ::performUndo,
+            onRedo = ::performRedo,
+            onSaveLook = { name -> onSaveCustomLook(name, editParams) },
+            onDeleteLook = onDeleteCustomLook,
+            onApplyLookToCollection = onApplyLookToCollection,
+            onSaveConfig = { onSaveEditConfig(editParams) },
+            onSaveCopy = { onSaveEditedCopy(editParams) },
+            onReset = { resetEdits() },
+            onDismiss = { showAdjustPanel = false },
+        )
     }
 
     if (showApplySheet) {
