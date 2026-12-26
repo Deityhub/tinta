@@ -98,6 +98,8 @@ fun WallpaperEditorPanel(
     var activeTab by remember { mutableStateOf(EditorTab.PRESETS) }
     var showSaveLookDialog by remember { mutableStateOf(false) }
     var managingLook by remember { mutableStateOf<CustomEditorLook?>(null) }
+    val panelMaxHeight = TintaSheetDefaults.maxHeight()
+    val editorTabContentMaxHeight = (panelMaxHeight - 240.dp).coerceAtLeast(160.dp)
 
     Surface(
         shape = RoundedCornerShape(26.dp),
@@ -105,6 +107,7 @@ fun WallpaperEditorPanel(
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(max = panelMaxHeight)
             .testTag("adjust_panel"),
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -176,7 +179,10 @@ fun WallpaperEditorPanel(
             when (activeTab) {
                 EditorTab.PRESETS -> {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = editorTabContentMaxHeight)
+                            .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
@@ -257,7 +263,7 @@ fun WallpaperEditorPanel(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 248.dp)
+                            .heightIn(max = editorTabContentMaxHeight)
                             .verticalScroll(rememberScrollState()),
                     ) {
                         Row(
@@ -408,7 +414,7 @@ fun WallpaperEditorPanel(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 228.dp)
+                            .heightIn(max = editorTabContentMaxHeight)
                             .verticalScroll(rememberScrollState()),
                     ) {
                         Row(
@@ -499,6 +505,8 @@ fun WallpaperEditorPanel(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(max = editorTabContentMaxHeight)
+                            .verticalScroll(rememberScrollState())
                             .padding(vertical = 4.dp),
                     ) {
                         Text(
