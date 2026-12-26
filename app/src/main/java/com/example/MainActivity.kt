@@ -271,7 +271,6 @@ private fun TintaApp(
     val previousAppliedEntry by viewModel.previousAppliedEntry.collectAsStateWithLifecycle()
     val previewItem by viewModel.previewItem.collectAsStateWithLifecycle()
     val previewItems by viewModel.previewItems.collectAsStateWithLifecycle()
-    val previewItems by viewModel.previewItems.collectAsStateWithLifecycle()
     val previewPalette by viewModel.previewPalette.collectAsStateWithLifecycle()
     val editConfigs by viewModel.editConfigs.collectAsStateWithLifecycle()
     val customEditorLooks by viewModel.customEditorLooks.collectAsStateWithLifecycle()
@@ -526,6 +525,10 @@ private fun TintaApp(
                                     onImportPhoto = viewModel::importPhotoToLibrary,
                                     onBatchFavorite = { items -> viewModel.batchSetFavorites(items, true) },
                                     onBatchAddToCollection = viewModel::batchAddToCollection,
+                                    onRemoveFromCollection = { colId, items ->
+                                        val name = collections.firstOrNull { it.id == colId }?.name
+                                        viewModel.removeItemsFromCollection(colId, items, name)
+                                    },
                                     onBatchDelete = viewModel::batchDeleteWallpapers,
                                     onSelectCollection = viewModel::selectCollection,
                                     onCreateCollection = { name -> viewModel.createCollection(name) },
@@ -599,6 +602,10 @@ private fun TintaApp(
                 onExpandToFit = { viewModel.expandWallpaperToFit(item) },
                 onUsePaletteInStudio = viewModel::openProceduralWithPalette,
                 onToggleInCollection = { colId -> viewModel.toggleItemInCollection(colId, item) },
+                onRemoveFromCollection = { colId ->
+                    val name = collections.firstOrNull { it.id == colId }?.name
+                    viewModel.removeFromCollection(colId, item, name)
+                },
                 onCreateCollectionWithItem = { name -> viewModel.createCollection(name, addItem = item) },
                 onShare = { viewModel.shareWallpaper(item) },
                 onUsePrompt = { viewModel.usePromptInStudio(item) },

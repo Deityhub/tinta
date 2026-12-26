@@ -1384,6 +1384,32 @@ class PrismWallViewModel(
         }
     }
 
+    fun removeFromCollection(
+        collectionId: String,
+        item: WallpaperItem,
+        collectionName: String? = null,
+    ) {
+        removeItemsFromCollection(collectionId, listOf(item), collectionName)
+    }
+
+    fun removeItemsFromCollection(
+        collectionId: String,
+        items: List<WallpaperItem>,
+        collectionName: String? = null,
+    ) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            runCatching {
+                wallpaperRepository.removeItemsFromCollection(collectionId, items)
+            }.onSuccess {
+                val label = collectionName?.trim()?.takeIf { it.isNotEmpty() }?.let { " from \"$it\"" }.orEmpty()
+                _events.tryEmit(UiEvent.ShowMessage("Removed ${items.size} wallpaper(s)$label"))
+            }.onFailure { err ->
+                emitThrowableError(err, "Couldn't remove selection from collection.")
+            }
+        }
+    }
+
     fun batchDeleteWallpapers(items: List<WallpaperItem>) {
         val deletable = items.filter { it.isUserGenerated }
         if (deletable.isEmpty()) return

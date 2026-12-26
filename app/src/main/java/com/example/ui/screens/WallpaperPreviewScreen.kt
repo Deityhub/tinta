@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.Gradient
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material.icons.outlined.BookmarkRemove
 import androidx.compose.material.icons.outlined.Compare
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -144,6 +145,7 @@ fun WallpaperPreviewScreen(
     onExpandToFit: () -> Unit,
     onUsePaletteInStudio: (List<String>) -> Unit,
     onToggleInCollection: (String) -> Unit,
+    onRemoveFromCollection: (String) -> Unit,
     onCreateCollectionWithItem: (String) -> Unit,
     onShare: () -> Unit,
     onUsePrompt: () -> Unit,
@@ -921,6 +923,42 @@ fun WallpaperPreviewScreen(
                         text = "Use Prompt in Studio",
                         style = MaterialTheme.typography.labelLarge,
                     )
+                }
+                val memberships = collections.filter { activeItem.id in it.wallpaperIds }
+                if (memberships.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Text(
+                        text = "IN COLLECTIONS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    memberships.forEach { col ->
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FilledTonalButton(
+                            onClick = { onRemoveFromCollection(col.id) },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("remove_from_collection_${col.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.BookmarkRemove,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Remove from ${col.name}",
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 FilledTonalButton(
