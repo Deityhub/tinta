@@ -12,6 +12,7 @@ import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import androidx.core.graphics.createBitmap
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -269,7 +270,7 @@ object WallpaperEditRenderer {
                 ((-noise) shl 24)
             }
         }
-        return Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply {
+        return createBitmap(size, size).apply {
             setPixels(pixels, 0, size, 0, 0, size, size)
         }
     }
@@ -330,7 +331,7 @@ object WallpaperEditRenderer {
         while (current.width / 2 >= safeW && current.height / 2 >= safeH) {
             val nextW = (current.width / 2).coerceAtLeast(safeW)
             val nextH = (current.height / 2).coerceAtLeast(safeH)
-            val step = Bitmap.createBitmap(nextW, nextH, Bitmap.Config.ARGB_8888)
+            val step = createBitmap(nextW, nextH)
             val canvas = Canvas(step)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
             canvas.drawBitmap(
@@ -347,7 +348,7 @@ object WallpaperEditRenderer {
             return current
         }
 
-        val out = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(safeW, safeH)
         val canvas = Canvas(out)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
         canvas.drawBitmap(
@@ -373,7 +374,7 @@ object WallpaperEditRenderer {
         var working = transformBitmap(source, editParams.rotationDegrees, editParams.flipHorizontal)
 
         if (needsColorMatrix(editParams)) {
-            val out = Bitmap.createBitmap(working.width, working.height, Bitmap.Config.ARGB_8888)
+            val out = createBitmap(working.width, working.height)
             val canvas = Canvas(out)
             val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
                 colorFilter = ColorMatrixColorFilter(ColorMatrix(editParams.toColorMatrixArray()))
@@ -426,7 +427,7 @@ object WallpaperEditRenderer {
         working = cropped
 
         if (needsColorMatrix(editParams)) {
-            val out = Bitmap.createBitmap(working.width, working.height, Bitmap.Config.ARGB_8888)
+            val out = createBitmap(working.width, working.height)
             val canvas = Canvas(out)
             val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
                 colorFilter = ColorMatrixColorFilter(ColorMatrix(editParams.toColorMatrixArray()))
@@ -747,7 +748,7 @@ object WallpaperEditRenderer {
             boxBlurPass(temp, pixels, smallW, smallH, scaledRadius, horizontal = false)
         }
 
-        val blurredSmall = Bitmap.createBitmap(smallW, smallH, Bitmap.Config.ARGB_8888)
+        val blurredSmall = createBitmap(smallW, smallH)
         blurredSmall.setPixels(pixels, 0, smallW, 0, 0, smallW, smallH)
         if (small !== source) small.recycle()
 

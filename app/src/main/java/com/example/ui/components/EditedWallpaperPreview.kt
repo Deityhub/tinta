@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import com.example.data.CropAlignment
 import com.example.data.WallpaperEditParams
@@ -41,6 +43,12 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.max
+
+/**
+ * Saved non-destructive edit presets keyed by wallpaper id. Grid/cover/spotlight images read this
+ * so saved edits appear immediately everywhere a wallpaper is rendered.
+ */
+val LocalWallpaperEditConfigs = compositionLocalOf<Map<String, WallpaperEditParams>> { emptyMap() }
 
 /**
  * Renders a wallpaper image so pixel-level edits (rotation/flip-before-crop, tone ColorMatrix,
@@ -57,6 +65,7 @@ fun EditedWallpaperImage(
     extraTranslationY: Float = 0f,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val needsPixelPipeline = WallpaperEditRenderer.needsPixelPreviewBitmap(editParams)
 
     val cropAlignment = when (editParams.cropAlignment) {
@@ -78,8 +87,8 @@ fun EditedWallpaperImage(
         }
     }
 
-    val maxPreviewSide = remember(context) {
-        val metrics = context.resources.displayMetrics
+    val maxPreviewSide = remember(resources) {
+        val metrics = resources.displayMetrics
         val displayLongest = max(metrics.widthPixels, metrics.heightPixels)
         max(displayLongest, WallpaperEditRenderer.PREVIEW_MAX_DIMENSION).coerceAtMost(3200)
     }
@@ -170,7 +179,7 @@ fun EditedWallpaperImage(
                 },
         )
     } else {
-        WallpaperImage(
+        WallpaperImageBase(
             item = item,
             contentDescription = contentDescription,
             contentScale = ContentScale.Crop,

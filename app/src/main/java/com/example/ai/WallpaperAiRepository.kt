@@ -208,39 +208,58 @@ class WallpaperAiRepository(
             "Refine this wallpaper idea:$styleHint\n$draft"
         }
 
-        return when {
-            config.activeProvider == AiProviderType.GEMINI_BYOK && config.geminiApiKey.isNotBlank() ->
-                byokClient.enhancePromptWithGemini(
-                    apiKey = config.geminiApiKey,
-                    systemInstruction = PROMPT_SYSTEM_INSTRUCTION,
-                    userRequest = request,
-                )
-            config.activeProvider == AiProviderType.OPENAI_BYOK && config.openAiApiKey.isNotBlank() ->
-                byokClient.enhancePromptWithOpenAi(
-                    baseUrl = "https://api.openai.com/v1",
-                    apiKey = config.openAiApiKey,
-                    model = "gpt-4o-mini",
-                    systemInstruction = PROMPT_SYSTEM_INSTRUCTION,
-                    userRequest = request,
-                )
-            config.geminiApiKey.isNotBlank() ->
-                byokClient.enhancePromptWithGemini(
-                    apiKey = config.geminiApiKey,
-                    systemInstruction = PROMPT_SYSTEM_INSTRUCTION,
-                    userRequest = request,
-                )
-            config.openAiApiKey.isNotBlank() ->
-                byokClient.enhancePromptWithOpenAi(
-                    baseUrl = "https://api.openai.com/v1",
-                    apiKey = config.openAiApiKey,
-                    model = "gpt-4o-mini",
-                    systemInstruction = PROMPT_SYSTEM_INSTRUCTION,
-                    userRequest = request,
-                )
-            else -> PromptEnhanceResult.Error(
-                message = "Add a Gemini or OpenAI API key in AI Settings to refine prompts.",
+        val promptProvider = config.resolvedPromptProvider
+        if (!config.hasKeyFor(promptProvider)) {
+            val message = if (promptProvider == AiProviderType.CUSTOM_BYOK) {
+                "Enter your Custom Endpoint HTTPS base URL and API key in AI Settings to refine prompts."
+            } else {
+                "Add your ${promptProvider.displayName} API key in AI Settings to refine prompts."
+            }
+            return PromptEnhanceResult.Error(
+                message = message,
                 actionLabel = "Settings",
                 action = SnackbarActionType.OPEN_AI_SETTINGS,
+            )
+        }
+
+        return when (promptProvider) {
+            AiProviderType.GEMINI_BYOK -> byokClient.enhancePromptWithGemini(
+                apiKey = config.geminiApiKey,
+                systemInstruction = PROMPT_SYSTEM_INSTRUCTION,
+                userRequest = request,
+                model = config.textModelFor(promptProvider),
+            )
+            AiProviderType.OPENAI_BYOK -> byokClient.enhancePromptWithOpenAi(
+                baseUrl = "https://api.openai.com/v1",
+                apiKey = config.openAiApiKey,
+                model = config.textModelFor(promptProvider),
+                systemInstruction = PROMPT_SYSTEM_INSTRUCTION,
+                userRequest = request,
+                providerName = "OpenAI",
+            )
+            AiProviderType.TOGETHER_BYOK -> byokClient.enhancePromptWithOpenAi(
+                baseUrl = "https://api.together.xyz/v1",
+                apiKey = config.togetherApiKey,
+                model = config.textModelFor(promptProvider),
+                systemInstruction = PROMPT_SYSTEM_INSTRUCTION,
+                userRequest = request,
+                providerName = "Together AI",
+            )
+            AiProviderType.XAI_BYOK -> byokClient.enhancePromptWithOpenAi(
+                baseUrl = "https://api.x.ai/v1",
+                apiKey = config.xAiApiKey,
+                model = config.textModelFor(promptProvider),
+                systemInstruction = PROMPT_SYSTEM_INSTRUCTION,
+                userRequest = request,
+                providerName = "xAI",
+            )
+            AiProviderType.CUSTOM_BYOK -> byokClient.enhancePromptWithOpenAi(
+                baseUrl = config.customBaseUrl,
+                apiKey = config.customApiKey,
+                model = config.textModelFor(promptProvider),
+                systemInstruction = PROMPT_SYSTEM_INSTRUCTION,
+                userRequest = request,
+                providerName = "Custom endpoint",
             )
         }
     }

@@ -63,6 +63,7 @@ import kotlin.time.Duration.Companion.seconds
 fun ExploreScreen(
     items: List<WallpaperItem>,
     selectedFilter: WallpaperStyle,
+    modifier: Modifier = Modifier,
     selectedColorFilter: ColorFamily = ColorFamily.ALL,
     selectedMoodFilter: WallpaperMood = WallpaperMood.ALL,
     searchQuery: String,
@@ -74,10 +75,9 @@ fun ExploreScreen(
     onClearFilters: () -> Unit = {},
     onSearchQueryChange: (String) -> Unit,
     onSortOrderChange: (WallpaperSortOrder) -> Unit,
-    onOpenPreview: (WallpaperItem) -> Unit,
+    onOpenPreview: (WallpaperItem, List<WallpaperItem>) -> Unit,
     onToggleFavorite: (WallpaperItem) -> Unit,
     onNavigateToStudio: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val columnCount = when {
@@ -134,7 +134,7 @@ fun ExploreScreen(
                         .fillMaxWidth()
                         .height(212.dp)
                         .clip(RoundedCornerShape(28.dp))
-                        .clickable { onOpenPreview(spotlight) }
+                        .clickable { onOpenPreview(spotlight, items) }
                         .testTag("explore_hero_banner"),
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -310,7 +310,7 @@ fun ExploreScreen(
                 WallpaperGridCard(
                     item = wallpaper,
                     activeBadge = activeWallpapers.badgeFor(wallpaper.id),
-                    onClick = { onOpenPreview(wallpaper) },
+                    onClick = { onOpenPreview(wallpaper, items) },
                     onToggleFavorite = { onToggleFavorite(wallpaper) },
                 )
             }

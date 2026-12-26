@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -156,6 +157,35 @@ fun PrismLogoMark(
 
 @Composable
 fun WallpaperImage(
+    item: WallpaperItem,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    alignment: Alignment = Alignment.Center,
+    colorFilter: androidx.compose.ui.graphics.ColorFilter? = null,
+) {
+    val savedEdit = LocalWallpaperEditConfigs.current[item.id]
+    if (savedEdit != null && savedEdit.isModified) {
+        EditedWallpaperImage(
+            item = item,
+            editParams = savedEdit,
+            contentDescription = contentDescription,
+            modifier = modifier,
+        )
+    } else {
+        WallpaperImageBase(
+            item = item,
+            contentDescription = contentDescription,
+            modifier = modifier,
+            contentScale = contentScale,
+            alignment = alignment,
+            colorFilter = colorFilter,
+        )
+    }
+}
+
+@Composable
+fun WallpaperImageBase(
     item: WallpaperItem,
     contentDescription: String,
     modifier: Modifier = Modifier,
@@ -867,7 +897,9 @@ fun ThemePickerSheet(
             Spacer(modifier = Modifier.height(10.dp))
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 AccentPalette.entries.forEach { palette ->
@@ -885,7 +917,7 @@ fun ThemePickerSheet(
                         shape = RoundedCornerShape(20.dp),
                         color = cardBg,
                         modifier = Modifier
-                            .weight(1f)
+                            .width(92.dp)
                             .heightIn(min = 78.dp)
                             .testTag("accent_palette_${palette.name.lowercase()}"),
                     ) {
@@ -968,6 +1000,7 @@ fun SetWallpaperSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 28.dp),
         ) {
