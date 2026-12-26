@@ -271,6 +271,7 @@ private fun TintaApp(
     val previousAppliedEntry by viewModel.previousAppliedEntry.collectAsStateWithLifecycle()
     val previewItem by viewModel.previewItem.collectAsStateWithLifecycle()
     val previewItems by viewModel.previewItems.collectAsStateWithLifecycle()
+    val previewItems by viewModel.previewItems.collectAsStateWithLifecycle()
     val previewPalette by viewModel.previewPalette.collectAsStateWithLifecycle()
     val editConfigs by viewModel.editConfigs.collectAsStateWithLifecycle()
     val customEditorLooks by viewModel.customEditorLooks.collectAsStateWithLifecycle()
@@ -564,9 +565,11 @@ private fun TintaApp(
         previewItem?.let { item ->
             WallpaperPreviewScreen(
                 item = item,
-                savedEditConfig = editConfigs[item.id] ?: WallpaperEditParams(),
+                items = previewItems,
+                savedEditConfigs = editConfigs,
                 extractedPalette = previewPalette,
                 collections = collections,
+                onPageChanged = viewModel::onPreviewPageChanged,
                 customLooks = customEditorLooks,
                 isDownloading = isDownloading,
                 isApplying = isApplying,

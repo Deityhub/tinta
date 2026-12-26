@@ -128,7 +128,7 @@ fun FavoritesScreen(
     onCreateCollection: (String) -> Unit,
     onRenameCollection: (String, String) -> Unit,
     onDeleteCollection: (String) -> Unit,
-    onOpenPreview: (WallpaperItem) -> Unit,
+    onOpenPreview: (WallpaperItem, List<WallpaperItem>) -> Unit,
     onToggleFavorite: (WallpaperItem) -> Unit,
     onDeleteWallpaper: (WallpaperItem) -> Unit,
     onNavigateToCreate: () -> Unit,
@@ -479,7 +479,7 @@ fun FavoritesScreen(
                                         selectedIds + wallpaper.id
                                     }
                                 } else {
-                                    onOpenPreview(wallpaper)
+                                    onOpenPreview(wallpaper, activeItems)
                                 }
                             },
                             onLongClick = {

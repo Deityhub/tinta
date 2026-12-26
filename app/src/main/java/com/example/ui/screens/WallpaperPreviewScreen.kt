@@ -11,9 +11,19 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,9 +81,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -104,9 +116,11 @@ import com.example.ui.components.WallpaperEditorPanel
 @Composable
 fun WallpaperPreviewScreen(
     item: WallpaperItem,
-    savedEditConfig: WallpaperEditParams,
+    items: List<WallpaperItem>,
+    savedEditConfigs: Map<String, WallpaperEditParams>,
     extractedPalette: ExtractedPalette,
     collections: List<CollectionSummary>,
+    onPageChanged: (WallpaperItem) -> Unit,
     customLooks: List<CustomEditorLook> = emptyList(),
     isDownloading: Boolean,
     isApplying: Boolean,
@@ -148,15 +162,52 @@ fun WallpaperPreviewScreen(
     var chromeVisible by remember { mutableStateOf(true) }
 
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
-    var editParams by remember(item.id, savedEditConfig) { mutableStateOf(savedEditConfig) }
-    var editHistory by remember(item.id, savedEditConfig) { mutableStateOf(EditorHistoryState()) }
+
+    val pagerItems = remember(items, item.id) {
+        if (items.any { it.id == item.id }) items else listOf(item)
+    }
+    val initialPage = remember(item.id) {
+        pagerItems.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+    }
+    val pagerState = rememberPagerState(
+        initialPage = initialPage,
+        pageCount = { pagerItems.size },
+    )
+    val editParamsByItem = remember { mutableStateMapOf<String, WallpaperEditParams>() }
+    val activeItem by remember(pagerState, pagerItems) {
+        derivedStateOf { pagerItems.getOrNull(pagerState.currentPage) ?: item }
+    }
+    val savedEditConfig = savedEditConfigs[activeItem.id] ?: WallpaperEditParams()
+    val editParams = editParamsByItem[activeItem.id] ?: savedEditConfig
+    var editHistory by remember(activeItem.id) { mutableStateOf(EditorHistoryState()) }
     var isComparingOriginal by remember { mutableStateOf(false) }
 
     val displayedParams = if (isComparingOriginal) WallpaperEditParams() else editParams
 
+    LaunchedEffect(item.id, pagerItems) {
+        val targetIndex = pagerItems.indexOfFirst { it.id == item.id }
+        if (targetIndex >= 0 && pagerState.currentPage != targetIndex) {
+            pagerState.scrollToPage(targetIndex)
+        }
+    }
+
+    LaunchedEffect(pagerState, pagerItems) {
+        snapshotFlow { pagerState.currentPage }.collect { page ->
+            val pageItem = pagerItems.getOrNull(page) ?: return@collect
+            isComparingOriginal = false
+            showInfoSheet = false
+            showCollectionPicker = false
+            onPageChanged(pageItem)
+        }
+    }
+
+    fun updateActiveParams(next: WallpaperEditParams) {
+        editParamsByItem[activeItem.id] = next
+    }
+
     fun applyDiscreteEdit(next: WallpaperEditParams) {
         editHistory = editHistory.push(previous = editParams, next = next)
-        editParams = next
+        updateActiveParams(next)
     }
 
     fun resetEdits() {
@@ -165,13 +216,13 @@ fun WallpaperPreviewScreen(
 
     fun performUndo() {
         val (restored, nextHistory) = editHistory.undo(editParams)
-        editParams = restored
+        updateActiveParams(restored)
         editHistory = nextHistory
     }
 
     fun performRedo() {
         val (restored, nextHistory) = editHistory.redo(editParams)
-        editParams = restored
+        updateActiveParams(restored)
         editHistory = nextHistory
     }
 
@@ -182,40 +233,84 @@ fun WallpaperPreviewScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .onSizeChanged { containerSize = it }
-            .pointerInput(containerSize) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    if (containerSize.width <= 0 || containerSize.height <= 0) return@detectTransformGestures
-                    val newScale = (editParams.scale * zoom).coerceIn(1f, 3f)
-                    val maxX = ((containerSize.width * (newScale - 1f)) / 2f).coerceAtLeast(0f)
-                    val maxY = ((containerSize.height * (newScale - 1f)) / 2f).coerceAtLeast(0f)
-                    val currentX = editParams.offsetXFraction * containerSize.width
-                    val currentY = editParams.offsetYFraction * containerSize.height
-                    val nextX = (currentX + pan.x).coerceIn(-maxX, maxX)
-                    val nextY = (currentY + pan.y).coerceIn(-maxY, maxY)
-                    editParams = editParams.copy(
-                        scale = newScale,
-                        offsetXFraction = nextX / containerSize.width.toFloat(),
-                        offsetYFraction = nextY / containerSize.height.toFloat(),
-                    )
-                }
-            }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { chromeVisible = !chromeVisible },
+            .onSizeChanged { containerSize = it },
     ) {
-        // Wallpaper image with unified preview pipeline (switches cleanly to untouched original while comparing)
-        EditedWallpaperImage(
-            item = item,
-            editParams = displayedParams,
-            contentDescription = item.title,
-            extraTranslationX = displayedParams.offsetXFraction * containerSize.width,
-            extraTranslationY = displayedParams.offsetYFraction * containerSize.height,
-        )
-
-        // Dim, top/bottom scrims, vignette & film grain matching export parameters 1:1
-        WallpaperEditOverlays(editParams = displayedParams)
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            userScrollEnabled = editParams.scale <= 1.001f && !isComparingOriginal,
+            beyondViewportPageCount = 1,
+            key = { page -> pagerItems.getOrNull(page)?.id ?: page },
+        ) { page ->
+            val pageItem = pagerItems.getOrNull(page) ?: return@HorizontalPager
+            val pageSaved = savedEditConfigs[pageItem.id] ?: WallpaperEditParams()
+            val pageParams = editParamsByItem[pageItem.id] ?: pageSaved
+            val pageDisplayedParams = if (pageItem.id == activeItem.id && isComparingOriginal) {
+                WallpaperEditParams()
+            } else {
+                pageParams
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(pageItem.id, containerSize) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            do {
+                                val event = awaitPointerEvent()
+                                val pressedCount = event.changes.count { it.pressed }
+                                val base = editParamsByItem[pageItem.id]
+                                    ?: savedEditConfigs[pageItem.id]
+                                    ?: WallpaperEditParams()
+                                val shouldHandle = pressedCount >= 2 || base.scale > 1.001f
+                                if (shouldHandle && containerSize.width > 0 && containerSize.height > 0) {
+                                    val zoom = event.calculateZoom()
+                                    val pan = event.calculatePan()
+                                    val centroid = event.calculateCentroid(useCurrent = true)
+                                    val newScale = (base.scale * zoom).coerceIn(1f, 3f)
+                                    val maxX = ((containerSize.width * (newScale - 1f)) / 2f).coerceAtLeast(0f)
+                                    val maxY = ((containerSize.height * (newScale - 1f)) / 2f).coerceAtLeast(0f)
+                                    val currentX = base.offsetXFraction * containerSize.width
+                                    val currentY = base.offsetYFraction * containerSize.height
+                                    val zoomOffsetX = if (zoom != 1f) {
+                                        (containerSize.width / 2f - centroid.x) * (newScale / base.scale - 1f)
+                                    } else {
+                                        0f
+                                    }
+                                    val zoomOffsetY = if (zoom != 1f) {
+                                        (containerSize.height / 2f - centroid.y) * (newScale / base.scale - 1f)
+                                    } else {
+                                        0f
+                                    }
+                                    val nextX = (currentX + pan.x + zoomOffsetX).coerceIn(-maxX, maxX)
+                                    val nextY = (currentY + pan.y + zoomOffsetY).coerceIn(-maxY, maxY)
+                                    editParamsByItem[pageItem.id] = base.copy(
+                                        scale = newScale,
+                                        offsetXFraction = nextX / containerSize.width.toFloat(),
+                                        offsetYFraction = nextY / containerSize.height.toFloat(),
+                                    )
+                                    event.changes.forEach { change ->
+                                        if (change.positionChanged()) change.consume()
+                                    }
+                                }
+                            } while (event.changes.any { it.pressed })
+                        }
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { chromeVisible = !chromeVisible },
+            ) {
+                EditedWallpaperImage(
+                    item = pageItem,
+                    editParams = pageDisplayedParams,
+                    contentDescription = pageItem.title,
+                    extraTranslationX = pageDisplayedParams.offsetXFraction * containerSize.width,
+                    extraTranslationY = pageDisplayedParams.offsetYFraction * containerSize.height,
+                )
+                WallpaperEditOverlays(editParams = pageDisplayedParams)
+            }
+        }
 
         // Floating indicator while holding Before/After compare
         AnimatedVisibility(
@@ -366,7 +461,7 @@ fun WallpaperPreviewScreen(
                         canUndo = editHistory.canUndo,
                         canRedo = editHistory.canRedo,
                         isSavingCopy = isSavingCopy,
-                        onParamsChange = { editParams = it },
+                        onParamsChange = ::updateActiveParams,
                         onDiscreteParamsChange = ::applyDiscreteEdit,
                         onSliderDragStart = { editHistory = editHistory.beginGesture(editParams) },
                         onSliderDragFinish = { editHistory = editHistory.commitGesture(editParams) },
@@ -466,13 +561,13 @@ fun WallpaperPreviewScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = item.title,
+                            text = activeItem.title,
                             style = MaterialTheme.typography.headlineMedium,
                             color = Color.White,
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "${item.style} · ${item.aspectRatio} · ${item.resolution}",
+                            text = "${activeItem.style} · ${activeItem.aspectRatio} · ${activeItem.resolution}",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White.copy(alpha = 0.82f),
                         )
@@ -483,13 +578,13 @@ fun WallpaperPreviewScreen(
                         tag = "preview_favorite_button",
                     ) {
                         Icon(
-                            imageVector = if (item.isFavorite) {
+                            imageVector = if (activeItem.isFavorite) {
                                 Icons.Filled.Favorite
                             } else {
                                 Icons.Outlined.FavoriteBorder
                             },
                             contentDescription = null,
-                            tint = if (item.isFavorite) Color(0xFFFF6B81) else Color.White,
+                            tint = if (activeItem.isFavorite) Color(0xFFFF6B81) else Color.White,
                             modifier = Modifier.size(22.dp),
                         )
                     }
@@ -585,7 +680,7 @@ fun WallpaperPreviewScreen(
 
     if (showMultiExportSheet) {
         MultiAspectExportSheet(
-            title = item.title,
+            title = activeItem.title,
             isExporting = isExportingMultiSizes,
             onExportSizes = { sizes ->
                 onExportMultipleSizes(sizes, editParams)
@@ -607,14 +702,14 @@ fun WallpaperPreviewScreen(
                     .padding(bottom = 28.dp),
             ) {
                 Text(
-                    text = item.title,
+                    text = activeItem.title,
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                val dims = if (item.width > 0 && item.height > 0) " · ${item.width}×${item.height}" else ""
+                val dims = if (activeItem.width > 0 && activeItem.height > 0) " · ${activeItem.width}×${activeItem.height}" else ""
                 Text(
-                    text = "${item.style} · ${item.aspectRatio} · ${item.resolution}$dims",
+                    text = "${activeItem.style} · ${activeItem.aspectRatio} · ${activeItem.resolution}$dims",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -631,7 +726,7 @@ fun WallpaperPreviewScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = item.prompt,
+                        text = activeItem.prompt,
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(16.dp),
@@ -987,7 +1082,7 @@ fun WallpaperPreviewScreen(
 
     if (showCollectionPicker) {
         CollectionPickerSheet(
-            item = item,
+            item = activeItem,
             collections = collections,
             onToggleInCollection = onToggleInCollection,
             onCreateCollection = onCreateCollectionWithItem,
