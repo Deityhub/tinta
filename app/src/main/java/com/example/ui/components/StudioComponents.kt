@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -867,7 +868,9 @@ fun ThemePickerSheet(
             Spacer(modifier = Modifier.height(10.dp))
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 AccentPalette.entries.forEach { palette ->
@@ -885,7 +888,7 @@ fun ThemePickerSheet(
                         shape = RoundedCornerShape(20.dp),
                         color = cardBg,
                         modifier = Modifier
-                            .weight(1f)
+                            .width(92.dp)
                             .heightIn(min = 78.dp)
                             .testTag("accent_palette_${palette.name.lowercase()}"),
                     ) {
