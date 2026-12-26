@@ -34,7 +34,9 @@ import com.example.data.CustomEditorLook
 import com.example.data.DialogStyle
 import com.example.data.ErrorContext
 import com.example.data.ExportAspectSize
+import com.example.data.ExplorePreferencesRepository
 import com.example.data.ExtractedPalette
+import com.example.data.FeaturedRotationState
 import com.example.data.WallpaperMood
 import com.example.data.LocalBackupManager
 import com.example.data.NegativePromptPreset
@@ -172,6 +174,7 @@ class PrismWallViewModel(
     private val themePreferences: ThemePreferencesRepository,
     private val aiProviderPreferences: AiProviderPreferencesRepository,
     private val autoRotatePreferences: AutoRotatePreferencesRepository,
+    private val explorePreferences: ExplorePreferencesRepository,
 ) : ViewModel() {
 
     val themeSettings: StateFlow<ThemeSettings> = themePreferences.themeSettings.stateIn(
@@ -191,6 +194,10 @@ class PrismWallViewModel(
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = AutoRotateConfig(),
     )
+
+    private val _featuredRotation = MutableStateFlow<FeaturedRotationState?>(null)
+    val featuredRotation: StateFlow<FeaturedRotationState?> = _featuredRotation.asStateFlow()
+    private var featuredRotationSaveJob: Job? = null
 
     private val _isRotatingNow = MutableStateFlow(false)
     val isRotatingNow: StateFlow<Boolean> = _isRotatingNow.asStateFlow()
@@ -295,6 +302,11 @@ class PrismWallViewModel(
     init {
         viewModelScope.launch {
             runCatching { wallpaperRepository.ensureStarterRecipes() }
+        }
+        viewModelScope.launch {
+            _featuredRotation.value = runCatching {
+                explorePreferences.getFeaturedRotation()
+            }.getOrDefault(FeaturedRotationState())
         }
         viewModelScope.launch {
             // Index real color/mood palettes for curated catalog and saved wallpapers in background
@@ -459,6 +471,39 @@ class PrismWallViewModel(
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = CuratedCatalog.starterWallpapers,
     )
+
+    /**
+     * Unfiltered Featured pool: user-generated/imported wallpapers first, followed by curated
+     * editions. Null until the first database emission so Explore can restore the persisted
+     * featured rotation without racing saved wallpapers loading.
+     */
+    val featuredCatalog: StateFlow<List<WallpaperItem>?> = wallpaperRepository.allSavedFlow.map { saved ->
+        val savedById = saved.associateBy { it.id }
+        val curatedMerged = CuratedCatalog.starterWallpapers.map { starter ->
+            val match = savedById[starter.id]
+            if (match != null) starter.copy(isFavorite = match.isFavorite) else starter
+        }
+        val userGenerated = saved.filter { it.isUserGenerated }
+        (userGenerated + curatedMerged).distinctBy { it.id }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = null,
+    )
+
+    fun updateFeaturedRotation(wallpaperId: String, elapsedMillis: Long) {
+        val state = FeaturedRotationState(
+            wallpaperId = wallpaperId,
+            elapsedMillis = elapsedMillis.coerceAtLeast(0L),
+        )
+        _featuredRotation.value = state
+        featuredRotationSaveJob?.cancel()
+        featuredRotationSaveJob = viewModelScope.launch {
+            runCatching {
+                explorePreferences.saveFeaturedRotation(state.wallpaperId ?: return@runCatching, state.elapsedMillis)
+            }
+        }
+    }
 
     val selectedCollectionItems: StateFlow<List<WallpaperItem>> = combine(
         _selectedCollectionId,
@@ -2551,6 +2596,7 @@ class PrismWallViewModel(
             themePreferences: ThemePreferencesRepository,
             aiProviderPreferences: AiProviderPreferencesRepository,
             autoRotatePreferences: AutoRotatePreferencesRepository,
+            explorePreferences: ExplorePreferencesRepository,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 PrismWallViewModel(
@@ -2562,6 +2608,7 @@ class PrismWallViewModel(
                     themePreferences = themePreferences,
                     aiProviderPreferences = aiProviderPreferences,
                     autoRotatePreferences = autoRotatePreferences,
+                    explorePreferences = explorePreferences,
                 )
             }
         }

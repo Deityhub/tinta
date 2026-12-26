@@ -33,10 +33,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,21 +52,32 @@ import androidx.compose.ui.unit.dp
 import com.example.data.ActiveWallpapersState
 import com.example.data.ColorFamily
 import com.example.data.CuratedCatalog
+import com.example.data.FeaturedRotationState
 import com.example.data.WallpaperItem
 import com.example.data.WallpaperMood
 import com.example.data.WallpaperSortOrder
 import com.example.data.WallpaperStyle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.ui.components.SearchAndSortBar
 import com.example.ui.components.TintaFilterPill
 import com.example.ui.components.WallpaperGridCard
 import com.example.ui.components.WallpaperImage
-import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
+
+private const val FeaturedRotationDurationMillis = 60_000L
+private const val FeaturedProgressPersistIntervalMillis = 5_000L
 
 @Composable
 fun ExploreScreen(
     items: List<WallpaperItem>,
     selectedFilter: WallpaperStyle,
     modifier: Modifier = Modifier,
+    featuredItems: List<WallpaperItem>? = null,
+    featuredRotation: FeaturedRotationState? = null,
+    onFeaturedRotationChange: (String, Long) -> Unit = { _, _ -> },
     selectedColorFilter: ColorFamily = ColorFamily.ALL,
     selectedMoodFilter: WallpaperMood = WallpaperMood.ALL,
     searchQuery: String,
@@ -87,18 +101,102 @@ fun ExploreScreen(
         }
         val bottomDockClearance = if (maxWidth >= 600.dp) 24.dp else 104.dp
 
-        val featuredWallpapers = remember { CuratedCatalog.starterWallpapers }
-        var spotlightIndex by remember { mutableIntStateOf(0) }
+        val featuredWallpapers = remember(featuredItems) {
+            featuredItems?.takeIf { it.isNotEmpty() } ?: CuratedCatalog.starterWallpapers
+        }
+        var spotlightId by remember { mutableStateOf<String?>(null) }
+        var spotlightElapsedMillis by remember { mutableLongStateOf(0L) }
+        var isSpotlightInitialized by remember { mutableStateOf(false) }
+        val latestOnFeaturedRotationChange = rememberUpdatedState(onFeaturedRotationChange)
+        val lifecycleOwner = LocalLifecycleOwner.current
 
-        LaunchedEffect(featuredWallpapers) {
-            if (featuredWallpapers.isNotEmpty()) {
-                while (true) {
-                    kotlinx.coroutines.delay(60.seconds)
-                    spotlightIndex = (spotlightIndex + 1) % featuredWallpapers.size
+        // Restore the persisted featured wallpaper and its elapsed rotation progress once
+        // both saved wallpapers and the DataStore-backed rotation state are available.
+        LaunchedEffect(featuredItems, featuredWallpapers, featuredRotation) {
+            val loadedItems = featuredItems ?: return@LaunchedEffect
+            val loadedRotation = featuredRotation ?: return@LaunchedEffect
+            val validIds = featuredWallpapers.map { it.id }
+            if (loadedItems.isEmpty() || validIds.isEmpty()) return@LaunchedEffect
+            if (!isSpotlightInitialized) {
+                val persistedId = loadedRotation.wallpaperId
+                if (persistedId != null && persistedId in validIds) {
+                    spotlightId = persistedId
+                    spotlightElapsedMillis = loadedRotation.elapsedMillis
+                        .coerceIn(0L, FeaturedRotationDurationMillis - 1L)
+                } else {
+                    val fallbackId = validIds.first()
+                    spotlightId = fallbackId
+                    spotlightElapsedMillis = 0L
+                    latestOnFeaturedRotationChange.value(fallbackId, 0L)
+                }
+                isSpotlightInitialized = true
+            } else if (spotlightId == null || spotlightId !in validIds) {
+                val fallbackId = validIds.first()
+                spotlightId = fallbackId
+                spotlightElapsedMillis = 0L
+                latestOnFeaturedRotationChange.value(fallbackId, 0L)
+            }
+        }
+
+        val latestSpotlightId = rememberUpdatedState(spotlightId)
+        val latestSpotlightElapsedMillis = rememberUpdatedState(spotlightElapsedMillis)
+        val latestSpotlightInitialized = rememberUpdatedState(isSpotlightInitialized)
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE) {
+                    val activeId = latestSpotlightId.value
+                    if (latestSpotlightInitialized.value && activeId != null) {
+                        latestOnFeaturedRotationChange.value(
+                            activeId,
+                            latestSpotlightElapsedMillis.value,
+                        )
+                    }
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+                val activeId = latestSpotlightId.value
+                if (latestSpotlightInitialized.value && activeId != null) {
+                    latestOnFeaturedRotationChange.value(
+                        activeId,
+                        latestSpotlightElapsedMillis.value,
+                    )
                 }
             }
         }
-        val spotlight = featuredWallpapers.getOrNull(spotlightIndex)
+
+        LaunchedEffect(isSpotlightInitialized, spotlightId, featuredWallpapers) {
+            val activeId = spotlightId
+            if (!isSpotlightInitialized || activeId == null) return@LaunchedEffect
+            val rotationIds = featuredWallpapers.map { it.id }
+            if (rotationIds.isEmpty() || activeId !in rotationIds) return@LaunchedEffect
+            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                var persistedAtMillis = spotlightElapsedMillis
+                while (true) {
+                    delay(1_000L)
+                    val currentId = spotlightId ?: break
+                    if (currentId !in rotationIds) break
+                    val nextElapsed = spotlightElapsedMillis + 1_000L
+                    if (nextElapsed >= FeaturedRotationDurationMillis) {
+                        val currentIndex = rotationIds.indexOf(currentId).coerceAtLeast(0)
+                        val nextId = rotationIds[(currentIndex + 1) % rotationIds.size]
+                        spotlightId = nextId
+                        spotlightElapsedMillis = 0L
+                        latestOnFeaturedRotationChange.value(nextId, 0L)
+                        break
+                    }
+                    spotlightElapsedMillis = nextElapsed
+                    if (nextElapsed - persistedAtMillis >= FeaturedProgressPersistIntervalMillis) {
+                        persistedAtMillis = nextElapsed
+                        latestOnFeaturedRotationChange.value(currentId, nextElapsed)
+                    }
+                }
+            }
+        }
+
+        val spotlight = featuredWallpapers.firstOrNull { it.id == spotlightId }
+            ?: featuredWallpapers.firstOrNull()
             ?: CuratedCatalog.starterWallpapers.first()
 
     LazyVerticalGrid(
