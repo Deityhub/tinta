@@ -12,13 +12,18 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.ai.ImageGenerationResult
+import com.example.ai.PromptEnhanceResult
 import com.example.ai.WallpaperAiRepository
+import com.example.data.AiProviderConfig
 import com.example.data.AiProviderPreferencesRepository
 import com.example.data.AppliedWallpaperEntity
 import com.example.data.AutoRotateConfig
 import com.example.data.AutoRotatePreferencesRepository
 import com.example.data.AutoRotateSource
 import com.example.data.CuratedCatalog
+import com.example.data.DAILY_FRESH_KEEP_LATEST
+import com.example.data.DailyFreshPlan
+import com.example.data.DailyFreshPromptPlanner
 import com.example.data.PrismWallDatabase
 import com.example.data.WallpaperAspect
 import com.example.data.WallpaperDeviceHelper
@@ -27,6 +32,7 @@ import com.example.data.WallpaperItem
 import com.example.data.WallpaperRepository
 import com.example.data.WallpaperResolution
 import com.example.data.WallpaperStyle
+import com.example.data.WallpaperTarget
 import com.example.data.toDomain
 import com.example.data.toParams
 import kotlinx.coroutines.flow.first
@@ -208,6 +214,47 @@ object WallpaperRotationScheduler {
     }
 }
 
+private suspend fun refineDailyFreshPrompt(
+    aiRepo: WallpaperAiRepository,
+    aiConfig: AiProviderConfig,
+    plan: DailyFreshPlan,
+): String {
+    val fallback = plan.prompt
+    if (!aiConfig.hasKeyFor(aiConfig.resolvedPromptProvider)) return fallback
+    return runCatching {
+        when (val result = aiRepo.enhancePrompt(aiConfig, draft = plan.prompt, style = plan.style)) {
+            is PromptEnhanceResult.Success -> result.enhancedPrompt
+                .trim()
+                .takeIf { it.isNotEmpty() && it.length <= 700 }
+                ?: fallback
+            is PromptEnhanceResult.Error -> fallback
+        }
+    }.getOrDefault(fallback)
+}
+
+private fun activeWallpaperIds(
+    entries: List<AppliedWallpaperEntity>,
+    config: AutoRotateConfig,
+    freshId: String,
+): Set<String> {
+    val homeTargets = setOf(
+        WallpaperTarget.HOME.name,
+        WallpaperTarget.BOTH.name,
+        WallpaperTarget.PAIRED.name,
+    )
+    val lockTargets = setOf(
+        WallpaperTarget.LOCK.name,
+        WallpaperTarget.BOTH.name,
+        WallpaperTarget.PAIRED.name,
+    )
+    return buildSet {
+        add(freshId)
+        config.lastRotatedWallpaperId?.takeIf { it.isNotBlank() }?.let(::add)
+        entries.firstOrNull { it.target in homeTargets }?.wallpaperId?.let(::add)
+        entries.firstOrNull { it.target in lockTargets }?.wallpaperId?.let(::add)
+    }
+}
+
 private suspend fun resolvePool(
     source: AutoRotateSource,
     collectionId: String?,
@@ -270,9 +317,16 @@ private suspend fun performWallpaperRotation(
             customEditorLookDao = db.customEditorLookDao(),
             deviceHelper = deviceHelper,
         )
-        val promptToUse = config.dailyFreshPrompt.trim().ifBlank {
-            CuratedCatalog.inspirationPrompts.random()
-        }
+        val plannerHistory = runCatching { prefsRepo.getDailyFreshHistory() }.getOrDefault(emptyList())
+        val plan = DailyFreshPromptPlanner.plan(
+            style = config.dailyFreshStyle,
+            history = plannerHistory,
+        )
+        val promptToUse = refineDailyFreshPrompt(
+            aiRepo = aiRepo,
+            aiConfig = aiConfig,
+            plan = plan,
+        )
         val genResult = aiRepo.generateWallpaper(
             config = aiConfig,
             userPrompt = promptToUse,
@@ -288,8 +342,11 @@ private suspend fun performWallpaperRotation(
                 style = config.dailyFreshStyle,
                 aspect = WallpaperAspect.PORTRAIT_9_16,
                 resolution = WallpaperResolution.RES_2K,
-                titleOverride = "Daily Fresh · ${config.dailyFreshStyle.displayName}",
+                isDailyFresh = true,
             )
+            runCatching {
+                prefsRepo.recordDailyFreshPlan(plan.copy(prompt = promptToUse))
+            }
             val applyFresh = deviceHelper.setDeviceWallpaper(savedFresh, config.target, WallpaperEditParams())
             if (applyFresh.isSuccess) {
                 runCatching {
@@ -310,6 +367,17 @@ private suspend fun performWallpaperRotation(
                         ),
                     )
                     prefsRepo.recordRotation(savedFresh, generatedDailyFresh = true)
+                    if (config.dailyFreshAutoCleanEnabled) {
+                        val activeIds = activeWallpaperIds(
+                            entries = appliedDao.getAllSnapshot(),
+                            config = config,
+                            freshId = savedFresh.id,
+                        )
+                        wallpaperRepo.pruneDailyFreshWallpapers(
+                            keepLatest = DAILY_FRESH_KEEP_LATEST,
+                            protectedIds = activeIds,
+                        )
+                    }
                     TintaWidgetProvider.refreshAllWidgets(context)
                 }
                 return kotlin.Result.success(savedFresh)

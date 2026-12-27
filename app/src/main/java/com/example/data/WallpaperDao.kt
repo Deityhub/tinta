@@ -17,6 +17,9 @@ interface WallpaperDao {
     @Query("SELECT * FROM wallpapers WHERE isUserGenerated = 1 ORDER BY createdAt DESC")
     fun observeGenerated(): Flow<List<WallpaperEntity>>
 
+    @Query("SELECT * FROM wallpapers WHERE isDailyFresh = 1 ORDER BY createdAt DESC")
+    suspend fun getDailyFreshSnapshot(): List<WallpaperEntity>
+
     @Query("SELECT * FROM wallpapers ORDER BY createdAt DESC")
     suspend fun getAllSnapshot(): List<WallpaperEntity>
 

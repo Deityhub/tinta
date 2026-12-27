@@ -35,8 +35,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -49,13 +47,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.AutoRotateConfig
 import com.example.data.AutoRotateSource
 import com.example.data.CollectionSummary
-import com.example.data.PromptRecipe
+import com.example.data.DAILY_FRESH_KEEP_LATEST
 import com.example.data.SolarLatitudeBand
 import com.example.data.SolarScheduleHelper
 import com.example.data.WallpaperStyle
@@ -70,7 +67,6 @@ private val NightStartHours = listOf(18, 19, 20, 21)
 fun AutoRotateSettingsSheet(
     currentConfig: AutoRotateConfig,
     collections: List<CollectionSummary>,
-    recipes: List<PromptRecipe>,
     isRotatingNow: Boolean,
     onSaveConfig: (AutoRotateConfig) -> Unit,
     onRotateNow: (AutoRotateConfig) -> Unit,
@@ -112,10 +108,12 @@ fun AutoRotateSettingsSheet(
     }
 
     var dailyFreshEnabled by remember(currentConfig) { mutableStateOf(currentConfig.dailyFreshEnabled) }
-    var dailyFreshPrompt by remember(currentConfig) { mutableStateOf(currentConfig.dailyFreshPrompt) }
     var dailyFreshStyle by remember(currentConfig) { mutableStateOf(currentConfig.dailyFreshStyle) }
     var dailyFreshRequireWifiCharging by remember(currentConfig) {
         mutableStateOf(currentConfig.dailyFreshRequireWifiCharging)
+    }
+    var dailyFreshAutoCleanEnabled by remember(currentConfig) {
+        mutableStateOf(currentConfig.dailyFreshAutoCleanEnabled)
     }
 
     val solarTimes = remember(solarBand) {
@@ -145,9 +143,9 @@ fun AutoRotateSettingsSheet(
         rotateOnUnlock = rotateOnUnlock,
         skippedWallpaperIds = currentConfig.skippedWallpaperIds,
         dailyFreshEnabled = dailyFreshEnabled,
-        dailyFreshPrompt = dailyFreshPrompt,
         dailyFreshStyle = dailyFreshStyle,
         dailyFreshRequireWifiCharging = dailyFreshRequireWifiCharging,
+        dailyFreshAutoCleanEnabled = dailyFreshAutoCleanEnabled,
         dailyFreshLastGeneratedAt = currentConfig.dailyFreshLastGeneratedAt,
         lastRotatedAt = currentConfig.lastRotatedAt,
         lastRotatedTitle = currentConfig.lastRotatedTitle,
@@ -396,48 +394,15 @@ fun AutoRotateSettingsSheet(
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
-                            text = "DAILY FRESH RECIPE",
+                            text = "DAILY FRESH STYLE",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        if (recipes.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                recipes.forEach { recipe ->
-                                    TintaFilterPill(
-                                        selected = dailyFreshPrompt.trim() == recipe.promptText.trim(),
-                                        label = recipe.name,
-                                        onClick = {
-                                            dailyFreshPrompt = recipe.promptText
-                                            dailyFreshStyle = recipe.style
-                                        },
-                                        modifier = Modifier.testTag("daily_fresh_recipe_${recipe.id}"),
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
-                        }
-                        OutlinedTextField(
-                            value = dailyFreshPrompt,
-                            onValueChange = { dailyFreshPrompt = it },
-                            label = { Text("Daily theme or custom prompt") },
-                            placeholder = { Text("Leave blank for surprise daily curated ideas") },
-                            minLines = 2,
-                            maxLines = 3,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                unfocusedBorderColor = Color.Transparent,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("daily_fresh_prompt_input"),
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "A fresh prompt is planned automatically for each run in this style.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(
@@ -454,6 +419,34 @@ fun AutoRotateSettingsSheet(
                                 )
                             }
                         }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { dailyFreshAutoCleanEnabled = !dailyFreshAutoCleanEnabled }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Auto-clean old Daily Fresh", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "Keep latest $DAILY_FRESH_KEEP_LATEST · favorites stay forever",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = dailyFreshAutoCleanEnabled,
+                                onCheckedChange = { dailyFreshAutoCleanEnabled = it },
+                                modifier = Modifier.testTag("daily_fresh_auto_clean_switch"),
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Favorite a Daily Fresh wallpaper to keep it permanently. Currently applied and collection wallpapers are also protected.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(
                             modifier = Modifier

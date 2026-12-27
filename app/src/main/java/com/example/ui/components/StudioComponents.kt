@@ -712,8 +712,15 @@ fun WallpaperGridCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(modifier = Modifier.height(1.dp))
+                val subtitle = buildString {
+                    append(item.style)
+                    if (item.isDailyFresh) {
+                        append(" · Daily Fresh")
+                        if (item.isFavorite) append(" · Kept")
+                    }
+                }
                 Text(
-                    text = item.style,
+                    text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.80f),
                     maxLines = 1,

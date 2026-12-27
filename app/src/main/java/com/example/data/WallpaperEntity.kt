@@ -1,5 +1,6 @@
 package com.example.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -14,6 +15,8 @@ data class WallpaperEntity(
     val localPath: String? = null,
     val isFavorite: Boolean = false,
     val isUserGenerated: Boolean = false,
+    @ColumnInfo(defaultValue = "0")
+    val isDailyFresh: Boolean = false,
     val width: Int = 0,
     val height: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
@@ -30,6 +33,7 @@ fun WallpaperEntity.toDomain(): WallpaperItem = WallpaperItem(
     drawableRes = if (localPath == null) CuratedCatalog.drawableResForId(id) else null,
     isFavorite = isFavorite,
     isUserGenerated = isUserGenerated,
+    isDailyFresh = isDailyFresh,
     width = width,
     height = height,
     createdAt = createdAt,
@@ -45,6 +49,7 @@ fun WallpaperItem.toEntity(favoriteOverride: Boolean = isFavorite): WallpaperEnt
     localPath = localPath,
     isFavorite = favoriteOverride,
     isUserGenerated = isUserGenerated,
+    isDailyFresh = isDailyFresh,
     width = width,
     height = height,
     createdAt = createdAt,
