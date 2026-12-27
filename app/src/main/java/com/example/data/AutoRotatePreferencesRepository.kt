@@ -13,6 +13,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Calendar
 
 private val Context.autoRotateDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -50,9 +52,9 @@ data class AutoRotateConfig(
     val rotateOnUnlock: Boolean = false,
     val skippedWallpaperIds: Set<String> = emptySet(),
     val dailyFreshEnabled: Boolean = false,
-    val dailyFreshPrompt: String = "",
     val dailyFreshStyle: WallpaperStyle = WallpaperStyle.ABSTRACT_3D,
     val dailyFreshRequireWifiCharging: Boolean = true,
+    val dailyFreshAutoCleanEnabled: Boolean = true,
     val dailyFreshLastGeneratedAt: Long = 0L,
     val lastRotatedAt: Long = 0L,
     val lastRotatedTitle: String? = null,
@@ -112,10 +114,12 @@ class AutoRotatePreferencesRepository(private val context: Context) {
     private val rotateOnUnlockKey = booleanPreferencesKey("rotate_on_unlock")
     private val skippedIdsKey = stringSetPreferencesKey("skipped_wallpaper_ids")
     private val dailyFreshEnabledKey = booleanPreferencesKey("daily_fresh_enabled")
-    private val dailyFreshPromptKey = stringPreferencesKey("daily_fresh_prompt")
+    private val legacyDailyFreshPromptKey = stringPreferencesKey("daily_fresh_prompt")
     private val dailyFreshStyleKey = stringPreferencesKey("daily_fresh_style")
     private val dailyFreshWifiChargingKey = booleanPreferencesKey("daily_fresh_wifi_charging")
+    private val dailyFreshAutoCleanKey = booleanPreferencesKey("daily_fresh_auto_clean")
     private val dailyFreshLastGenAtKey = longPreferencesKey("daily_fresh_last_gen_at")
+    private val dailyFreshHistoryKey = stringPreferencesKey("daily_fresh_history")
     private val lastRotatedAtKey = longPreferencesKey("last_rotated_at")
     private val lastRotatedTitleKey = stringPreferencesKey("last_rotated_title")
     private val lastRotatedWallpaperIdKey = stringPreferencesKey("last_rotated_wallpaper_id")
@@ -159,9 +163,9 @@ class AutoRotatePreferencesRepository(private val context: Context) {
             rotateOnUnlock = prefs[rotateOnUnlockKey] ?: false,
             skippedWallpaperIds = prefs[skippedIdsKey].orEmpty(),
             dailyFreshEnabled = prefs[dailyFreshEnabledKey] ?: false,
-            dailyFreshPrompt = prefs[dailyFreshPromptKey].orEmpty(),
             dailyFreshStyle = dailyStyle,
             dailyFreshRequireWifiCharging = prefs[dailyFreshWifiChargingKey] ?: true,
+            dailyFreshAutoCleanEnabled = prefs[dailyFreshAutoCleanKey] ?: true,
             dailyFreshLastGeneratedAt = prefs[dailyFreshLastGenAtKey] ?: 0L,
             lastRotatedAt = prefs[lastRotatedAtKey] ?: 0L,
             lastRotatedTitle = prefs[lastRotatedTitleKey]?.takeIf { it.isNotBlank() },
@@ -195,9 +199,10 @@ class AutoRotatePreferencesRepository(private val context: Context) {
             prefs[rotateOnUnlockKey] = config.rotateOnUnlock
             prefs[skippedIdsKey] = config.skippedWallpaperIds
             prefs[dailyFreshEnabledKey] = config.dailyFreshEnabled
-            prefs[dailyFreshPromptKey] = config.dailyFreshPrompt.trim()
+            prefs.remove(legacyDailyFreshPromptKey)
             prefs[dailyFreshStyleKey] = config.dailyFreshStyle.name
             prefs[dailyFreshWifiChargingKey] = config.dailyFreshRequireWifiCharging
+            prefs[dailyFreshAutoCleanKey] = config.dailyFreshAutoCleanEnabled
         }
     }
 
@@ -213,6 +218,70 @@ class AutoRotatePreferencesRepository(private val context: Context) {
         context.autoRotateDataStore.edit { prefs ->
             prefs.remove(skippedIdsKey)
         }
+    }
+
+    suspend fun getDailyFreshHistory(): List<DailyFreshPlan> {
+        val prefs = context.autoRotateDataStore.data.first()
+        return parseDailyFreshHistory(prefs[dailyFreshHistoryKey])
+    }
+
+    suspend fun recordDailyFreshPlan(plan: DailyFreshPlan, generatedAt: Long = System.currentTimeMillis()) {
+        context.autoRotateDataStore.edit { prefs ->
+            val current = parseDailyFreshHistory(prefs[dailyFreshHistoryKey])
+            val recorded = plan.copy(generatedAt = generatedAt)
+            val updated = (listOf(recorded) + current)
+                .distinctBy { it.fingerprint }
+                .take(DAILY_FRESH_HISTORY_LIMIT)
+            prefs[dailyFreshHistoryKey] = serializeDailyFreshHistory(updated)
+        }
+    }
+
+    private fun parseDailyFreshHistory(raw: String?): List<DailyFreshPlan> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (index in 0 until array.length()) {
+                    val obj = array.optJSONObject(index) ?: continue
+                    val style = runCatching {
+                        WallpaperStyle.valueOf(obj.optString("style"))
+                    }.getOrNull() ?: continue
+                    val subject = obj.optString("subject").takeIf { it.isNotBlank() } ?: continue
+                    val palette = obj.optString("palette").takeIf { it.isNotBlank() } ?: continue
+                    val lighting = obj.optString("lighting").takeIf { it.isNotBlank() } ?: continue
+                    val composition = obj.optString("composition").takeIf { it.isNotBlank() } ?: continue
+                    val prompt = obj.optString("prompt").takeIf { it.isNotBlank() } ?: continue
+                    add(
+                        DailyFreshPlan(
+                            style = style,
+                            subject = subject,
+                            palette = palette,
+                            lighting = lighting,
+                            composition = composition,
+                            prompt = prompt,
+                            generatedAt = obj.optLong("generatedAt", 0L),
+                        ),
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun serializeDailyFreshHistory(history: List<DailyFreshPlan>): String {
+        val array = JSONArray()
+        history.forEach { plan ->
+            array.put(
+                JSONObject()
+                    .put("style", plan.style.name)
+                    .put("subject", plan.subject)
+                    .put("palette", plan.palette)
+                    .put("lighting", plan.lighting)
+                    .put("composition", plan.composition)
+                    .put("prompt", plan.prompt)
+                    .put("generatedAt", plan.generatedAt),
+            )
+        }
+        return array.toString()
     }
 
     suspend fun recordRotation(wallpaper: WallpaperItem, generatedDailyFresh: Boolean = false) {
