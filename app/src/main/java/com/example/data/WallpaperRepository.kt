@@ -74,6 +74,7 @@ class WallpaperRepository(
         aspect: WallpaperAspect,
         resolution: WallpaperResolution,
         titleOverride: String? = null,
+        isDailyFresh: Boolean = false,
     ): WallpaperItem {
         val id = "gen_${UUID.randomUUID().toString().take(12)}"
         val file = deviceHelper.saveInternalBitmap(id, bitmap)
@@ -88,6 +89,7 @@ class WallpaperRepository(
             localPath = file.absolutePath,
             isFavorite = false,
             isUserGenerated = true,
+            isDailyFresh = isDailyFresh,
             width = bitmap.width,
             height = bitmap.height,
             createdAt = System.currentTimeMillis(),
@@ -383,6 +385,28 @@ class WallpaperRepository(
         val toDelete = dao.getAllSnapshot().filter { it.isUserGenerated && !it.isFavorite }
         toDelete.forEach { entity ->
             dao.deleteById(entity.id)
+            deviceHelper.deleteInternalFile(entity.localPath)
+        }
+        return toDelete.size
+    }
+
+    suspend fun pruneDailyFreshWallpapers(
+        keepLatest: Int = DAILY_FRESH_KEEP_LATEST,
+        protectedIds: Set<String> = emptySet(),
+    ): Int {
+        val dailyFresh = dao.getDailyFreshSnapshot()
+        val keptByCount = dailyFresh.take(keepLatest.coerceAtLeast(0)).map { it.id }.toSet()
+        val keptInCollections = collectionDao.getAllCrossRefsSnapshot().map { it.wallpaperId }.toSet()
+        val toDelete = dailyFresh.filterNot { entity ->
+            entity.isFavorite ||
+                entity.id in keptByCount ||
+                entity.id in protectedIds ||
+                entity.id in keptInCollections
+        }
+        toDelete.forEach { entity ->
+            dao.deleteById(entity.id)
+            appliedDao.deleteForWallpaper(entity.id)
+            editConfigDao.deleteById(entity.id)
             deviceHelper.deleteInternalFile(entity.localPath)
         }
         return toDelete.size

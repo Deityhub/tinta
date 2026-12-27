@@ -248,6 +248,7 @@ data class WallpaperItem(
     @DrawableRes val drawableRes: Int? = null,
     val isFavorite: Boolean = false,
     val isUserGenerated: Boolean = false,
+    val isDailyFresh: Boolean = false,
     val width: Int = 0,
     val height: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),

@@ -708,7 +708,6 @@ private fun TintaApp(
         AutoRotateSettingsSheet(
             currentConfig = autoRotateConfig,
             collections = collections,
-            recipes = promptRecipes,
             isRotatingNow = isRotatingNow,
             onSaveConfig = viewModel::saveAutoRotateConfig,
             onRotateNow = viewModel::rotateWallpaperNow,

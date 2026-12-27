@@ -52,6 +52,7 @@ object LocalBackupManager {
                                     put("resolution", w.resolution)
                                     put("isFavorite", w.isFavorite)
                                     put("isUserGenerated", w.isUserGenerated)
+                                    put("isDailyFresh", w.isDailyFresh)
                                     put("width", w.width)
                                     put("height", w.height)
                                     put("createdAt", w.createdAt)
@@ -205,6 +206,7 @@ object LocalBackupManager {
                         localPath = localPath,
                         isFavorite = obj.optBoolean("isFavorite", false),
                         isUserGenerated = obj.optBoolean("isUserGenerated", localPath != null),
+                        isDailyFresh = obj.optBoolean("isDailyFresh", false),
                         width = obj.optInt("width", 0),
                         height = obj.optInt("height", 0),
                         createdAt = obj.optLong("createdAt", System.currentTimeMillis()),

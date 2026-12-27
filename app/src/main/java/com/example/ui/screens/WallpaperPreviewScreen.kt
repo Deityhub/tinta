@@ -715,6 +715,32 @@ fun WallpaperPreviewScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
+                if (activeItem.isDailyFresh) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = if (activeItem.isFavorite) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                    ) {
+                        Text(
+                            text = if (activeItem.isFavorite) {
+                                "Daily Fresh · Kept forever"
+                            } else {
+                                "Daily Fresh · Favorite to keep"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (activeItem.isFavorite) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     text = "PROMPT",
