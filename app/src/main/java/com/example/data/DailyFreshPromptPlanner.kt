@@ -24,7 +24,7 @@ private fun String.normalizedKey(): String =
     trim().lowercase().replace(Regex("\\s+"), " ")
 
 /**
- * Builds a style-specific Daily Fresh concept before any prompt or image is generated.
+ * Builds a style-specific AI Rotation concept before any prompt or image is generated.
  * The concept is recorded after a successful generation so future runs can avoid repeating it.
  */
 object DailyFreshPromptPlanner {

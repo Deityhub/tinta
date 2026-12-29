@@ -715,7 +715,7 @@ fun WallpaperGridCard(
                 val subtitle = buildString {
                     append(item.style)
                     if (item.isDailyFresh) {
-                        append(" · Daily Fresh")
+                        append(" · AI Rotation")
                         if (item.isFavorite) append(" · Kept")
                     }
                 }

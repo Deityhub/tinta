@@ -53,9 +53,16 @@ data class AutoRotateConfig(
     val skippedWallpaperIds: Set<String> = emptySet(),
     val dailyFreshEnabled: Boolean = false,
     val dailyFreshStyle: WallpaperStyle = WallpaperStyle.ABSTRACT_3D,
-    val dailyFreshRequireWifiCharging: Boolean = true,
     val dailyFreshAutoCleanEnabled: Boolean = true,
     val dailyFreshLastGeneratedAt: Long = 0L,
+    val aiRotationWifiOnly: Boolean = true,
+    val aiRotationRequireCharging: Boolean = true,
+    val aiRotationRequireBatteryNotLow: Boolean = true,
+    val aiRotationStylePlaylistEnabled: Boolean = false,
+    val aiRotationStylePlaylist: List<WallpaperStyle> = listOf(WallpaperStyle.ABSTRACT_3D),
+    val lastRotationAttemptAt: Long = 0L,
+    val lastRotationSucceeded: Boolean? = null,
+    val lastRotationMessage: String? = null,
     val lastRotatedAt: Long = 0L,
     val lastRotatedTitle: String? = null,
     val lastRotatedWallpaperId: String? = null,
@@ -120,6 +127,14 @@ class AutoRotatePreferencesRepository(private val context: Context) {
     private val dailyFreshAutoCleanKey = booleanPreferencesKey("daily_fresh_auto_clean")
     private val dailyFreshLastGenAtKey = longPreferencesKey("daily_fresh_last_gen_at")
     private val dailyFreshHistoryKey = stringPreferencesKey("daily_fresh_history")
+    private val aiRotationWifiOnlyKey = booleanPreferencesKey("ai_rotation_wifi_only")
+    private val aiRotationRequireChargingKey = booleanPreferencesKey("ai_rotation_require_charging")
+    private val aiRotationRequireBatteryNotLowKey = booleanPreferencesKey("ai_rotation_require_battery_not_low")
+    private val aiRotationStylePlaylistEnabledKey = booleanPreferencesKey("ai_rotation_style_playlist_enabled")
+    private val aiRotationStylePlaylistKey = stringPreferencesKey("ai_rotation_style_playlist")
+    private val lastRotationAttemptAtKey = longPreferencesKey("last_rotation_attempt_at")
+    private val lastRotationSucceededKey = booleanPreferencesKey("last_rotation_succeeded")
+    private val lastRotationMessageKey = stringPreferencesKey("last_rotation_message")
     private val lastRotatedAtKey = longPreferencesKey("last_rotated_at")
     private val lastRotatedTitleKey = stringPreferencesKey("last_rotated_title")
     private val lastRotatedWallpaperIdKey = stringPreferencesKey("last_rotated_wallpaper_id")
@@ -139,6 +154,10 @@ class AutoRotatePreferencesRepository(private val context: Context) {
         val solarBand = runCatching {
             SolarLatitudeBand.valueOf(prefs[solarBandKey] ?: SolarLatitudeBand.TEMPERATE_NORTH.name)
         }.getOrDefault(SolarLatitudeBand.TEMPERATE_NORTH)
+
+        val legacyWifiCharging = prefs[dailyFreshWifiChargingKey]
+        val aiStylePlaylist = parseAiStylePlaylist(prefs[aiRotationStylePlaylistKey])
+            .ifEmpty { listOf(dailyStyle) }
 
         AutoRotateConfig(
             enabled = prefs[enabledKey] ?: false,
@@ -164,9 +183,16 @@ class AutoRotatePreferencesRepository(private val context: Context) {
             skippedWallpaperIds = prefs[skippedIdsKey].orEmpty(),
             dailyFreshEnabled = prefs[dailyFreshEnabledKey] ?: false,
             dailyFreshStyle = dailyStyle,
-            dailyFreshRequireWifiCharging = prefs[dailyFreshWifiChargingKey] ?: true,
             dailyFreshAutoCleanEnabled = prefs[dailyFreshAutoCleanKey] ?: true,
             dailyFreshLastGeneratedAt = prefs[dailyFreshLastGenAtKey] ?: 0L,
+            aiRotationWifiOnly = prefs[aiRotationWifiOnlyKey] ?: legacyWifiCharging ?: true,
+            aiRotationRequireCharging = prefs[aiRotationRequireChargingKey] ?: legacyWifiCharging ?: true,
+            aiRotationRequireBatteryNotLow = prefs[aiRotationRequireBatteryNotLowKey] ?: true,
+            aiRotationStylePlaylistEnabled = prefs[aiRotationStylePlaylistEnabledKey] ?: false,
+            aiRotationStylePlaylist = aiStylePlaylist,
+            lastRotationAttemptAt = prefs[lastRotationAttemptAtKey] ?: 0L,
+            lastRotationSucceeded = prefs[lastRotationSucceededKey],
+            lastRotationMessage = prefs[lastRotationMessageKey]?.takeIf { it.isNotBlank() },
             lastRotatedAt = prefs[lastRotatedAtKey] ?: 0L,
             lastRotatedTitle = prefs[lastRotatedTitleKey]?.takeIf { it.isNotBlank() },
             lastRotatedWallpaperId = prefs[lastRotatedWallpaperIdKey]?.takeIf { it.isNotBlank() },
@@ -201,9 +227,29 @@ class AutoRotatePreferencesRepository(private val context: Context) {
             prefs[dailyFreshEnabledKey] = config.dailyFreshEnabled
             prefs.remove(legacyDailyFreshPromptKey)
             prefs[dailyFreshStyleKey] = config.dailyFreshStyle.name
-            prefs[dailyFreshWifiChargingKey] = config.dailyFreshRequireWifiCharging
+            prefs.remove(dailyFreshWifiChargingKey)
+            prefs[aiRotationWifiOnlyKey] = config.aiRotationWifiOnly
+            prefs[aiRotationRequireChargingKey] = config.aiRotationRequireCharging
+            prefs[aiRotationRequireBatteryNotLowKey] = config.aiRotationRequireBatteryNotLow
+            prefs[aiRotationStylePlaylistEnabledKey] = config.aiRotationStylePlaylistEnabled
+            prefs[aiRotationStylePlaylistKey] = config.aiRotationStylePlaylist
+                .filter { it != WallpaperStyle.ALL }
+                .distinct()
+                .sortedBy { it.ordinal }
+                .joinToString(",") { it.name }
             prefs[dailyFreshAutoCleanKey] = config.dailyFreshAutoCleanEnabled
         }
+    }
+
+    private fun parseAiStylePlaylist(raw: String?): List<WallpaperStyle> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(',')
+            .mapNotNull { token ->
+                runCatching { WallpaperStyle.valueOf(token.trim()) }.getOrNull()
+            }
+            .filter { it != WallpaperStyle.ALL }
+            .distinct()
+            .sortedBy { it.ordinal }
     }
 
     suspend fun addSkippedWallpaper(wallpaperId: String) {
@@ -282,6 +328,18 @@ class AutoRotatePreferencesRepository(private val context: Context) {
             )
         }
         return array.toString()
+    }
+
+    suspend fun recordRotationAttempt(
+        success: Boolean,
+        message: String,
+        attemptedAt: Long = System.currentTimeMillis(),
+    ) {
+        context.autoRotateDataStore.edit { prefs ->
+            prefs[lastRotationAttemptAtKey] = attemptedAt
+            prefs[lastRotationSucceededKey] = success
+            prefs[lastRotationMessageKey] = message.trim().take(240)
+        }
     }
 
     suspend fun recordRotation(wallpaper: WallpaperItem, generatedDailyFresh: Boolean = false) {

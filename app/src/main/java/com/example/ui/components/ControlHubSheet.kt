@@ -154,9 +154,22 @@ fun TintaControlHubSheet(
                         )
                         val statusText = when {
                             autoRotateConfig.enabled && autoRotateConfig.dayNightEnabled ->
-                                "Day ${autoRotateConfig.dayStartHour}:00 · Night ${autoRotateConfig.nightStartHour}:00"
+                                if (autoRotateConfig.dailyFreshEnabled) {
+                                    "AI · Day ${autoRotateConfig.dayStartHour}:00 · Night ${autoRotateConfig.nightStartHour}:00"
+                                } else {
+                                    "Day ${autoRotateConfig.dayStartHour}:00 · Night ${autoRotateConfig.nightStartHour}:00"
+                                }
                             autoRotateConfig.enabled ->
-                                "Every ${autoRotateConfig.intervalHours}h · ${autoRotateConfig.source.label}"
+                                if (autoRotateConfig.dailyFreshEnabled) {
+                                    val styleSummary = if (autoRotateConfig.aiRotationStylePlaylistEnabled) {
+                                        "Playlist (${autoRotateConfig.aiRotationStylePlaylist.size} styles)"
+                                    } else {
+                                        autoRotateConfig.dailyFreshStyle.displayName
+                                    }
+                                    "Every ${autoRotateConfig.intervalHours}h · AI · $styleSummary"
+                                } else {
+                                    "Every ${autoRotateConfig.intervalHours}h · ${autoRotateConfig.source.label}"
+                                }
                             else -> "Paused · Tap to schedule"
                         }
                         Text(

@@ -42,12 +42,15 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.BookmarkRemove
 import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -61,6 +64,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -131,6 +135,10 @@ fun FavoritesScreen(
     onCreateCollection: (String) -> Unit,
     onRenameCollection: (String, String) -> Unit,
     onDeleteCollection: (String) -> Unit,
+    isCollectionPackBusy: Boolean = false,
+    onExportCollectionPack: (String, Uri) -> Unit = { _, _ -> },
+    onShareCollectionPack: (String) -> Unit = {},
+    onImportCollectionPack: (Uri) -> Unit = {},
     onOpenPreview: (WallpaperItem, List<WallpaperItem>) -> Unit,
     onToggleFavorite: (WallpaperItem) -> Unit,
     onDeleteWallpaper: (WallpaperItem) -> Unit,
@@ -152,6 +160,30 @@ fun FavoritesScreen(
         contract = ActivityResultContracts.PickVisualMedia(),
         onResult = { uri -> if (uri != null) onImportPhoto(uri) },
     )
+
+    var pendingExportCollectionId by remember { mutableStateOf<String?>(null) }
+
+    val exportPackLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip"),
+        onResult = { uri ->
+            val collectionId = pendingExportCollectionId
+            pendingExportCollectionId = null
+            if (uri != null && collectionId != null) {
+                onExportCollectionPack(collectionId, uri)
+            }
+        },
+    )
+
+    val importPackLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri -> if (uri != null) onImportCollectionPack(uri) },
+    )
+
+    LaunchedEffect(selectedCollectionId) {
+        if (selectedCollectionId != null) {
+            activeFilter = LibraryFilter.COLLECTIONS
+        }
+    }
 
     val selectedCollection = collections.firstOrNull { it.id == selectedCollectionId }
 
@@ -326,6 +358,34 @@ fun FavoritesScreen(
                             }
                             Spacer(modifier = Modifier.weight(1f))
                             IconButton(
+                                onClick = { onShareCollectionPack(selectedCollection.id) },
+                                enabled = !isCollectionPackBusy,
+                                modifier = Modifier.testTag("share_selected_collection"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Share,
+                                    contentDescription = "Share collection pack",
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    pendingExportCollectionId = selectedCollection.id
+                                    val safeName = selectedCollection.name
+                                        .trim()
+                                        .replace(Regex("[^A-Za-z0-9._-]+"), "_")
+                                        .trim('_')
+                                        .ifEmpty { "collection" }
+                                    exportPackLauncher.launch("$safeName.tinta-pack.zip")
+                                },
+                                enabled = !isCollectionPackBusy,
+                                modifier = Modifier.testTag("export_selected_collection"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Download,
+                                    contentDescription = "Export collection pack",
+                                )
+                            }
+                            IconButton(
                                 onClick = { pendingRenameCollection = selectedCollection },
                                 modifier = Modifier.testTag("rename_selected_collection"),
                             ) {
@@ -373,19 +433,40 @@ fun FavoritesScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            FilledTonalButton(
-                                onClick = { showCreateCollectionDialog = true },
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .testTag("new_collection_button"),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Add,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("New Collection")
+                                FilledTonalButton(
+                                    onClick = {
+                                        importPackLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+                                    },
+                                    enabled = !isCollectionPackBusy,
+                                    shape = CircleShape,
+                                    modifier = Modifier.testTag("import_collection_pack_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Upload,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Import")
+                                }
+                                FilledTonalButton(
+                                    onClick = { showCreateCollectionDialog = true },
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .testTag("new_collection_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Add,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("New Collection")
+                                }
                             }
                         }
                     } else {
