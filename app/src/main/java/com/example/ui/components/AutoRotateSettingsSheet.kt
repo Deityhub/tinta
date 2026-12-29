@@ -57,6 +57,7 @@ import com.example.data.SolarLatitudeBand
 import com.example.data.SolarScheduleHelper
 import com.example.data.WallpaperStyle
 import com.example.data.WallpaperTarget
+import com.example.data.nextAiRotationRunAtMillis
 
 private val RotationIntervals = listOf(1, 6, 12, 24)
 private val DayStartHours = listOf(6, 7, 8, 9)
@@ -109,8 +110,20 @@ fun AutoRotateSettingsSheet(
 
     var dailyFreshEnabled by remember(currentConfig) { mutableStateOf(currentConfig.dailyFreshEnabled) }
     var dailyFreshStyle by remember(currentConfig) { mutableStateOf(currentConfig.dailyFreshStyle) }
-    var dailyFreshRequireWifiCharging by remember(currentConfig) {
-        mutableStateOf(currentConfig.dailyFreshRequireWifiCharging)
+    var aiRotationWifiOnly by remember(currentConfig) {
+        mutableStateOf(currentConfig.aiRotationWifiOnly)
+    }
+    var aiRotationRequireCharging by remember(currentConfig) {
+        mutableStateOf(currentConfig.aiRotationRequireCharging)
+    }
+    var aiRotationRequireBatteryNotLow by remember(currentConfig) {
+        mutableStateOf(currentConfig.aiRotationRequireBatteryNotLow)
+    }
+    var aiRotationStylePlaylistEnabled by remember(currentConfig) {
+        mutableStateOf(currentConfig.aiRotationStylePlaylistEnabled)
+    }
+    var aiRotationStylePlaylist by remember(currentConfig) {
+        mutableStateOf(currentConfig.aiRotationStylePlaylist.ifEmpty { listOf(currentConfig.dailyFreshStyle) })
     }
     var dailyFreshAutoCleanEnabled by remember(currentConfig) {
         mutableStateOf(currentConfig.dailyFreshAutoCleanEnabled)
@@ -144,9 +157,19 @@ fun AutoRotateSettingsSheet(
         skippedWallpaperIds = currentConfig.skippedWallpaperIds,
         dailyFreshEnabled = dailyFreshEnabled,
         dailyFreshStyle = dailyFreshStyle,
-        dailyFreshRequireWifiCharging = dailyFreshRequireWifiCharging,
         dailyFreshAutoCleanEnabled = dailyFreshAutoCleanEnabled,
         dailyFreshLastGeneratedAt = currentConfig.dailyFreshLastGeneratedAt,
+        aiRotationWifiOnly = aiRotationWifiOnly,
+        aiRotationRequireCharging = aiRotationRequireCharging,
+        aiRotationRequireBatteryNotLow = aiRotationRequireBatteryNotLow,
+        aiRotationStylePlaylistEnabled = aiRotationStylePlaylistEnabled,
+        aiRotationStylePlaylist = aiRotationStylePlaylist
+            .ifEmpty { listOf(dailyFreshStyle) }
+            .distinct()
+            .sortedBy { it.ordinal },
+        lastRotationAttemptAt = currentConfig.lastRotationAttemptAt,
+        lastRotationSucceeded = currentConfig.lastRotationSucceeded,
+        lastRotationMessage = currentConfig.lastRotationMessage,
         lastRotatedAt = currentConfig.lastRotatedAt,
         lastRotatedTitle = currentConfig.lastRotatedTitle,
         lastRotatedWallpaperId = currentConfig.lastRotatedWallpaperId,
@@ -419,24 +442,104 @@ fun AutoRotateSettingsSheet(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "A fresh prompt is planned automatically for each AI wallpaper in this style.",
+                            text = if (aiRotationStylePlaylistEnabled) {
+                                "Cycle through your selected styles, using a fresh prompt for each AI wallpaper."
+                            } else {
+                                "A fresh prompt is planned automatically for each AI wallpaper in this style."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(modifier = Modifier.height(10.dp))
+                        if (!aiRotationStylePlaylistEnabled) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                WallpaperStyle.entries.filter { it != WallpaperStyle.ALL }.forEach { style ->
+                                    TintaFilterPill(
+                                        selected = dailyFreshStyle == style,
+                                        label = style.displayName,
+                                        onClick = { dailyFreshStyle = style },
+                                        modifier = Modifier.testTag("daily_fresh_style_${style.name.lowercase()}"),
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                .clickable {
+                                    aiRotationStylePlaylistEnabled = !aiRotationStylePlaylistEnabled
+                                    if (aiRotationStylePlaylistEnabled && aiRotationStylePlaylist.isEmpty()) {
+                                        aiRotationStylePlaylist = listOf(dailyFreshStyle)
+                                    }
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            WallpaperStyle.entries.filter { it != WallpaperStyle.ALL }.forEach { style ->
-                                TintaFilterPill(
-                                    selected = dailyFreshStyle == style,
-                                    label = style.displayName,
-                                    onClick = { dailyFreshStyle = style },
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Style Playlist", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = if (aiRotationStylePlaylistEnabled) {
+                                        "${aiRotationStylePlaylist.size} styles · rotates in order each generation"
+                                    } else {
+                                        "Optional: rotate across multiple styles"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                            Switch(
+                                checked = aiRotationStylePlaylistEnabled,
+                                onCheckedChange = { checked ->
+                                    aiRotationStylePlaylistEnabled = checked
+                                    if (checked && aiRotationStylePlaylist.isEmpty()) {
+                                        aiRotationStylePlaylist = listOf(dailyFreshStyle)
+                                    }
+                                },
+                                modifier = Modifier.testTag("ai_rotation_playlist_switch"),
+                            )
+                        }
+                        if (aiRotationStylePlaylistEnabled) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                WallpaperStyle.entries.filter { it != WallpaperStyle.ALL }.forEach { style ->
+                                    val selected = style in aiRotationStylePlaylist
+                                    TintaFilterPill(
+                                        selected = selected,
+                                        label = style.displayName,
+                                        onClick = {
+                                            aiRotationStylePlaylist = if (selected) {
+                                                if (aiRotationStylePlaylist.size > 1) {
+                                                    aiRotationStylePlaylist - style
+                                                } else {
+                                                    aiRotationStylePlaylist
+                                                }
+                                            } else {
+                                                (aiRotationStylePlaylist + style).sortedBy { it.ordinal }
+                                            }
+                                        },
+                                        modifier = Modifier.testTag(
+                                            "ai_rotation_playlist_style_${style.name.lowercase()}",
+                                        ),
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Keep at least one style selected.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(
@@ -466,28 +569,114 @@ fun AutoRotateSettingsSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { dailyFreshRequireWifiCharging = !dailyFreshRequireWifiCharging }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Unmetered Wi-Fi & Charging", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    text = "Wait for Wi-Fi and charger before generating",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(
-                                checked = dailyFreshRequireWifiCharging,
-                                onCheckedChange = { dailyFreshRequireWifiCharging = it },
-                                modifier = Modifier.testTag("daily_fresh_wifi_charging_switch"),
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "GUARDRAILS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "AI Rotation waits for these conditions before a scheduled run. Provider credits are your responsibility.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        AiGuardrailToggle(
+                            title = "Wi-Fi only",
+                            subtitle = "Wait for an unmetered Wi-Fi connection",
+                            checked = aiRotationWifiOnly,
+                            tag = "ai_rotation_wifi_only_switch",
+                            onCheckedChange = { aiRotationWifiOnly = it },
+                        )
+                        AiGuardrailToggle(
+                            title = "Require charging",
+                            subtitle = "Only generate while the device is charging",
+                            checked = aiRotationRequireCharging,
+                            tag = "ai_rotation_charging_switch",
+                            onCheckedChange = { aiRotationRequireCharging = it },
+                        )
+                        AiGuardrailToggle(
+                            title = "Battery not low",
+                            subtitle = "Pause scheduled runs when battery is low",
+                            checked = aiRotationRequireBatteryNotLow,
+                            tag = "ai_rotation_battery_switch",
+                            onCheckedChange = { aiRotationRequireBatteryNotLow = it },
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                val nowMs = System.currentTimeMillis()
+                val nextRunAt = remember(draftConfig) { nextAiRotationRunAtMillis(draftConfig, nowMs) }
+                val lastAttempt = currentConfig.lastRotationAttemptAt
+                val lastSuccess = currentConfig.lastRotationSucceeded
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp)
+                            .testTag("ai_rotation_status_card"),
+                    ) {
+                        Text(
+                            text = "AI ROTATION STATUS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = when (lastSuccess) {
+                                true -> "Last run succeeded"
+                                false -> "Last run failed"
+                                null -> "No runs recorded yet"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        if (lastAttempt > 0L) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = buildString {
+                                    append(
+                                        DateUtils.getRelativeTimeSpanString(
+                                            lastAttempt,
+                                            nowMs,
+                                            DateUtils.MINUTE_IN_MILLIS,
+                                        ).toString(),
+                                    )
+                                    currentConfig.lastRotationMessage?.let { msg ->
+                                        append(" · $msg")
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (lastSuccess == false) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                             )
                         }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (!enabled) {
+                                "Next run: paused"
+                            } else if (nextRunAt != null) {
+                                "Next run: ${
+                                    DateUtils.getRelativeTimeSpanString(
+                                        nextRunAt,
+                                        nowMs,
+                                        DateUtils.MINUTE_IN_MILLIS,
+                                    )
+                                }"
+                            } else {
+                                "Next run: after the first scheduled run"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -773,6 +962,37 @@ fun AutoRotateSettingsSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AiGuardrailToggle(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    tag: String,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(tag),
+        )
     }
 }
 

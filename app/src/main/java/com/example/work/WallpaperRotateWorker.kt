@@ -33,6 +33,8 @@ import com.example.data.WallpaperRepository
 import com.example.data.WallpaperResolution
 import com.example.data.WallpaperStyle
 import com.example.data.WallpaperTarget
+import com.example.data.millisUntilNextDayNightTransition
+import com.example.data.resolveAiRotationStyle
 import com.example.data.toDomain
 import com.example.data.toParams
 import kotlinx.coroutines.CancellationException
@@ -74,6 +76,9 @@ class WallpaperRotateWorker(
             },
             onFailure = { err ->
                 Log.w(TAG, "Auto-rotate failed", err)
+                if (config.dailyFreshEnabled) {
+                    RotationNotificationHelper.notifyFailure(applicationContext, err.message)
+                }
                 Result.failure()
             },
         )
@@ -91,23 +96,12 @@ object WallpaperRotationScheduler {
 
         if (config.dayNightEnabled) {
             workManager.cancelUniqueWork(UNIQUE_WORK_NAME)
-            val (dayMins, nightMins) = config.effectiveDayNightMinutes()
-            val delayMs = millisUntilNextMinuteBoundary(dayMins, nightMins)
+            val delayMs = millisUntilNextDayNightTransition(config)
             val builder = OneTimeWorkRequestBuilder<WallpaperRotateWorker>()
                 .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
 
             if (config.dailyFreshEnabled) {
-                val constraints = Constraints.Builder()
-                    .setRequiredNetworkType(
-                        if (config.dailyFreshRequireWifiCharging) {
-                            NetworkType.UNMETERED
-                        } else {
-                            NetworkType.CONNECTED
-                        },
-                    )
-                    .setRequiresCharging(config.dailyFreshRequireWifiCharging)
-                    .build()
-                builder.setConstraints(constraints)
+                builder.setConstraints(aiRotationConstraints(config))
             }
 
             workManager.enqueueUniqueWork(
@@ -127,17 +121,7 @@ object WallpaperRotationScheduler {
         )
 
         if (config.dailyFreshEnabled) {
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(
-                    if (config.dailyFreshRequireWifiCharging) {
-                        NetworkType.UNMETERED
-                    } else {
-                        NetworkType.CONNECTED
-                    },
-                )
-                .setRequiresCharging(config.dailyFreshRequireWifiCharging)
-                .build()
-            builder.setConstraints(constraints)
+            builder.setConstraints(aiRotationConstraints(config))
         }
 
         workManager.enqueueUniquePeriodicWork(
@@ -147,22 +131,14 @@ object WallpaperRotationScheduler {
         )
     }
 
-    private fun millisUntilNextMinuteBoundary(dayStartMins: Int, nightStartMins: Int): Long {
-        val now = Calendar.getInstance()
-        val nowMs = now.timeInMillis
-        val candidates = listOf(dayStartMins, nightStartMins).map { totalMins ->
-            (now.clone() as Calendar).apply {
-                set(Calendar.HOUR_OF_DAY, (totalMins / 60).coerceIn(0, 23))
-                set(Calendar.MINUTE, (totalMins % 60).coerceIn(0, 59))
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-                if (timeInMillis <= nowMs + 60_000L) {
-                    add(Calendar.DAY_OF_YEAR, 1)
-                }
-            }.timeInMillis
-        }
-        return (candidates.minOrNull() ?: (nowMs + TimeUnit.HOURS.toMillis(6L))) - nowMs
-    }
+    private fun aiRotationConstraints(config: AutoRotateConfig): Constraints =
+        Constraints.Builder()
+            .setRequiredNetworkType(
+                if (config.aiRotationWifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED,
+            )
+            .setRequiresCharging(config.aiRotationRequireCharging)
+            .setRequiresBatteryNotLow(config.aiRotationRequireBatteryNotLow)
+            .build()
 
     suspend fun rotateNow(
         context: Context,
@@ -287,6 +263,28 @@ private suspend fun resolvePool(
 }
 
 private suspend fun performWallpaperRotation(
+    context: Context,
+    config: AutoRotateConfig,
+    prefsRepo: AutoRotatePreferencesRepository,
+): kotlin.Result<WallpaperItem> {
+    val result = performWallpaperRotationInternal(
+        context = context,
+        config = config,
+        prefsRepo = prefsRepo,
+    )
+    runCatching {
+        prefsRepo.recordRotationAttempt(
+            success = result.isSuccess,
+            message = result.fold(
+                onSuccess = { it.title },
+                onFailure = { it.message ?: "Rotation failed" },
+            ),
+        )
+    }
+    return result
+}
+
+private suspend fun performWallpaperRotationInternal(
     context: Context,
     config: AutoRotateConfig,
     prefsRepo: AutoRotatePreferencesRepository,
@@ -429,8 +427,9 @@ private suspend fun generateAiRotationWallpaper(
     val aiRepo = WallpaperAiRepository()
     val aiConfig = AiProviderPreferencesRepository(context).getConfig()
     val plannerHistory = runCatching { prefsRepo.getDailyFreshHistory() }.getOrDefault(emptyList())
+    val rotationStyle = resolveAiRotationStyle(config, plannerHistory)
     val plan = DailyFreshPromptPlanner.plan(
-        style = config.dailyFreshStyle,
+        style = rotationStyle,
         history = plannerHistory,
     )
     val promptToUse = refineDailyFreshPrompt(
@@ -442,7 +441,7 @@ private suspend fun generateAiRotationWallpaper(
         aiRepo.generateWallpaper(
             config = aiConfig,
             userPrompt = promptToUse,
-            style = config.dailyFreshStyle,
+            style = rotationStyle,
             aspect = WallpaperAspect.PORTRAIT_9_16,
             resolution = WallpaperResolution.RES_2K,
             negativePrompt = "text, watermarks, blurry details",
@@ -461,7 +460,7 @@ private suspend fun generateAiRotationWallpaper(
         wallpaperRepo.saveGeneratedWallpaper(
             bitmap = success.bitmap,
             prompt = promptToUse,
-            style = config.dailyFreshStyle,
+            style = rotationStyle,
             aspect = WallpaperAspect.PORTRAIT_9_16,
             resolution = WallpaperResolution.RES_2K,
             isDailyFresh = true,

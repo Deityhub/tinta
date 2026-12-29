@@ -161,7 +161,12 @@ fun TintaControlHubSheet(
                                 }
                             autoRotateConfig.enabled ->
                                 if (autoRotateConfig.dailyFreshEnabled) {
-                                    "Every ${autoRotateConfig.intervalHours}h · AI · ${autoRotateConfig.dailyFreshStyle.displayName}"
+                                    val styleSummary = if (autoRotateConfig.aiRotationStylePlaylistEnabled) {
+                                        "Playlist (${autoRotateConfig.aiRotationStylePlaylist.size} styles)"
+                                    } else {
+                                        autoRotateConfig.dailyFreshStyle.displayName
+                                    }
+                                    "Every ${autoRotateConfig.intervalHours}h · AI · $styleSummary"
                                 } else {
                                     "Every ${autoRotateConfig.intervalHours}h · ${autoRotateConfig.source.label}"
                                 }
