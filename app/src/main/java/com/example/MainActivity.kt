@@ -1,10 +1,15 @@
 package com.example
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -74,6 +79,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ai.WallpaperAiRepository
@@ -242,6 +248,9 @@ private fun TintaApp(
     var showHistorySheet by remember { mutableStateOf(false) }
     var showAutoRotateSheet by remember { mutableStateOf(false) }
     var showStorageSheet by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { }
 
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val studioState by viewModel.studioState.collectAsStateWithLifecycle()
@@ -709,7 +718,18 @@ private fun TintaApp(
             currentConfig = autoRotateConfig,
             collections = collections,
             isRotatingNow = isRotatingNow,
-            onSaveConfig = viewModel::saveAutoRotateConfig,
+            onSaveConfig = { config ->
+                if (config.dailyFreshEnabled &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS,
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                viewModel.saveAutoRotateConfig(config)
+            },
             onRotateNow = viewModel::rotateWallpaperNow,
             onSkipCurrent = viewModel::skipCurrentRotatedWallpaper,
             onClearSkipped = viewModel::clearSkippedWallpapers,
