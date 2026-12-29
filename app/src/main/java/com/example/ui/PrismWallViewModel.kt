@@ -1419,6 +1419,53 @@ class PrismWallViewModel(
         }
     }
 
+    fun importSharedImages(uris: List<Uri>) {
+        val targets = uris.distinct()
+        if (targets.isEmpty() || _isImportingLibraryPhoto.value) return
+        viewModelScope.launch {
+            _isImportingLibraryPhoto.value = true
+            var imported = 0
+            var firstError: Throwable? = null
+
+            targets.forEach { uri ->
+                val loadResult = deviceHelper.loadBitmapFromUri(uri)
+                val bitmap = loadResult.getOrNull()
+                if (bitmap == null) {
+                    firstError = firstError ?: loadResult.exceptionOrNull()
+                    return@forEach
+                }
+                val saveResult = runCatching {
+                    wallpaperRepository.saveImportedPhoto(bitmap, "Shared Photo")
+                }
+                if (!bitmap.isRecycled) bitmap.recycle()
+                saveResult.fold(
+                    onSuccess = { imported += 1 },
+                    onFailure = { err -> firstError = firstError ?: err },
+                )
+            }
+
+            _isImportingLibraryPhoto.value = false
+            val skipped = targets.size - imported
+            when {
+                imported > 0 -> {
+                    val message = when {
+                        skipped > 0 -> "Imported $imported shared photos · skipped $skipped"
+                        imported == 1 -> "Imported shared photo into Creations"
+                        else -> "Imported $imported shared photos into Creations"
+                    }
+                    _events.tryEmit(UiEvent.ShowMessage(message))
+                }
+                firstError != null -> {
+                    emitThrowableError(
+                        throwable = firstError,
+                        fallback = "Couldn't import the shared image. Please try another image.",
+                        context = ErrorContext.MEDIA_IO,
+                    )
+                }
+            }
+        }
+    }
+
     fun batchSetFavorites(items: List<WallpaperItem>, favorite: Boolean = true) {
         if (items.isEmpty()) return
         viewModelScope.launch {
