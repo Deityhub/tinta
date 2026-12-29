@@ -727,9 +727,9 @@ fun WallpaperPreviewScreen(
                     ) {
                         Text(
                             text = if (activeItem.isFavorite) {
-                                "Daily Fresh · Kept forever"
+                                "AI Rotation · Kept forever"
                             } else {
-                                "Daily Fresh · Favorite to keep"
+                                "AI Rotation · Favorite to keep"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (activeItem.isFavorite) {

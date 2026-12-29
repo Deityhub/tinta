@@ -153,6 +153,7 @@ fun AutoRotateSettingsSheet(
     )
 
     val canSave = when {
+        dailyFreshEnabled -> true
         separateScreenTargets ->
             (homeSource != AutoRotateSource.COLLECTION || !homeCollectionId.isNullOrBlank()) &&
                 (lockSource != AutoRotateSource.COLLECTION || !lockCollectionId.isNullOrBlank())
@@ -221,7 +222,10 @@ fun AutoRotateSettingsSheet(
                             Text(
                                 text = when {
                                     !enabled -> "Paused"
+                                    dayNightEnabled && dailyFreshEnabled ->
+                                        "AI generates at ${dayStartHour}:00 & ${nightStartHour}:00"
                                     dayNightEnabled -> "Switches at ${dayStartHour}:00 & ${nightStartHour}:00"
+                                    dailyFreshEnabled -> "AI generates every ${intervalHours}h"
                                     else -> "Every ${intervalHours}h automatically"
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
@@ -260,7 +264,12 @@ fun AutoRotateSettingsSheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Day / Night Switching", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = if (dayNightEnabled) "Day ${dayStartHour}:00 · Night ${nightStartHour}:00" else "Use one source pool all day",
+                                text = when {
+                                    !dayNightEnabled && dailyFreshEnabled -> "Generate on the rotation interval"
+                                    !dayNightEnabled -> "Use one source pool all day"
+                                    dailyFreshEnabled -> "Generate at day & night transitions"
+                                    else -> "Day ${dayStartHour}:00 · Night ${nightStartHour}:00"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -297,7 +306,11 @@ fun AutoRotateSettingsSheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Rotate on Unlock", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = if (rotateOnUnlock) "Refreshes when due (15m cooldown)" else "Only rotate on schedule",
+                                text = when {
+                                    !rotateOnUnlock -> "Only rotate on schedule"
+                                    dailyFreshEnabled -> "Generates on unlock (15m cooldown)"
+                                    else -> "Refreshes when due (15m cooldown)"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -309,41 +322,43 @@ fun AutoRotateSettingsSheet(
                         )
                     }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { separateScreenTargets = !separateScreenTargets }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (separateScreenTargets) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.size(40.dp),
+                    if (!dailyFreshEnabled) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { separateScreenTargets = !separateScreenTargets }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Outlined.WbTwilight,
-                                    contentDescription = null,
-                                    tint = if (separateScreenTargets) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
+                            Surface(
+                                shape = CircleShape,
+                                color = if (separateScreenTargets) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.WbTwilight,
+                                        contentDescription = null,
+                                        tint = if (separateScreenTargets) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Separate Home & Lock Pools", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = if (separateScreenTargets) "Independent pools per screen" else "Shared pool for chosen target",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Separate Home & Lock Pools", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = if (separateScreenTargets) "Independent pools per screen" else "Shared pool for chosen target",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            Switch(
+                                checked = separateScreenTargets,
+                                onCheckedChange = { separateScreenTargets = it },
+                                modifier = Modifier.testTag("separate_screen_pools_switch"),
                             )
                         }
-                        Switch(
-                            checked = separateScreenTargets,
-                            onCheckedChange = { separateScreenTargets = it },
-                            modifier = Modifier.testTag("separate_screen_pools_switch"),
-                        )
                     }
 
                     Row(
@@ -369,9 +384,13 @@ fun AutoRotateSettingsSheet(
                         }
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("AI \"Daily Fresh\" Creation", style = MaterialTheme.typography.titleMedium)
+                            Text("AI Rotation", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = if (dailyFreshEnabled) "Generate a brand-new AI piece daily" else "Rotate from existing library only",
+                                text = if (dailyFreshEnabled) {
+                                    "Generate a new AI wallpaper on every rotation"
+                                } else {
+                                    "Rotate from existing library only"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -394,13 +413,13 @@ fun AutoRotateSettingsSheet(
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
-                            text = "DAILY FRESH STYLE",
+                            text = "AI ROTATION STYLE",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "A fresh prompt is planned automatically for each run in this style.",
+                            text = "A fresh prompt is planned automatically for each AI wallpaper in this style.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -428,7 +447,7 @@ fun AutoRotateSettingsSheet(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Auto-clean old Daily Fresh", style = MaterialTheme.typography.titleSmall)
+                                Text("Auto-clean old AI wallpapers", style = MaterialTheme.typography.titleSmall)
                                 Text(
                                     text = "Keep latest $DAILY_FRESH_KEEP_LATEST · favorites stay forever",
                                     style = MaterialTheme.typography.bodySmall,
@@ -443,7 +462,7 @@ fun AutoRotateSettingsSheet(
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Favorite a Daily Fresh wallpaper to keep it permanently. Currently applied and collection wallpapers are also protected.",
+                            text = "Favorite an AI wallpaper to keep it permanently. Currently applied and collection wallpapers are also protected.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -490,7 +509,7 @@ fun AutoRotateSettingsSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            if (separateScreenTargets) {
+            if (!dailyFreshEnabled && separateScreenTargets) {
                 SourcePoolPicker(
                     title = "HOME SCREEN POOL",
                     selectedSource = homeSource,
@@ -510,7 +529,7 @@ fun AutoRotateSettingsSheet(
                     onSelectSource = { lockSource = it },
                     onSelectCollection = { lockCollectionId = it },
                 )
-            } else if (!dayNightEnabled) {
+            } else if (!dailyFreshEnabled && !dayNightEnabled) {
                 SourcePoolPicker(
                     title = "SOURCE POOL",
                     selectedSource = source,
@@ -520,7 +539,7 @@ fun AutoRotateSettingsSheet(
                     onSelectSource = { source = it },
                     onSelectCollection = { selectedCollectionId = it },
                 )
-            } else {
+            } else if (dayNightEnabled) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -590,15 +609,17 @@ fun AutoRotateSettingsSheet(
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                 }
-                SourcePoolPicker(
-                    title = "DAY POOL",
-                    selectedSource = daySource,
-                    selectedCollectionId = dayCollectionId,
-                    collections = collections,
-                    tagPrefix = "day",
-                    onSelectSource = { daySource = it },
-                    onSelectCollection = { dayCollectionId = it },
-                )
+                if (!dailyFreshEnabled) {
+                    SourcePoolPicker(
+                        title = "DAY POOL",
+                        selectedSource = daySource,
+                        selectedCollectionId = dayCollectionId,
+                        collections = collections,
+                        tagPrefix = "day",
+                        onSelectSource = { daySource = it },
+                        onSelectCollection = { dayCollectionId = it },
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(14.dp))
                 if (!useSolarSchedule) {
@@ -618,18 +639,20 @@ fun AutoRotateSettingsSheet(
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                 }
-                SourcePoolPicker(
-                    title = "NIGHT POOL",
-                    selectedSource = nightSource,
-                    selectedCollectionId = nightCollectionId,
-                    collections = collections,
-                    tagPrefix = "night",
-                    onSelectSource = { nightSource = it },
-                    onSelectCollection = { nightCollectionId = it },
-                )
+                if (!dailyFreshEnabled) {
+                    SourcePoolPicker(
+                        title = "NIGHT POOL",
+                        selectedSource = nightSource,
+                        selectedCollectionId = nightCollectionId,
+                        collections = collections,
+                        tagPrefix = "night",
+                        onSelectSource = { nightSource = it },
+                        onSelectCollection = { nightCollectionId = it },
+                    )
+                }
             }
 
-            if (!separateScreenTargets) {
+            if (dailyFreshEnabled || !separateScreenTargets) {
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text("APPLY TO", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -650,32 +673,34 @@ fun AutoRotateSettingsSheet(
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedButton(
-                    onClick = onSkipCurrent,
-                    enabled = !isRotatingNow,
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f).testTag("autorotate_skip_current_button"),
+            if (!dailyFreshEnabled) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.SkipNext,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Skip Current")
-                }
-                if (currentConfig.skippedWallpaperIds.isNotEmpty()) {
-                    TextButton(
-                        onClick = onClearSkipped,
-                        modifier = Modifier.testTag("autorotate_clear_skipped_button"),
+                    OutlinedButton(
+                        onClick = onSkipCurrent,
+                        enabled = !isRotatingNow,
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f).testTag("autorotate_skip_current_button"),
                     ) {
-                        Text("Reset Skipped (${currentConfig.skippedWallpaperIds.size})")
+                        Icon(
+                            imageVector = Icons.Outlined.SkipNext,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Skip Current")
+                    }
+                    if (currentConfig.skippedWallpaperIds.isNotEmpty()) {
+                        TextButton(
+                            onClick = onClearSkipped,
+                            modifier = Modifier.testTag("autorotate_clear_skipped_button"),
+                        ) {
+                            Text("Reset Skipped (${currentConfig.skippedWallpaperIds.size})")
+                        }
                     }
                 }
             }
