@@ -80,6 +80,22 @@ android {
   }
 }
 
+// Resolve Robolectric's Android runtime through Gradle instead of fetching it at test time.
+// Maven Central rate-limits Robolectric's direct runtime download on shared CI runners.
+val robolectricRuntime = configurations.create("robolectricRuntime") {
+  isCanBeConsumed = false
+  isCanBeResolved = true
+}
+val robolectricDependencyDir = layout.buildDirectory.dir("robolectric-deps")
+val prepareRobolectricDependencies = tasks.register<Sync>("prepareRobolectricDependencies") {
+  from(robolectricRuntime)
+  into(robolectricDependencyDir)
+}
+tasks.withType<Test>().configureEach {
+  dependsOn(prepareRobolectricDependencies)
+  systemProperty("robolectric.dependency.dir", robolectricDependencyDir.get().asFile.absolutePath)
+}
+
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
 // to match the convention used in Web projects.
 secrets {
@@ -127,6 +143,7 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.robolectric)
+  robolectricRuntime("org.robolectric:android-all-instrumented:16-robolectric-13921718-i7")
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.espresso.core)
