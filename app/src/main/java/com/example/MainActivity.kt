@@ -282,6 +282,7 @@ private fun TintaApp(
     val collections by viewModel.collections.collectAsStateWithLifecycle()
     val selectedCollectionId by viewModel.selectedCollectionId.collectAsStateWithLifecycle()
     val selectedCollectionItems by viewModel.selectedCollectionItems.collectAsStateWithLifecycle()
+    val isCollectionPackBusy by viewModel.isCollectionPackBusy.collectAsStateWithLifecycle()
     val favoritesSearchQuery by viewModel.favoritesSearchQuery.collectAsStateWithLifecycle()
     val favoritesSortOrder by viewModel.favoritesSortOrder.collectAsStateWithLifecycle()
     val favoritesStyleFilter by viewModel.favoritesStyleFilter.collectAsStateWithLifecycle()
@@ -355,6 +356,10 @@ private fun TintaApp(
                 }
                 is UiEvent.ShareWallpaper -> {
                     val chooser = Intent.createChooser(event.intent, "Share wallpaper")
+                    runCatching { context.startActivity(chooser) }
+                }
+                is UiEvent.ShareFile -> {
+                    val chooser = Intent.createChooser(event.intent, event.title)
                     runCatching { context.startActivity(chooser) }
                 }
                 is UiEvent.LaunchSystemWallpaperPicker -> {
@@ -570,6 +575,10 @@ private fun TintaApp(
                                     onCreateCollection = { name -> viewModel.createCollection(name) },
                                     onRenameCollection = viewModel::renameCollection,
                                     onDeleteCollection = viewModel::deleteCollection,
+                                    isCollectionPackBusy = isCollectionPackBusy,
+                                    onExportCollectionPack = viewModel::exportCollectionPack,
+                                    onShareCollectionPack = viewModel::shareCollectionPack,
+                                    onImportCollectionPack = viewModel::importCollectionPack,
                                     onOpenPreview = viewModel::openPreview,
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onDeleteWallpaper = viewModel::deleteWallpaper,

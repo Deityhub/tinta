@@ -1,9 +1,11 @@
 package com.example.ui
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -26,6 +28,7 @@ import com.example.data.BuilderLighting
 import com.example.data.BuilderPalette
 import com.example.data.BuilderState
 import com.example.data.BuilderSubject
+import com.example.data.CollectionPackManager
 import com.example.data.CollectionSummary
 import com.example.data.ColorFamily
 import com.example.data.ColorPaletteExtractor
@@ -69,6 +72,7 @@ import com.example.ui.components.ProviderConnectionUiStatus
 import com.example.ui.components.VariationsState
 import com.example.work.TintaWidgetProvider
 import com.example.work.WallpaperRotationScheduler
+import java.io.File
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -162,6 +166,7 @@ sealed interface UiEvent {
         val action: SnackbarActionType? = null,
     ) : UiEvent
     data class ShareWallpaper(val intent: Intent) : UiEvent
+    data class ShareFile(val intent: Intent, val title: String = "Share file") : UiEvent
     data class LaunchSystemWallpaperPicker(val intent: Intent) : UiEvent
 }
 
@@ -290,6 +295,9 @@ class PrismWallViewModel(
 
     private val _isStorageBusy = MutableStateFlow(false)
     val isStorageBusy: StateFlow<Boolean> = _isStorageBusy.asStateFlow()
+
+    private val _isCollectionPackBusy = MutableStateFlow(false)
+    val isCollectionPackBusy: StateFlow<Boolean> = _isCollectionPackBusy.asStateFlow()
 
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
@@ -1630,6 +1638,116 @@ class PrismWallViewModel(
             }.onFailure { err ->
                 emitThrowableError(err, "Couldn't create collection. Please try again.")
             }
+        }
+    }
+
+    fun exportCollectionPack(collectionId: String, uri: Uri) {
+        if (_isCollectionPackBusy.value) return
+        viewModelScope.launch {
+            _isCollectionPackBusy.value = true
+            val result = CollectionPackManager.exportCollectionPack(
+                context = appContext,
+                destUri = uri,
+                collectionId = collectionId,
+                db = database,
+                deviceHelper = deviceHelper,
+            )
+            _isCollectionPackBusy.value = false
+            result.fold(
+                onSuccess = { summary ->
+                    _events.tryEmit(
+                        UiEvent.ShowMessage(
+                            "Exported \"${summary.collectionName}\" (${summary.wallpaperCount} wallpapers, ${summary.imageCount} images)",
+                        ),
+                    )
+                },
+                onFailure = { err ->
+                    emitThrowableError(err, "Couldn't export the collection pack. Check storage and try again.", ErrorContext.MEDIA_IO)
+                },
+            )
+        }
+    }
+
+    fun shareCollectionPack(collectionId: String) {
+        if (_isCollectionPackBusy.value) return
+        viewModelScope.launch {
+            _isCollectionPackBusy.value = true
+            val packsDir = deviceHelper.collectionPacksDir
+            val staleBefore = System.currentTimeMillis() - 60 * 60 * 1000L
+            packsDir.listFiles()?.forEach { file ->
+                if (file.lastModified() < staleBefore) runCatching { file.delete() }
+            }
+            val destFile = File(packsDir, "collection_${collectionId}_${System.currentTimeMillis()}.tinta-pack.zip")
+            val result = CollectionPackManager.exportCollectionPackToFile(
+                destFile = destFile,
+                collectionId = collectionId,
+                db = database,
+                deviceHelper = deviceHelper,
+            )
+            _isCollectionPackBusy.value = false
+            result.fold(
+                onSuccess = { summary ->
+                    val shareResult = runCatching {
+                        val uri = FileProvider.getUriForFile(
+                            appContext,
+                            "${appContext.packageName}.fileprovider",
+                            destFile,
+                        )
+                        Intent(Intent.ACTION_SEND).apply {
+                            type = "application/zip"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            putExtra(Intent.EXTRA_SUBJECT, "Tinta collection: ${summary.collectionName}")
+                            clipData = ClipData.newRawUri("Tinta collection pack", uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                    }
+                    shareResult.fold(
+                        onSuccess = { intent ->
+                            _events.tryEmit(UiEvent.ShareFile(intent, "Share collection pack"))
+                        },
+                        onFailure = { err ->
+                            runCatching { destFile.delete() }
+                            emitThrowableError(err, "Couldn't share the collection pack. Please try again.", ErrorContext.MEDIA_IO)
+                        },
+                    )
+                },
+                onFailure = { err ->
+                    runCatching { destFile.delete() }
+                    emitThrowableError(err, "Couldn't prepare the collection pack for sharing.", ErrorContext.MEDIA_IO)
+                },
+            )
+        }
+    }
+
+    fun importCollectionPack(uri: Uri) {
+        if (_isCollectionPackBusy.value) return
+        viewModelScope.launch {
+            _isCollectionPackBusy.value = true
+            val result = CollectionPackManager.importCollectionPack(
+                context = appContext,
+                sourceUri = uri,
+                db = database,
+                deviceHelper = deviceHelper,
+            )
+            _storageStats.value = deviceHelper.computeStorageStats()
+            _isCollectionPackBusy.value = false
+            result.fold(
+                onSuccess = { summary ->
+                    _selectedCollectionId.value = summary.collectionId
+                    selectTab(AppTab.FAVORITES)
+                    val details = if (summary.wallpapersReused > 0) {
+                        "${summary.wallpapersAdded} new, ${summary.wallpapersReused} existing"
+                    } else {
+                        "${summary.wallpaperCount} wallpapers"
+                    }
+                    _events.tryEmit(
+                        UiEvent.ShowMessage("Imported collection \"${summary.collectionName}\" ($details)"),
+                    )
+                },
+                onFailure = { err ->
+                    emitThrowableError(err, "Couldn't import the collection pack. Select a valid Tinta pack file.", ErrorContext.MEDIA_IO)
+                },
+            )
         }
     }
 
