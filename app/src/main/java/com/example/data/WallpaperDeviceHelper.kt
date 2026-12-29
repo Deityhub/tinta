@@ -47,6 +47,9 @@ class WallpaperDeviceHelper(private val context: Context) {
     val shareCacheDir: File
         get() = File(context.cacheDir, "shared_wallpapers").apply { if (!exists()) mkdirs() }
 
+    val collectionPacksDir: File
+        get() = File(context.cacheDir, "collection_packs").apply { if (!exists()) mkdirs() }
+
     val widgetPreviewFile: File
         get() = File(context.filesDir, "widget_current.png")
 
