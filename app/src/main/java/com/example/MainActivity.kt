@@ -3,6 +3,7 @@ package com.example
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -88,6 +89,7 @@ import com.example.data.AiProviderPreferencesRepository
 import com.example.data.AutoRotatePreferencesRepository
 import com.example.data.ExplorePreferencesRepository
 import com.example.data.PrismWallDatabase
+import com.example.data.SharedImageIntentParser
 import com.example.data.SnackbarActionType
 import com.example.data.ThemeMode
 import com.example.data.ThemePreferencesRepository
@@ -122,11 +124,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 class MainActivity : ComponentActivity() {
 
     private var pendingShortcutAction by mutableStateOf<String?>(null)
+    private var pendingSharedUris by mutableStateOf<List<Uri>>(emptyList())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         pendingShortcutAction = intent?.action
+        pendingSharedUris = SharedImageIntentParser.extractUris(intent)
 
         enableEdgeToEdge()
 
@@ -175,7 +179,9 @@ class MainActivity : ComponentActivity() {
                             viewModel = viewModel,
                             themeSettings = themeSettings,
                             shortcutAction = pendingShortcutAction,
+                            sharedUris = pendingSharedUris,
                             onShortcutConsumed = { pendingShortcutAction = null },
+                            onSharedUrisConsumed = { pendingSharedUris = emptyList() },
                         )
                         if (showSplash) {
                             TintaSplashScreen(onFinished = { showSplash = false })
@@ -190,6 +196,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingShortcutAction = intent.action
+        pendingSharedUris = SharedImageIntentParser.extractUris(intent)
     }
 
     companion object {
@@ -236,7 +243,9 @@ private fun TintaApp(
     viewModel: PrismWallViewModel,
     themeSettings: ThemeSettings,
     shortcutAction: String?,
+    sharedUris: List<Uri>,
     onShortcutConsumed: () -> Unit,
+    onSharedUrisConsumed: () -> Unit,
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -358,6 +367,15 @@ private fun TintaApp(
                     }
                 }
             }
+        }
+    }
+
+    LaunchedEffect(sharedUris) {
+        if (sharedUris.isNotEmpty()) {
+            viewModel.closePreview()
+            viewModel.selectTab(AppTab.FAVORITES)
+            viewModel.importSharedImages(sharedUris)
+            onSharedUrisConsumed()
         }
     }
 
