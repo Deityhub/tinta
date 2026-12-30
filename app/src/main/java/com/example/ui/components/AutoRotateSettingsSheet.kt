@@ -1,16 +1,12 @@
 package com.example.ui.components
 
-import android.app.AlarmManager
-import android.content.Context
-import android.content.Intent
-import android.os.Build
-import android.provider.Settings
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,7 +41,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,10 +51,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.AutoRotateConfig
 import com.example.data.AutoRotateSource
 import com.example.data.CollectionSummary
@@ -69,6 +60,8 @@ import com.example.data.SolarScheduleHelper
 import com.example.data.WallpaperStyle
 import com.example.data.WallpaperTarget
 import com.example.data.nextAiRotationRunAtMillis
+import com.example.work.openExactAlarmSettings
+import com.example.work.shouldRequestExactAlarmPermission
 
 private val RotationIntervals = listOf(1, 6, 12, 24)
 private val DayStartHours = listOf(6, 7, 8, 9)
@@ -272,6 +265,15 @@ fun AutoRotateSettingsSheet(
                             checked = enabled,
                             onCheckedChange = { enabled = it },
                             modifier = Modifier.testTag("autorotate_enable_switch"),
+                        )
+                    }
+
+                    if (shouldRequestExactAlarmPermission(draftConfig, canScheduleExactAlarms)) {
+                        ExactAlarmTimingNotice(
+                            onOpenSettings = { openExactAlarmSettings(context) },
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .testTag("autorotate_exact_alarm_notice"),
                         )
                     }
 
@@ -690,20 +692,6 @@ fun AutoRotateSettingsSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        if (enabled && !canScheduleExactAlarms) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Exact timing is off. Android may delay rotation.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            TextButton(
-                                onClick = { openExactAlarmSettings(context) },
-                                modifier = Modifier.testTag("ai_rotation_exact_alarm_button"),
-                            ) {
-                                Text("Allow precise timing")
-                            }
-                        }
                     }
                 }
             }
@@ -993,6 +981,65 @@ fun AutoRotateSettingsSheet(
 }
 
 @Composable
+private fun ExactAlarmTimingNotice(
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Schedule,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Timing may be delayed",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                    Text(
+                        text = "Allow Alarms & reminders for precise rotation.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.82f),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            FilledTonalButton(
+                onClick = onOpenSettings,
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .testTag("autorotate_exact_alarm_button"),
+            ) {
+                Text("Fix timing")
+            }
+        }
+    }
+}
+
+@Composable
 private fun AiGuardrailToggle(
     title: String,
     subtitle: String,
@@ -1065,40 +1112,5 @@ private fun SourcePoolPicker(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun rememberExactAlarmAccess(): Boolean {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var canScheduleExactAlarms by remember {
-        mutableStateOf(canScheduleExactAlarms(context))
-    }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                canScheduleExactAlarms = canScheduleExactAlarms(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    return canScheduleExactAlarms
-}
-
-private fun canScheduleExactAlarms(context: Context): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
-    return context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
-}
-
-private fun openExactAlarmSettings(context: Context) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-    runCatching {
-        context.startActivity(
-            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                data = "package:${context.packageName}".toUri()
-            },
-        )
     }
 }
