@@ -4,13 +4,13 @@ import android.content.Context
 import android.util.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.Operation
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.example.ai.ImageGenerationResult
 import com.example.ai.PromptEnhanceResult
 import com.example.ai.WallpaperAiRepository
@@ -33,19 +33,24 @@ import com.example.data.WallpaperRepository
 import com.example.data.WallpaperResolution
 import com.example.data.WallpaperStyle
 import com.example.data.WallpaperTarget
-import com.example.data.millisUntilNextDayNightTransition
 import com.example.data.resolveAiRotationStyle
+import com.example.data.scheduledRotationDueAtMillis
 import com.example.data.toDomain
 import com.example.data.toParams
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 private const val TAG = "WallpaperRotateWorker"
-private const val UNIQUE_WORK_NAME = "tinta_wallpaper_auto_rotate"
-private const val UNIQUE_DAY_NIGHT_WORK_NAME = "tinta_wallpaper_day_night_transition"
+private const val LEGACY_PERIODIC_WORK_NAME = "tinta_wallpaper_auto_rotate"
+private const val LEGACY_DAY_NIGHT_WORK_NAME = "tinta_wallpaper_day_night_transition"
+internal const val UNIQUE_ROTATION_WORK_NAME = "tinta_wallpaper_rotation_trigger"
+internal const val KEY_SCHEDULED_DUE_AT = "scheduled_due_at"
 private const val UNLOCK_COOLDOWN_MS = 15L * 60L * 1000L
+private const val ALARM_EARLY_TOLERANCE_MS = 30_000L
 
 class WallpaperRotateWorker(
     appContext: Context,
@@ -56,6 +61,13 @@ class WallpaperRotateWorker(
         val prefsRepo = AutoRotatePreferencesRepository(applicationContext)
         val config = prefsRepo.getConfig()
         if (!config.enabled) {
+            WallpaperRotationAlarm.cancel(applicationContext)
+            return Result.success()
+        }
+
+        val scheduledDueAt = inputData.getLong(KEY_SCHEDULED_DUE_AT, 0L)
+        if (shouldSkipScheduledRotation(config, scheduledDueAt)) {
+            WallpaperRotationScheduler.rescheduleAfterRun(applicationContext, prefsRepo)
             return Result.success()
         }
 
@@ -65,9 +77,7 @@ class WallpaperRotateWorker(
             prefsRepo = prefsRepo,
         )
 
-        if (config.dayNightEnabled) {
-            WallpaperRotationScheduler.syncSchedule(applicationContext, config)
-        }
+        WallpaperRotationScheduler.rescheduleAfterRun(applicationContext, prefsRepo)
 
         return outcome.fold(
             onSuccess = {
@@ -85,50 +95,91 @@ class WallpaperRotateWorker(
     }
 }
 
+internal fun shouldSkipScheduledRotation(
+    config: AutoRotateConfig,
+    scheduledDueAt: Long,
+    nowMs: Long = System.currentTimeMillis(),
+): Boolean {
+    if (scheduledDueAt <= 0L || config.lastRotationAttemptAt < scheduledDueAt) return false
+    val nextDueAt = scheduledRotationDueAtMillis(config, nowMs) ?: return false
+    return nextDueAt > nowMs
+}
+
+internal fun scheduledDueAtForAlarmTrigger(
+    config: AutoRotateConfig,
+    nowMs: Long = System.currentTimeMillis(),
+): Long? {
+    if (config.dayNightEnabled || config.lastRotationAttemptAt <= 0L) return 0L
+    val dueAt = scheduledRotationDueAtMillis(config, nowMs) ?: return null
+    return if (dueAt > nowMs + ALARM_EARLY_TOLERANCE_MS) null else dueAt
+}
+
 object WallpaperRotationScheduler {
-    fun syncSchedule(context: Context, config: AutoRotateConfig) {
-        val workManager = WorkManager.getInstance(context.applicationContext)
+    suspend fun reconcileSchedule(context: Context, config: AutoRotateConfig) {
+        val appContext = context.applicationContext
         if (!config.enabled) {
-            workManager.cancelUniqueWork(UNIQUE_WORK_NAME)
-            workManager.cancelUniqueWork(UNIQUE_DAY_NIGHT_WORK_NAME)
+            WallpaperRotationAlarm.cancel(appContext)
+            return
+        }
+        WallpaperRotationAlarm.scheduleNext(appContext, config, resetStoredDueAt = false)
+    }
+
+    suspend fun syncSchedule(context: Context, config: AutoRotateConfig) {
+        val appContext = context.applicationContext
+        val workManager = WorkManager.getInstance(appContext)
+        awaitOperation(workManager.cancelUniqueWork(LEGACY_PERIODIC_WORK_NAME))
+        awaitOperation(workManager.cancelUniqueWork(LEGACY_DAY_NIGHT_WORK_NAME))
+        awaitOperation(workManager.cancelUniqueWork(UNIQUE_ROTATION_WORK_NAME))
+
+        if (!config.enabled) {
+            WallpaperRotationAlarm.cancel(appContext)
+            return
+        }
+        WallpaperRotationAlarm.scheduleNext(appContext, config)
+    }
+
+    suspend fun rescheduleAfterRun(
+        context: Context,
+        prefsRepo: AutoRotatePreferencesRepository,
+    ) {
+        val config = prefsRepo.getConfig()
+        if (!config.enabled) {
+            WallpaperRotationAlarm.cancel(context.applicationContext)
+            return
+        }
+        WallpaperRotationAlarm.scheduleNext(context.applicationContext, config)
+    }
+
+    suspend fun handleAlarmTrigger(context: Context) {
+        val appContext = context.applicationContext
+        val prefsRepo = AutoRotatePreferencesRepository(appContext)
+        val config = prefsRepo.getConfig()
+        if (!config.enabled) {
+            WallpaperRotationAlarm.cancel(appContext)
             return
         }
 
-        if (config.dayNightEnabled) {
-            workManager.cancelUniqueWork(UNIQUE_WORK_NAME)
-            val delayMs = millisUntilNextDayNightTransition(config)
-            val builder = OneTimeWorkRequestBuilder<WallpaperRotateWorker>()
-                .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
-
-            if (config.dailyFreshEnabled) {
-                builder.setConstraints(aiRotationConstraints(config))
-            }
-
-            workManager.enqueueUniqueWork(
-                UNIQUE_DAY_NIGHT_WORK_NAME,
-                ExistingWorkPolicy.REPLACE,
-                builder.build(),
-            )
+        val scheduledDueAt = scheduledDueAtForAlarmTrigger(config)
+        if (scheduledDueAt == null) {
+            WallpaperRotationAlarm.scheduleNext(appContext, config)
             return
         }
 
-        workManager.cancelUniqueWork(UNIQUE_DAY_NIGHT_WORK_NAME)
-        val interval = rotationIntervalHours(config)
-
-        val builder = PeriodicWorkRequestBuilder<WallpaperRotateWorker>(
-            interval,
-            TimeUnit.HOURS,
-        )
-
+        val requestBuilder = OneTimeWorkRequestBuilder<WallpaperRotateWorker>()
+            .setInputData(workDataOf(KEY_SCHEDULED_DUE_AT to scheduledDueAt))
         if (config.dailyFreshEnabled) {
-            builder.setConstraints(aiRotationConstraints(config))
+            requestBuilder.setConstraints(aiRotationConstraints(config))
         }
-
-        workManager.enqueueUniquePeriodicWork(
-            UNIQUE_WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
-            builder.build(),
+        val operation = WorkManager.getInstance(appContext).enqueueUniqueWork(
+            UNIQUE_ROTATION_WORK_NAME,
+            ExistingWorkPolicy.KEEP,
+            requestBuilder.build(),
         )
+        awaitOperation(operation)
+    }
+
+    private suspend fun awaitOperation(operation: Operation) {
+        withContext(Dispatchers.IO) { operation.result.get() }
     }
 
     private fun aiRotationConstraints(config: AutoRotateConfig): Constraints =
@@ -144,17 +195,21 @@ object WallpaperRotationScheduler {
         context: Context,
         configOverride: AutoRotateConfig? = null,
     ): kotlin.Result<WallpaperItem> {
-        val prefsRepo = AutoRotatePreferencesRepository(context.applicationContext)
+        val appContext = context.applicationContext
+        val prefsRepo = AutoRotatePreferencesRepository(appContext)
         val config = configOverride ?: prefsRepo.getConfig()
-        return performWallpaperRotation(
-            context = context.applicationContext,
+        val result = performWallpaperRotation(
+            context = appContext,
             config = config,
             prefsRepo = prefsRepo,
         )
+        rescheduleAfterRun(appContext, prefsRepo)
+        return result
     }
 
     suspend fun skipAndRotateNow(context: Context): kotlin.Result<WallpaperItem> {
-        val prefsRepo = AutoRotatePreferencesRepository(context.applicationContext)
+        val appContext = context.applicationContext
+        val prefsRepo = AutoRotatePreferencesRepository(appContext)
         val currentConfig = prefsRepo.getConfig()
         if (!currentConfig.dailyFreshEnabled) {
             val currentId = currentConfig.lastRotatedWallpaperId
@@ -163,24 +218,28 @@ object WallpaperRotationScheduler {
             }
         }
         val updatedConfig = prefsRepo.getConfig()
-        return performWallpaperRotation(
-            context = context.applicationContext,
+        val result = performWallpaperRotation(
+            context = appContext,
             config = updatedConfig,
             prefsRepo = prefsRepo,
         )
+        rescheduleAfterRun(appContext, prefsRepo)
+        return result
     }
 
     suspend fun rotateOnUnlockIfDue(context: Context) {
-        val prefsRepo = AutoRotatePreferencesRepository(context.applicationContext)
+        val appContext = context.applicationContext
+        val prefsRepo = AutoRotatePreferencesRepository(appContext)
         val config = prefsRepo.getConfig()
         if (!config.enabled || !config.rotateOnUnlock) return
         val elapsed = System.currentTimeMillis() - config.lastRotatedAt
         if (elapsed < UNLOCK_COOLDOWN_MS) return
         performWallpaperRotation(
-            context = context.applicationContext,
+            context = appContext,
             config = config,
             prefsRepo = prefsRepo,
         )
+        rescheduleAfterRun(appContext, prefsRepo)
     }
 }
 
