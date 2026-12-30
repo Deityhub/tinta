@@ -48,6 +48,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -104,6 +105,7 @@ import com.example.ui.components.AiProviderSettingsSheet
 import com.example.ui.components.AppliedHistorySheet
 import com.example.ui.components.AutoRotateSettingsSheet
 import com.example.ui.components.TintaControlHubSheet
+import com.example.ui.components.TintaPopupDialog
 import com.example.ui.components.TintaSnackbarHost
 import com.example.ui.components.TintaSplashScreen
 import com.example.ui.components.LocalDialogStyle
@@ -112,7 +114,10 @@ import com.example.ui.components.PrismLogoMark
 import com.example.ui.components.StorageManagerSheet
 import com.example.ui.components.ThemePickerSheet
 import com.example.ui.components.VariationsSheet
+import com.example.ui.components.rememberExactAlarmAccess
 import com.example.ui.components.resolveDialogStyle
+import com.example.work.openExactAlarmSettings
+import com.example.work.shouldRequestExactAlarmPermission
 import com.example.ui.screens.CreateScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.FavoritesScreen
@@ -257,6 +262,8 @@ private fun TintaApp(
     var showHistorySheet by remember { mutableStateOf(false) }
     var showAutoRotateSheet by remember { mutableStateOf(false) }
     var showStorageSheet by remember { mutableStateOf(false) }
+    var showExactAlarmPrompt by remember { mutableStateOf(false) }
+    val canScheduleExactAlarms = rememberExactAlarmAccess()
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { }
@@ -681,6 +688,8 @@ private fun TintaApp(
             aiProviderConfig = aiProviderConfig,
             appliedHistoryCount = appliedHistory.size,
             storageStats = storageStats,
+            canScheduleExactAlarms = canScheduleExactAlarms,
+            onOpenExactAlarmSettings = { openExactAlarmSettings(context) },
             onOpenAutoRotate = {
                 showControlHubSheet = false
                 showAutoRotateSheet = true
@@ -756,11 +765,30 @@ private fun TintaApp(
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
                 viewModel.saveAutoRotateConfig(config)
+                if (shouldRequestExactAlarmPermission(config, canScheduleExactAlarms)) {
+                    showExactAlarmPrompt = true
+                }
             },
             onRotateNow = viewModel::rotateWallpaperNow,
             onSkipCurrent = viewModel::skipCurrentRotatedWallpaper,
             onClearSkipped = viewModel::clearSkippedWallpapers,
             onDismiss = { showAutoRotateSheet = false },
+        )
+    }
+
+    if (showExactAlarmPrompt) {
+        TintaPopupDialog(
+            onDismissRequest = { showExactAlarmPrompt = false },
+            title = "Keep rotation on time",
+            message = "Android may delay wallpaper changes unless Alarms & reminders is allowed for Tinta.",
+            icon = Icons.Outlined.Schedule,
+            confirmLabel = "Open settings",
+            confirmTestTag = "exact_alarm_prompt_open_settings_button",
+            dismissLabel = "Not now",
+            onConfirm = {
+                openExactAlarmSettings(context)
+                showExactAlarmPrompt = false
+            },
         )
     }
 
