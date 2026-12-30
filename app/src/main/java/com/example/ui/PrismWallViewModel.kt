@@ -309,6 +309,12 @@ class PrismWallViewModel(
 
     init {
         viewModelScope.launch {
+            val config = runCatching { autoRotatePreferences.getConfig() }.getOrNull()
+            if (config != null) {
+                runCatching { WallpaperRotationScheduler.reconcileSchedule(appContext, config) }
+            }
+        }
+        viewModelScope.launch {
             runCatching { wallpaperRepository.ensureStarterRecipes() }
         }
         viewModelScope.launch {

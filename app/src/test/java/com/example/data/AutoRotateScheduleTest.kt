@@ -108,7 +108,14 @@ class AutoRotateScheduleTest {
             nextAiRotationRunAtMillis(config, nowMs = overdueNow),
         )
         assertNull(nextAiRotationRunAtMillis(config.copy(enabled = false), nowMs = 100_000L))
-        assertNull(nextAiRotationRunAtMillis(config.copy(lastRotationAttemptAt = 0L), nowMs = 100_000L))
+        assertEquals(
+            100_000L + TimeUnit.HOURS.toMillis(6),
+            nextAiRotationRunAtMillis(config.copy(lastRotationAttemptAt = 0L), nowMs = 100_000L),
+        )
+        assertEquals(
+            lastAttempt + TimeUnit.HOURS.toMillis(6),
+            scheduledRotationDueAtMillis(config, nowMs = overdueNow),
+        )
     }
 
     @Test

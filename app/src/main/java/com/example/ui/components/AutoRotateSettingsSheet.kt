@@ -1,5 +1,10 @@
 package com.example.ui.components
 
+import android.app.AlarmManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
@@ -40,6 +45,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,8 +53,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.AutoRotateConfig
 import com.example.data.AutoRotateSource
 import com.example.data.CollectionSummary
@@ -75,6 +86,8 @@ fun AutoRotateSettingsSheet(
     onClearSkipped: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val canScheduleExactAlarms = rememberExactAlarmAccess()
     var enabled by remember(currentConfig) { mutableStateOf(currentConfig.enabled) }
     var intervalHours by remember(currentConfig) { mutableIntStateOf(currentConfig.intervalHours) }
     var source by remember(currentConfig) { mutableStateOf(currentConfig.source) }
@@ -677,6 +690,20 @@ fun AutoRotateSettingsSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (enabled && !canScheduleExactAlarms) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Exact timing is off. Android may delay rotation.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(
+                                onClick = { openExactAlarmSettings(context) },
+                                modifier = Modifier.testTag("ai_rotation_exact_alarm_button"),
+                            ) {
+                                Text("Allow precise timing")
+                            }
+                        }
                     }
                 }
             }
@@ -1038,5 +1065,40 @@ private fun SourcePoolPicker(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun rememberExactAlarmAccess(): Boolean {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var canScheduleExactAlarms by remember {
+        mutableStateOf(canScheduleExactAlarms(context))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canScheduleExactAlarms = canScheduleExactAlarms(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    return canScheduleExactAlarms
+}
+
+private fun canScheduleExactAlarms(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+    return context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
+}
+
+private fun openExactAlarmSettings(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                data = "package:${context.packageName}".toUri()
+            },
+        )
     }
 }
