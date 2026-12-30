@@ -57,4 +57,4 @@ jobs:
           name: test-report-dev-pr-${{ github.event.pull_request.number }}
           path: app/build/reports/tests/testDebugUnitTest/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 1
