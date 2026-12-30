@@ -47,7 +47,7 @@ fun millisUntilNextDayNightTransition(
     return (candidates.minOrNull() ?: (nowMs + TimeUnit.HOURS.toMillis(6L))) - nowMs
 }
 
-fun nextAiRotationRunAtMillis(
+fun scheduledRotationDueAtMillis(
     config: AutoRotateConfig,
     nowMs: Long = System.currentTimeMillis(),
 ): Long? {
@@ -55,7 +55,12 @@ fun nextAiRotationRunAtMillis(
     if (config.dayNightEnabled) {
         return nowMs + millisUntilNextDayNightTransition(config, nowMs)
     }
-    if (config.lastRotationAttemptAt <= 0L) return null
     val intervalMs = TimeUnit.HOURS.toMillis(config.intervalHours.toLong().coerceAtLeast(1))
-    return (config.lastRotationAttemptAt + intervalMs).coerceAtLeast(nowMs)
+    val anchor = config.lastRotationAttemptAt.takeIf { it > 0L } ?: nowMs
+    return anchor + intervalMs
 }
+
+fun nextAiRotationRunAtMillis(
+    config: AutoRotateConfig,
+    nowMs: Long = System.currentTimeMillis(),
+): Long? = scheduledRotationDueAtMillis(config, nowMs)?.coerceAtLeast(nowMs)
