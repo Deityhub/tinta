@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -60,6 +61,7 @@ import com.example.data.WallpaperStyle
 import com.example.data.WallpaperTarget
 import com.example.data.nextAiRotationRunAtMillis
 import com.example.work.openExactAlarmSettings
+import com.example.work.shouldRequestExactAlarmPermission
 
 private val RotationIntervals = listOf(1, 6, 12, 24)
 private val DayStartHours = listOf(6, 7, 8, 9)
@@ -263,6 +265,15 @@ fun AutoRotateSettingsSheet(
                             checked = enabled,
                             onCheckedChange = { enabled = it },
                             modifier = Modifier.testTag("autorotate_enable_switch"),
+                        )
+                    }
+
+                    if (shouldRequestExactAlarmPermission(draftConfig, canScheduleExactAlarms)) {
+                        ExactAlarmTimingNotice(
+                            onOpenSettings = { openExactAlarmSettings(context) },
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp)
+                                .testTag("autorotate_exact_alarm_notice"),
                         )
                     }
 
@@ -681,20 +692,6 @@ fun AutoRotateSettingsSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        if (enabled && !canScheduleExactAlarms) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Exact timing is off. Android may delay rotation.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            TextButton(
-                                onClick = { openExactAlarmSettings(context) },
-                                modifier = Modifier.testTag("ai_rotation_exact_alarm_button"),
-                            ) {
-                                Text("Allow precise timing")
-                            }
-                        }
                     }
                 }
             }
@@ -978,6 +975,65 @@ fun AutoRotateSettingsSheet(
                 ) {
                     Text("Save Schedule")
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExactAlarmTimingNotice(
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Schedule,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Timing may be delayed",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                    Text(
+                        text = "Allow Alarms & reminders for precise rotation.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.82f),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            FilledTonalButton(
+                onClick = onOpenSettings,
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .testTag("autorotate_exact_alarm_button"),
+            ) {
+                Text("Fix timing")
             }
         }
     }

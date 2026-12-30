@@ -688,8 +688,6 @@ private fun TintaApp(
             aiProviderConfig = aiProviderConfig,
             appliedHistoryCount = appliedHistory.size,
             storageStats = storageStats,
-            canScheduleExactAlarms = canScheduleExactAlarms,
-            onOpenExactAlarmSettings = { openExactAlarmSettings(context) },
             onOpenAutoRotate = {
                 showControlHubSheet = false
                 showAutoRotateSheet = true

@@ -28,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,8 +51,6 @@ fun TintaControlHubSheet(
     aiProviderConfig: AiProviderConfig,
     appliedHistoryCount: Int,
     storageStats: StorageStats,
-    canScheduleExactAlarms: Boolean,
-    onOpenExactAlarmSettings: () -> Unit,
     onOpenAutoRotate: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenAiSettings: () -> Unit,
@@ -204,43 +201,6 @@ fun TintaControlHubSheet(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
-                }
-            }
-
-            if (autoRotateConfig.enabled && !canScheduleExactAlarms) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("control_hub_exact_alarm_warning"),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Timing may be delayed",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            )
-                            Text(
-                                text = "Allow Alarms & reminders for precise rotation.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            )
-                        }
-                        TextButton(
-                            onClick = onOpenExactAlarmSettings,
-                            modifier = Modifier.testTag("control_hub_exact_alarm_button"),
-                        ) {
-                            Text("Fix timing")
-                        }
-                    }
                 }
             }
 
