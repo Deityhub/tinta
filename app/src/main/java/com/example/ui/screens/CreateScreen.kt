@@ -2165,6 +2165,7 @@ private fun StudioResultCard(
                     onClick = onDownload,
                     enabled = !isDownloading,
                     shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 10.dp),
                     modifier = Modifier
                         .weight(1f)
                         .height(44.dp)
@@ -2184,7 +2185,12 @@ private fun StudioResultCard(
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = if (isDownloading) "Saving…" else "Download")
+                    Text(
+                        text = if (isDownloading) "Saving…" else "Download",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
 
                 Button(
