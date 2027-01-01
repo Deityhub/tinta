@@ -589,6 +589,7 @@ private fun TintaApp(
                                     onBatchDelete = viewModel::batchDeleteWallpapers,
                                     onSelectCollection = viewModel::selectCollection,
                                     onCreateCollection = { name -> viewModel.createCollection(name) },
+                                    onCreateCollectionWithItems = viewModel::createCollection,
                                     onRenameCollection = viewModel::renameCollection,
                                     onDeleteCollection = viewModel::deleteCollection,
                                     isCollectionPackBusy = isCollectionPackBusy,
@@ -663,7 +664,7 @@ private fun TintaApp(
                     val name = collections.firstOrNull { it.id == colId }?.name
                     viewModel.removeFromCollection(colId, item, name)
                 },
-                onCreateCollectionWithItem = { name -> viewModel.createCollection(name, addItem = item) },
+                onCreateCollectionWithItem = { name -> viewModel.createCollection(name, addItems = listOf(item)) },
                 onShare = { viewModel.shareWallpaper(item) },
                 onUsePrompt = { viewModel.usePromptInStudio(item) },
                 onRemixImage = { viewModel.loadWallpaperForRemix(item) },

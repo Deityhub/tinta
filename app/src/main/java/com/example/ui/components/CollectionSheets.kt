@@ -246,14 +246,30 @@ private fun <T> SearchAndSortBarLayout(
     }
 }
 
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CollectionPickerSheet(
     item: WallpaperItem,
     collections: List<CollectionSummary>,
     onToggleInCollection: (collectionId: String) -> Unit,
     onCreateCollection: (name: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    CollectionPickerSheet(
+        items = listOf(item),
+        collections = collections,
+        onToggleInCollection = { collectionId, _ -> onToggleInCollection(collectionId) },
+        onCreateCollection = { name, _ -> onCreateCollection(name) },
+        onDismiss = onDismiss,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CollectionPickerSheet(
+    items: List<WallpaperItem>,
+    collections: List<CollectionSummary>,
+    onToggleInCollection: (collectionId: String, items: List<WallpaperItem>) -> Unit,
+    onCreateCollection: (name: String, items: List<WallpaperItem>) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -278,7 +294,11 @@ fun CollectionPickerSheet(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = item.title,
+                        text = if (items.size == 1) {
+                            items.first().title
+                        } else {
+                            "${items.size} selected wallpapers"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -348,14 +368,15 @@ fun CollectionPickerSheet(
                         .heightIn(max = 320.dp),
                 ) {
                     items(items = collections, key = { it.id }) { collection ->
-                        val isMember = item.id in collection.wallpaperIds
+                        val isMember = items.isNotEmpty() && items.all { it.id in collection.wallpaperIds }
+                        val isPartial = !isMember && items.any { it.id in collection.wallpaperIds }
                         Surface(
-                            onClick = { onToggleInCollection(collection.id) },
+                            onClick = { onToggleInCollection(collection.id, items) },
                             shape = RoundedCornerShape(20.dp),
-                            color = if (isMember) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainer
+                            color = when {
+                                isMember -> MaterialTheme.colorScheme.primaryContainer
+                                isPartial -> MaterialTheme.colorScheme.secondaryContainer
+                                else -> MaterialTheme.colorScheme.surfaceContainer
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -393,38 +414,51 @@ fun CollectionPickerSheet(
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
+                                    val contentColor = when {
+                                        isMember -> MaterialTheme.colorScheme.onPrimaryContainer
+                                        isPartial -> MaterialTheme.colorScheme.onSecondaryContainer
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    }
                                     Text(
                                         text = collection.name,
                                         style = MaterialTheme.typography.titleMedium,
-                                        color = if (isMember) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        },
+                                        color = contentColor,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         text = "${collection.itemCount} ${if (collection.itemCount == 1) "wallpaper" else "wallpapers"}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (isMember) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                        color = if (isMember || isPartial) {
+                                            contentColor.copy(alpha = 0.8f)
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant
                                         },
                                     )
                                 }
-                                if (isMember) {
+                                if (isMember || isPartial) {
                                     Surface(
                                         shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = if (isMember) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.secondary
+                                        },
                                         modifier = Modifier.size(28.dp),
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = Icons.Filled.Check,
-                                                contentDescription = "In collection",
-                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                contentDescription = if (isMember) {
+                                                    "In collection"
+                                                } else {
+                                                    "Some selected wallpapers are in this collection"
+                                                },
+                                                tint = if (isMember) {
+                                                    MaterialTheme.colorScheme.onPrimary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSecondary
+                                                },
                                                 modifier = Modifier.size(16.dp),
                                             )
                                         }
@@ -444,7 +478,7 @@ fun CollectionPickerSheet(
             initialName = "",
             confirmLabel = "Create",
             onConfirm = { name ->
-                onCreateCollection(name)
+                onCreateCollection(name, items)
                 showCreateDialog = false
             },
             onDismiss = { showCreateDialog = false },

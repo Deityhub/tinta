@@ -87,6 +87,7 @@ import com.example.data.WallpaperItem
 import com.example.data.WallpaperMood
 import com.example.data.WallpaperSortOrder
 import com.example.data.WallpaperStyle
+import com.example.ui.components.CollectionPickerSheet
 import com.example.ui.components.CollectionSearchAndSortBar
 import com.example.ui.components.CreateEditCollectionDialog
 import com.example.ui.components.SearchAndSortBar
@@ -139,6 +140,7 @@ fun FavoritesScreen(
     onBatchDelete: (List<WallpaperItem>) -> Unit = {},
     onSelectCollection: (String?) -> Unit,
     onCreateCollection: (String) -> Unit,
+    onCreateCollectionWithItems: (String, List<WallpaperItem>) -> Unit = { _, _ -> },
     onRenameCollection: (String, String) -> Unit,
     onDeleteCollection: (String) -> Unit,
     isCollectionPackBusy: Boolean = false,
@@ -159,7 +161,7 @@ fun FavoritesScreen(
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
-    var showBatchCollectionDialog by remember { mutableStateOf(false) }
+    var showBatchCollectionPicker by remember { mutableStateOf(false) }
 
     val importPhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -718,7 +720,7 @@ fun FavoritesScreen(
                     }
                     IconButton(
                         onClick = {
-                            if (selectedItems.isNotEmpty()) showBatchCollectionDialog = true
+                            if (selectedItems.isNotEmpty()) showBatchCollectionPicker = true
                         },
                         enabled = selectedItems.isNotEmpty(),
                         modifier = Modifier.testTag("batch_add_collection_button"),
@@ -845,65 +847,28 @@ fun FavoritesScreen(
         )
     }
 
-    if (showBatchCollectionDialog) {
-        TintaPopupDialog(
-            onDismissRequest = { showBatchCollectionDialog = false },
-            title = "Add to Collection",
-            message = if (collections.isEmpty()) {
-                "Create a collection folder first to organize your selection."
-            } else {
-                "Add ${selectedItems.size} selected wallpaper(s) to a folder."
-            },
-            icon = Icons.Outlined.CreateNewFolder,
-            confirmLabel = if (collections.isEmpty()) "New Folder" else "Done",
-            onConfirm = {
-                showBatchCollectionDialog = false
-                if (collections.isEmpty()) {
-                    showCreateCollectionDialog = true
+    if (showBatchCollectionPicker) {
+        CollectionPickerSheet(
+            items = selectedItems,
+            collections = collections,
+            onToggleInCollection = { collectionId, items ->
+                val collection = collections.firstOrNull { it.id == collectionId }
+                val allInCollection = items.isNotEmpty() && items.all { it.id in collection?.wallpaperIds.orEmpty() }
+                if (allInCollection) {
+                    onRemoveFromCollection(collectionId, items)
+                } else {
+                    onBatchAddToCollection(collectionId, items)
                 }
+                showBatchCollectionPicker = false
+                exitSelectionMode()
             },
-        ) {
-            if (collections.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    collections.forEach { col ->
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onBatchAddToCollection(col.id, selectedItems)
-                                    showBatchCollectionDialog = false
-                                    exitSelectionMode()
-                                },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Folder,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = col.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    text = "${col.itemCount}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
+            onCreateCollection = { name, items ->
+                onCreateCollectionWithItems(name, items)
+                showBatchCollectionPicker = false
+                exitSelectionMode()
+            },
+            onDismiss = { showBatchCollectionPicker = false },
+        )
     }
 }
 

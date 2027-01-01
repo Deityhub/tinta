@@ -1653,20 +1653,20 @@ class PrismWallViewModel(
         _selectedCollectionId.value = id
     }
 
-    fun createCollection(name: String, addItem: WallpaperItem? = null) {
+    fun createCollection(name: String, addItems: List<WallpaperItem> = emptyList()) {
         if (name.trim().isEmpty()) return
         viewModelScope.launch {
             runCatching {
                 val id = wallpaperRepository.createCollection(name)
-                if (addItem != null) {
-                    wallpaperRepository.toggleItemInCollection(id, addItem)
+                if (addItems.isNotEmpty()) {
+                    wallpaperRepository.addItemsToCollection(id, addItems)
                 }
                 id
             }.onSuccess {
-                val msg = if (addItem != null) {
-                    "Created \"${name.trim()}\" & added wallpaper"
-                } else {
-                    "Created collection \"${name.trim()}\""
+                val msg = when {
+                    addItems.size == 1 -> "Created \"${name.trim()}\" & added wallpaper"
+                    addItems.size > 1 -> "Created \"${name.trim()}\" & added ${addItems.size} wallpapers"
+                    else -> "Created collection \"${name.trim()}\""
                 }
                 _events.tryEmit(UiEvent.ShowMessage(msg))
             }.onFailure { err ->
