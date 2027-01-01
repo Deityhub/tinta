@@ -65,6 +65,15 @@ object WallpaperRotationAlarm {
         clearStoredDueAt(appContext)
     }
 
+    internal fun hasStoredDueAt(context: Context): Boolean = readStoredDueAt(context) != null
+
+    internal fun consumeStoredDueAt(context: Context): Long? {
+        val appContext = context.applicationContext
+        val dueAt = readStoredDueAt(appContext) ?: return null
+        clearStoredDueAt(appContext)
+        return dueAt
+    }
+
     private fun readStoredDueAt(context: Context): Long? =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getLong(KEY_SCHEDULED_DUE_AT, 0L)

@@ -287,6 +287,9 @@ private fun TintaApp(
     val filteredFavorites by viewModel.filteredFavorites.collectAsStateWithLifecycle()
     val filteredCreations by viewModel.filteredCreations.collectAsStateWithLifecycle()
     val collections by viewModel.collections.collectAsStateWithLifecycle()
+    val filteredCollections by viewModel.filteredCollections.collectAsStateWithLifecycle()
+    val collectionsSearchQuery by viewModel.collectionsSearchQuery.collectAsStateWithLifecycle()
+    val collectionsSortOrder by viewModel.collectionsSortOrder.collectAsStateWithLifecycle()
     val selectedCollectionId by viewModel.selectedCollectionId.collectAsStateWithLifecycle()
     val selectedCollectionItems by viewModel.selectedCollectionItems.collectAsStateWithLifecycle()
     val isCollectionPackBusy by viewModel.isCollectionPackBusy.collectAsStateWithLifecycle()
@@ -495,6 +498,7 @@ private fun TintaApp(
                                     onProceduralPhotoBlurChange = viewModel::updateProceduralPhotoBlur,
                                     onProceduralPhotoDimChange = viewModel::updateProceduralPhotoDim,
                                     onPreviewLiveDesign = viewModel::previewLiveDesign,
+                                    onSaveLiveDesignToLibrary = viewModel::saveLiveDesignToLibrary,
                                     onDownloadLiveDesign = viewModel::downloadLiveDesign,
                                     onApplyLiveDesign = viewModel::applyLiveDesign,
                                     onApplyLiveDesignPair = viewModel::applyLiveDesignPair,
@@ -520,6 +524,7 @@ private fun TintaApp(
                                     onOpenPreview = viewModel::openPreview,
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onDownload = viewModel::downloadWallpaper,
+                                    onSaveGeneratedToLibrary = viewModel::saveGeneratedWallpaperToLibrary,
                                     onApplyWallpaper = viewModel::applyWallpaper,
                                     onApplyWallpaperPair = viewModel::applyWallpaperPair,
                                     isExportingMultiSizes = isExportingMultiSizes,
@@ -554,6 +559,11 @@ private fun TintaApp(
                                     totalFavoritesCount = favorites.size,
                                     totalCreationsCount = creations.size,
                                     collections = collections,
+                                    filteredCollections = filteredCollections,
+                                    collectionsSearchQuery = collectionsSearchQuery,
+                                    collectionsSortOrder = collectionsSortOrder,
+                                    onCollectionsSearchQueryChange = viewModel::setCollectionsSearchQuery,
+                                    onCollectionsSortOrderChange = viewModel::setCollectionsSortOrder,
                                     selectedCollectionId = selectedCollectionId,
                                     selectedCollectionItems = selectedCollectionItems,
                                     searchQuery = favoritesSearchQuery,
@@ -580,6 +590,7 @@ private fun TintaApp(
                                     onBatchDelete = viewModel::batchDeleteWallpapers,
                                     onSelectCollection = viewModel::selectCollection,
                                     onCreateCollection = { name -> viewModel.createCollection(name) },
+                                    onCreateCollectionWithItems = viewModel::createCollection,
                                     onRenameCollection = viewModel::renameCollection,
                                     onDeleteCollection = viewModel::deleteCollection,
                                     isCollectionPackBusy = isCollectionPackBusy,
@@ -591,10 +602,6 @@ private fun TintaApp(
                                     onDeleteWallpaper = viewModel::deleteWallpaper,
                                     onNavigateToCreate = { viewModel.selectTab(AppTab.CREATE) },
                                     onNavigateToExplore = { viewModel.selectTab(AppTab.EXPLORE) },
-                                    onOpenStorageManager = {
-                                        viewModel.refreshStorageStats()
-                                        showStorageSheet = true
-                                    },
                                 )
                             }
                         }
@@ -658,7 +665,7 @@ private fun TintaApp(
                     val name = collections.firstOrNull { it.id == colId }?.name
                     viewModel.removeFromCollection(colId, item, name)
                 },
-                onCreateCollectionWithItem = { name -> viewModel.createCollection(name, addItem = item) },
+                onCreateCollectionWithItem = { name -> viewModel.createCollection(name, addItems = listOf(item)) },
                 onShare = { viewModel.shareWallpaper(item) },
                 onUsePrompt = { viewModel.usePromptInStudio(item) },
                 onRemixImage = { viewModel.loadWallpaperForRemix(item) },

@@ -98,6 +98,13 @@ data class AutoRotateConfig(
         }
 }
 
+sealed interface ScheduledRotationClaim {
+    data object Claimed : ScheduledRotationClaim
+    data class Resume(val wallpaperId: String) : ScheduledRotationClaim
+    data object AlreadyAttempted : ScheduledRotationClaim
+    data object AlreadyClaimed : ScheduledRotationClaim
+}
+
 class AutoRotatePreferencesRepository(private val context: Context) {
     private val enabledKey = booleanPreferencesKey("enabled")
     private val intervalHoursKey = intPreferencesKey("interval_hours")
@@ -133,6 +140,8 @@ class AutoRotatePreferencesRepository(private val context: Context) {
     private val aiRotationStylePlaylistEnabledKey = booleanPreferencesKey("ai_rotation_style_playlist_enabled")
     private val aiRotationStylePlaylistKey = stringPreferencesKey("ai_rotation_style_playlist")
     private val lastRotationAttemptAtKey = longPreferencesKey("last_rotation_attempt_at")
+    private val rotationClaimedDueAtKey = longPreferencesKey("rotation_claimed_due_at")
+    private val rotationGeneratedWallpaperIdKey = stringPreferencesKey("rotation_generated_wallpaper_id")
     private val lastRotationSucceededKey = booleanPreferencesKey("last_rotation_succeeded")
     private val lastRotationMessageKey = stringPreferencesKey("last_rotation_message")
     private val lastRotatedAtKey = longPreferencesKey("last_rotated_at")
@@ -328,6 +337,36 @@ class AutoRotatePreferencesRepository(private val context: Context) {
             )
         }
         return array.toString()
+    }
+
+    suspend fun claimScheduledRotation(dueAt: Long): ScheduledRotationClaim {
+        var claim: ScheduledRotationClaim = ScheduledRotationClaim.AlreadyClaimed
+        context.autoRotateDataStore.edit { prefs ->
+            val claimedDueAt = prefs[rotationClaimedDueAtKey] ?: 0L
+            val generatedId = prefs[rotationGeneratedWallpaperIdKey]
+                ?.takeIf { it.isNotBlank() }
+            val lastAttemptAt = prefs[lastRotationAttemptAtKey] ?: 0L
+            claim = when {
+                claimedDueAt != dueAt -> {
+                    prefs[rotationClaimedDueAtKey] = dueAt
+                    prefs.remove(rotationGeneratedWallpaperIdKey)
+                    ScheduledRotationClaim.Claimed
+                }
+                lastAttemptAt >= dueAt -> ScheduledRotationClaim.AlreadyAttempted
+                generatedId != null -> ScheduledRotationClaim.Resume(generatedId)
+                else -> ScheduledRotationClaim.AlreadyClaimed
+            }
+        }
+        return claim
+    }
+
+    suspend fun recordScheduledRotationGeneration(dueAt: Long, wallpaperId: String) {
+        if (wallpaperId.isBlank()) return
+        context.autoRotateDataStore.edit { prefs ->
+            if ((prefs[rotationClaimedDueAtKey] ?: 0L) == dueAt) {
+                prefs[rotationGeneratedWallpaperIdKey] = wallpaperId
+            }
+        }
     }
 
     suspend fun recordRotationAttempt(

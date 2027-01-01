@@ -53,6 +53,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.CollectionSortOrder
 import com.example.data.CollectionSummary
 import com.example.data.WallpaperItem
 import com.example.data.WallpaperSortOrder
@@ -63,6 +64,57 @@ fun SearchAndSortBar(
     onQueryChange: (String) -> Unit,
     sortOrder: WallpaperSortOrder,
     onSortChange: (WallpaperSortOrder) -> Unit,
+    placeholder: String,
+    testTagPrefix: String,
+    modifier: Modifier = Modifier,
+) {
+    SearchAndSortBarLayout(
+        query = query,
+        onQueryChange = onQueryChange,
+        selectedSort = sortOrder,
+        sortOptions = WallpaperSortOrder.entries,
+        sortLabel = { it.label },
+        sortTag = { "${testTagPrefix}_sort_${it.name.lowercase()}" },
+        onSortSelect = onSortChange,
+        placeholder = placeholder,
+        testTagPrefix = testTagPrefix,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun CollectionSearchAndSortBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    sortOrder: CollectionSortOrder,
+    onSortChange: (CollectionSortOrder) -> Unit,
+    placeholder: String,
+    testTagPrefix: String,
+    modifier: Modifier = Modifier,
+) {
+    SearchAndSortBarLayout(
+        query = query,
+        onQueryChange = onQueryChange,
+        selectedSort = sortOrder,
+        sortOptions = CollectionSortOrder.entries,
+        sortLabel = { it.label },
+        sortTag = { "${testTagPrefix}_sort_${it.name.lowercase()}" },
+        onSortSelect = onSortChange,
+        placeholder = placeholder,
+        testTagPrefix = testTagPrefix,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun <T> SearchAndSortBarLayout(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    selectedSort: T,
+    sortOptions: List<T>,
+    sortLabel: (T) -> String,
+    sortTag: (T) -> String,
+    onSortSelect: (T) -> Unit,
     placeholder: String,
     testTagPrefix: String,
     modifier: Modifier = Modifier,
@@ -159,7 +211,7 @@ fun SearchAndSortBar(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = sortOrder.label,
+                        text = sortLabel(selectedSort),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -169,11 +221,11 @@ fun SearchAndSortBar(
                 expanded = sortMenuExpanded,
                 onDismissRequest = { sortMenuExpanded = false },
             ) {
-                WallpaperSortOrder.entries.forEach { order ->
+                sortOptions.forEach { option ->
                     DropdownMenuItem(
-                        text = { Text(order.label) },
+                        text = { Text(sortLabel(option)) },
                         trailingIcon = {
-                            if (order == sortOrder) {
+                            if (option == selectedSort) {
                                 Icon(
                                     imageVector = Icons.Filled.Check,
                                     contentDescription = "Selected sort order",
@@ -183,10 +235,10 @@ fun SearchAndSortBar(
                             }
                         },
                         onClick = {
-                            onSortChange(order)
+                            onSortSelect(option)
                             sortMenuExpanded = false
                         },
-                        modifier = Modifier.testTag("${testTagPrefix}_sort_${order.name.lowercase()}"),
+                        modifier = Modifier.testTag(sortTag(option)),
                     )
                 }
             }
@@ -194,13 +246,30 @@ fun SearchAndSortBar(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CollectionPickerSheet(
     item: WallpaperItem,
     collections: List<CollectionSummary>,
     onToggleInCollection: (collectionId: String) -> Unit,
     onCreateCollection: (name: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    CollectionPickerSheet(
+        items = listOf(item),
+        collections = collections,
+        onToggleInCollection = { collectionId, _ -> onToggleInCollection(collectionId) },
+        onCreateCollection = { name, _ -> onCreateCollection(name) },
+        onDismiss = onDismiss,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CollectionPickerSheet(
+    items: List<WallpaperItem>,
+    collections: List<CollectionSummary>,
+    onToggleInCollection: (collectionId: String, items: List<WallpaperItem>) -> Unit,
+    onCreateCollection: (name: String, items: List<WallpaperItem>) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -225,7 +294,11 @@ fun CollectionPickerSheet(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = item.title,
+                        text = if (items.size == 1) {
+                            items.first().title
+                        } else {
+                            "${items.size} selected wallpapers"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -295,14 +368,15 @@ fun CollectionPickerSheet(
                         .heightIn(max = 320.dp),
                 ) {
                     items(items = collections, key = { it.id }) { collection ->
-                        val isMember = item.id in collection.wallpaperIds
+                        val isMember = items.isNotEmpty() && items.all { it.id in collection.wallpaperIds }
+                        val isPartial = !isMember && items.any { it.id in collection.wallpaperIds }
                         Surface(
-                            onClick = { onToggleInCollection(collection.id) },
+                            onClick = { onToggleInCollection(collection.id, items) },
                             shape = RoundedCornerShape(20.dp),
-                            color = if (isMember) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainer
+                            color = when {
+                                isMember -> MaterialTheme.colorScheme.primaryContainer
+                                isPartial -> MaterialTheme.colorScheme.secondaryContainer
+                                else -> MaterialTheme.colorScheme.surfaceContainer
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -340,38 +414,51 @@ fun CollectionPickerSheet(
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
+                                    val contentColor = when {
+                                        isMember -> MaterialTheme.colorScheme.onPrimaryContainer
+                                        isPartial -> MaterialTheme.colorScheme.onSecondaryContainer
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    }
                                     Text(
                                         text = collection.name,
                                         style = MaterialTheme.typography.titleMedium,
-                                        color = if (isMember) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        },
+                                        color = contentColor,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         text = "${collection.itemCount} ${if (collection.itemCount == 1) "wallpaper" else "wallpapers"}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (isMember) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                        color = if (isMember || isPartial) {
+                                            contentColor.copy(alpha = 0.8f)
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant
                                         },
                                     )
                                 }
-                                if (isMember) {
+                                if (isMember || isPartial) {
                                     Surface(
                                         shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = if (isMember) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.secondary
+                                        },
                                         modifier = Modifier.size(28.dp),
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = Icons.Filled.Check,
-                                                contentDescription = "In collection",
-                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                contentDescription = if (isMember) {
+                                                    "In collection"
+                                                } else {
+                                                    "Some selected wallpapers are in this collection"
+                                                },
+                                                tint = if (isMember) {
+                                                    MaterialTheme.colorScheme.onPrimary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSecondary
+                                                },
                                                 modifier = Modifier.size(16.dp),
                                             )
                                         }
@@ -391,7 +478,7 @@ fun CollectionPickerSheet(
             initialName = "",
             confirmLabel = "Create",
             onConfirm = { name ->
-                onCreateCollection(name)
+                onCreateCollection(name, items)
                 showCreateDialog = false
             },
             onDismiss = { showCreateDialog = false },
