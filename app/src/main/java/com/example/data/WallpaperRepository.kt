@@ -6,6 +6,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 
+const val PREVIEW_WALLPAPER_ID_PREFIX = "preview_"
+const val DRAFT_WALLPAPER_ID_PREFIX = "draft_"
+
 class WallpaperRepository(
     private val dao: WallpaperDao,
     private val appliedDao: AppliedWallpaperDao,
@@ -76,10 +79,80 @@ class WallpaperRepository(
         titleOverride: String? = null,
         isDailyFresh: Boolean = false,
     ): WallpaperItem {
-        val id = "gen_${UUID.randomUUID().toString().take(12)}"
+        val item = buildGeneratedWallpaper(
+            idPrefix = "gen",
+            bitmap = bitmap,
+            prompt = prompt,
+            style = style,
+            aspect = aspect,
+            resolution = resolution,
+            titleOverride = titleOverride,
+            isDailyFresh = isDailyFresh,
+        )
+        dao.upsert(item.toEntity())
+        return item
+    }
+
+    suspend fun createPreviewWallpaper(
+        bitmap: Bitmap,
+        prompt: String,
+        style: WallpaperStyle,
+        aspect: WallpaperAspect,
+        resolution: WallpaperResolution,
+        titleOverride: String? = null,
+    ): WallpaperItem = buildGeneratedWallpaper(
+        idPrefix = PREVIEW_WALLPAPER_ID_PREFIX.removeSuffix("_"),
+        bitmap = bitmap,
+        prompt = prompt,
+        style = style,
+        aspect = aspect,
+        resolution = resolution,
+        titleOverride = titleOverride,
+        isDailyFresh = false,
+    )
+
+    suspend fun createDraftWallpaper(
+        bitmap: Bitmap,
+        prompt: String,
+        style: WallpaperStyle,
+        aspect: WallpaperAspect,
+        resolution: WallpaperResolution,
+        titleOverride: String? = null,
+        isDailyFresh: Boolean = false,
+    ): WallpaperItem = buildGeneratedWallpaper(
+        idPrefix = DRAFT_WALLPAPER_ID_PREFIX.removeSuffix("_"),
+        bitmap = bitmap,
+        prompt = prompt,
+        style = style,
+        aspect = aspect,
+        resolution = resolution,
+        titleOverride = titleOverride,
+        isDailyFresh = isDailyFresh,
+    )
+
+    suspend fun isWallpaperSaved(id: String): Boolean = dao.getById(id) != null
+
+    suspend fun ensureWallpaperSaved(item: WallpaperItem): WallpaperItem {
+        val existing = dao.getById(item.id)
+        if (existing != null) return existing.toDomain()
+        dao.upsert(item.toEntity())
+        return item
+    }
+
+    private suspend fun buildGeneratedWallpaper(
+        idPrefix: String,
+        bitmap: Bitmap,
+        prompt: String,
+        style: WallpaperStyle,
+        aspect: WallpaperAspect,
+        resolution: WallpaperResolution,
+        titleOverride: String?,
+        isDailyFresh: Boolean,
+    ): WallpaperItem {
+        val id = "${idPrefix}_${UUID.randomUUID().toString().take(12)}"
         val file = deviceHelper.saveInternalBitmap(id, bitmap)
         val title = titleOverride?.trim()?.takeIf { it.isNotEmpty() } ?: deriveTitle(prompt)
-        val item = WallpaperItem(
+        return WallpaperItem(
             id = id,
             title = title,
             prompt = prompt.trim(),
@@ -94,8 +167,6 @@ class WallpaperRepository(
             height = bitmap.height,
             createdAt = System.currentTimeMillis(),
         )
-        dao.upsert(item.toEntity())
-        return item
     }
 
     suspend fun ensureStarterRecipes() {

@@ -289,6 +289,20 @@ class WallpaperDeviceHelper(private val context: Context) {
         }.onFailure { Log.e(TAG, "Download to gallery failed", it) }
     }
 
+    suspend fun downloadBitmapToGallery(
+        bitmap: Bitmap,
+        title: String,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            saveBitmapToGallery(
+                bitmap = bitmap,
+                title = title,
+                suffix = "",
+                successMsg = "Saved to Pictures/Tinta",
+            )
+        }.onFailure { Log.e(TAG, "Bitmap download to gallery failed", it) }
+    }
+
     suspend fun exportMultipleSizes(
         item: WallpaperItem,
         editParams: WallpaperEditParams,

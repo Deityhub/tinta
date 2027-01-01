@@ -25,6 +25,7 @@ import com.example.data.DAILY_FRESH_KEEP_LATEST
 import com.example.data.DailyFreshPlan
 import com.example.data.DailyFreshPromptPlanner
 import com.example.data.PrismWallDatabase
+import com.example.data.ScheduledRotationClaim
 import com.example.data.WallpaperAspect
 import com.example.data.WallpaperDeviceHelper
 import com.example.data.WallpaperEditParams
@@ -40,6 +41,8 @@ import com.example.data.toParams
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
@@ -51,6 +54,8 @@ internal const val UNIQUE_ROTATION_WORK_NAME = "tinta_wallpaper_rotation_trigger
 internal const val KEY_SCHEDULED_DUE_AT = "scheduled_due_at"
 private const val UNLOCK_COOLDOWN_MS = 15L * 60L * 1000L
 private const val ALARM_EARLY_TOLERANCE_MS = 30_000L
+
+private val rotationRunMutex = Mutex()
 
 class WallpaperRotateWorker(
     appContext: Context,
@@ -66,34 +71,60 @@ class WallpaperRotateWorker(
         }
 
         val scheduledDueAt = inputData.getLong(KEY_SCHEDULED_DUE_AT, 0L)
+            .takeIf { it > 0L }
+            ?: 1L
         if (shouldSkipScheduledRotation(config, scheduledDueAt)) {
             WallpaperRotationScheduler.rescheduleAfterRun(applicationContext, prefsRepo)
             return Result.success()
         }
 
-        val outcome = performWallpaperRotation(
-            context = applicationContext,
-            config = config,
-            prefsRepo = prefsRepo,
-        )
+        var latestConfig = config
+        val outcome = rotationRunMutex.withLock {
+            latestConfig = prefsRepo.getConfig()
+            when {
+                !latestConfig.enabled -> ScheduledRotationOutcome.Skipped
+                isRotationSlotAlreadyAttempted(latestConfig, scheduledDueAt) ->
+                    ScheduledRotationOutcome.Skipped
+                shouldSkipScheduledRotation(latestConfig, scheduledDueAt) ->
+                    ScheduledRotationOutcome.Skipped
+                else -> performScheduledWallpaperRotation(
+                    context = applicationContext,
+                    config = latestConfig,
+                    prefsRepo = prefsRepo,
+                    scheduledDueAt = scheduledDueAt,
+                )
+            }
+        }
 
         WallpaperRotationScheduler.rescheduleAfterRun(applicationContext, prefsRepo)
 
-        return outcome.fold(
-            onSuccess = {
-                Log.i(TAG, "Auto-rotated wallpaper to ${it.title}")
+        return when (outcome) {
+            is ScheduledRotationOutcome.Rotated -> {
+                Log.i(TAG, "Auto-rotated wallpaper to ${outcome.item.title}")
                 Result.success()
-            },
-            onFailure = { err ->
-                Log.w(TAG, "Auto-rotate failed", err)
-                if (config.dailyFreshEnabled) {
-                    RotationNotificationHelper.notifyFailure(applicationContext, err.message)
+            }
+            ScheduledRotationOutcome.Skipped -> Result.success()
+            is ScheduledRotationOutcome.Failed -> {
+                Log.w(TAG, "Auto-rotate failed", outcome.error)
+                if (latestConfig.dailyFreshEnabled) {
+                    RotationNotificationHelper.notifyFailure(applicationContext, outcome.error.message)
                 }
                 Result.failure()
-            },
-        )
+            }
+        }
     }
 }
+
+private sealed interface ScheduledRotationOutcome {
+    data class Rotated(val item: WallpaperItem) : ScheduledRotationOutcome
+    data object Skipped : ScheduledRotationOutcome
+    data class Failed(val error: Throwable) : ScheduledRotationOutcome
+}
+
+internal fun isRotationSlotAlreadyAttempted(
+    config: AutoRotateConfig,
+    scheduledDueAt: Long,
+): Boolean = scheduledDueAt > 0L && config.lastRotationAttemptAt >= scheduledDueAt
 
 internal fun shouldSkipScheduledRotation(
     config: AutoRotateConfig,
@@ -107,11 +138,15 @@ internal fun shouldSkipScheduledRotation(
 
 internal fun scheduledDueAtForAlarmTrigger(
     config: AutoRotateConfig,
+    storedDueAt: Long? = null,
     nowMs: Long = System.currentTimeMillis(),
 ): Long? {
-    if (config.dayNightEnabled || config.lastRotationAttemptAt <= 0L) return 0L
+    if (storedDueAt != null && storedDueAt > 0L) {
+        return storedDueAt.takeIf { it <= nowMs + ALARM_EARLY_TOLERANCE_MS }
+    }
+    if (config.dayNightEnabled || config.lastRotationAttemptAt <= 0L) return null
     val dueAt = scheduledRotationDueAtMillis(config, nowMs) ?: return null
-    return if (dueAt > nowMs + ALARM_EARLY_TOLERANCE_MS) null else dueAt
+    return dueAt.takeIf { it <= nowMs + ALARM_EARLY_TOLERANCE_MS }
 }
 
 object WallpaperRotationScheduler {
@@ -119,6 +154,9 @@ object WallpaperRotationScheduler {
         val appContext = context.applicationContext
         if (!config.enabled) {
             WallpaperRotationAlarm.cancel(appContext)
+            return
+        }
+        if (!WallpaperRotationAlarm.hasStoredDueAt(appContext) && hasActiveRotationWork(appContext)) {
             return
         }
         WallpaperRotationAlarm.scheduleNext(appContext, config, resetStoredDueAt = false)
@@ -159,7 +197,8 @@ object WallpaperRotationScheduler {
             return
         }
 
-        val scheduledDueAt = scheduledDueAtForAlarmTrigger(config)
+        val storedDueAt = WallpaperRotationAlarm.consumeStoredDueAt(appContext)
+        val scheduledDueAt = scheduledDueAtForAlarmTrigger(config, storedDueAt)
         if (scheduledDueAt == null) {
             WallpaperRotationAlarm.scheduleNext(appContext, config)
             return
@@ -182,6 +221,15 @@ object WallpaperRotationScheduler {
         withContext(Dispatchers.IO) { operation.result.get() }
     }
 
+    private suspend fun hasActiveRotationWork(context: Context): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            WorkManager.getInstance(context)
+                .getWorkInfosForUniqueWork(UNIQUE_ROTATION_WORK_NAME)
+                .get()
+                .any { !it.state.isFinished }
+        }.getOrDefault(false)
+    }
+
     private fun aiRotationConstraints(config: AutoRotateConfig): Constraints =
         Constraints.Builder()
             .setRequiredNetworkType(
@@ -198,11 +246,13 @@ object WallpaperRotationScheduler {
         val appContext = context.applicationContext
         val prefsRepo = AutoRotatePreferencesRepository(appContext)
         val config = configOverride ?: prefsRepo.getConfig()
-        val result = performWallpaperRotation(
-            context = appContext,
-            config = config,
-            prefsRepo = prefsRepo,
-        )
+        val result = rotationRunMutex.withLock {
+            performWallpaperRotation(
+                context = appContext,
+                config = config,
+                prefsRepo = prefsRepo,
+            )
+        }
         rescheduleAfterRun(appContext, prefsRepo)
         return result
     }
@@ -218,11 +268,13 @@ object WallpaperRotationScheduler {
             }
         }
         val updatedConfig = prefsRepo.getConfig()
-        val result = performWallpaperRotation(
-            context = appContext,
-            config = updatedConfig,
-            prefsRepo = prefsRepo,
-        )
+        val result = rotationRunMutex.withLock {
+            performWallpaperRotation(
+                context = appContext,
+                config = updatedConfig,
+                prefsRepo = prefsRepo,
+            )
+        }
         rescheduleAfterRun(appContext, prefsRepo)
         return result
     }
@@ -230,16 +282,23 @@ object WallpaperRotationScheduler {
     suspend fun rotateOnUnlockIfDue(context: Context) {
         val appContext = context.applicationContext
         val prefsRepo = AutoRotatePreferencesRepository(appContext)
-        val config = prefsRepo.getConfig()
-        if (!config.enabled || !config.rotateOnUnlock) return
-        val elapsed = System.currentTimeMillis() - config.lastRotatedAt
-        if (elapsed < UNLOCK_COOLDOWN_MS) return
-        performWallpaperRotation(
-            context = appContext,
-            config = config,
-            prefsRepo = prefsRepo,
-        )
-        rescheduleAfterRun(appContext, prefsRepo)
+        val initialConfig = prefsRepo.getConfig()
+        if (!initialConfig.enabled || !initialConfig.rotateOnUnlock) return
+        val rotated = rotationRunMutex.withLock {
+            val config = prefsRepo.getConfig()
+            if (!config.enabled || !config.rotateOnUnlock) return@withLock false
+            val elapsed = System.currentTimeMillis() - config.lastRotatedAt
+            if (elapsed < UNLOCK_COOLDOWN_MS) return@withLock false
+            performWallpaperRotation(
+                context = appContext,
+                config = config,
+                prefsRepo = prefsRepo,
+            )
+            true
+        }
+        if (rotated) {
+            rescheduleAfterRun(appContext, prefsRepo)
+        }
     }
 }
 
@@ -325,12 +384,86 @@ private suspend fun performWallpaperRotation(
     context: Context,
     config: AutoRotateConfig,
     prefsRepo: AutoRotatePreferencesRepository,
+): kotlin.Result<WallpaperItem> = executeWallpaperRotation(
+    context = context,
+    config = config,
+    prefsRepo = prefsRepo,
+)
+
+private suspend fun performScheduledWallpaperRotation(
+    context: Context,
+    config: AutoRotateConfig,
+    prefsRepo: AutoRotatePreferencesRepository,
+    scheduledDueAt: Long,
+): ScheduledRotationOutcome {
+    return when (val claim = prefsRepo.claimScheduledRotation(scheduledDueAt)) {
+        ScheduledRotationClaim.Claimed -> executeWallpaperRotation(
+            context = context,
+            config = config,
+            prefsRepo = prefsRepo,
+            onGeneratedSaved = { item ->
+                prefsRepo.recordScheduledRotationGeneration(scheduledDueAt, item.id)
+            },
+        ).toScheduledOutcome()
+        is ScheduledRotationClaim.Resume -> {
+            val db = PrismWallDatabase.getInstance(context)
+            val deviceHelper = WallpaperDeviceHelper(context)
+            val saved = db.wallpaperDao().getById(claim.wallpaperId)?.toDomain()
+            val result = if (saved == null) {
+                kotlin.Result.failure(
+                    IllegalStateException("Couldn't find the saved AI wallpaper for this rotation."),
+                )
+            } else {
+                applyGeneratedAiRotationWallpaper(
+                    context = context,
+                    config = config,
+                    prefsRepo = prefsRepo,
+                    db = db,
+                    deviceHelper = deviceHelper,
+                    wallpaperRepo = wallpaperRepositoryFor(db, deviceHelper),
+                    savedFresh = saved,
+                )
+            }
+            recordRotationResult(prefsRepo, result)
+            result.toScheduledOutcome()
+        }
+        ScheduledRotationClaim.AlreadyAttempted -> ScheduledRotationOutcome.Skipped
+        ScheduledRotationClaim.AlreadyClaimed -> {
+            val result = kotlin.Result.failure<WallpaperItem>(
+                IllegalStateException("The previous rotation attempt was interrupted before it saved a wallpaper."),
+            )
+            recordRotationResult(prefsRepo, result)
+            result.toScheduledOutcome()
+        }
+    }
+}
+
+private fun kotlin.Result<WallpaperItem>.toScheduledOutcome(): ScheduledRotationOutcome =
+    fold(
+        onSuccess = { ScheduledRotationOutcome.Rotated(it) },
+        onFailure = { ScheduledRotationOutcome.Failed(it) },
+    )
+
+private suspend fun executeWallpaperRotation(
+    context: Context,
+    config: AutoRotateConfig,
+    prefsRepo: AutoRotatePreferencesRepository,
+    onGeneratedSaved: (suspend (WallpaperItem) -> Unit)? = null,
 ): kotlin.Result<WallpaperItem> {
     val result = performWallpaperRotationInternal(
         context = context,
         config = config,
         prefsRepo = prefsRepo,
+        onGeneratedSaved = onGeneratedSaved,
     )
+    recordRotationResult(prefsRepo, result)
+    return result
+}
+
+private suspend fun recordRotationResult(
+    prefsRepo: AutoRotatePreferencesRepository,
+    result: kotlin.Result<WallpaperItem>,
+) {
     runCatching {
         prefsRepo.recordRotationAttempt(
             success = result.isSuccess,
@@ -340,13 +473,13 @@ private suspend fun performWallpaperRotation(
             ),
         )
     }
-    return result
 }
 
 private suspend fun performWallpaperRotationInternal(
     context: Context,
     config: AutoRotateConfig,
     prefsRepo: AutoRotatePreferencesRepository,
+    onGeneratedSaved: (suspend (WallpaperItem) -> Unit)? = null,
 ): kotlin.Result<WallpaperItem> {
     val db = PrismWallDatabase.getInstance(context)
     val wallpaperDao = db.wallpaperDao()
@@ -362,6 +495,7 @@ private suspend fun performWallpaperRotationInternal(
             prefsRepo = prefsRepo,
             db = db,
             deviceHelper = deviceHelper,
+            onGeneratedSaved = onGeneratedSaved,
         )
     }
 
@@ -465,24 +599,28 @@ private suspend fun performWallpaperRotationInternal(
     }
 }
 
+private fun wallpaperRepositoryFor(
+    db: PrismWallDatabase,
+    deviceHelper: WallpaperDeviceHelper,
+): WallpaperRepository = WallpaperRepository(
+    dao = db.wallpaperDao(),
+    appliedDao = db.appliedWallpaperDao(),
+    collectionDao = db.collectionDao(),
+    editConfigDao = db.editConfigDao(),
+    promptRecipeDao = db.promptRecipeDao(),
+    customEditorLookDao = db.customEditorLookDao(),
+    deviceHelper = deviceHelper,
+)
+
 private suspend fun generateAiRotationWallpaper(
     context: Context,
     config: AutoRotateConfig,
     prefsRepo: AutoRotatePreferencesRepository,
     db: PrismWallDatabase,
     deviceHelper: WallpaperDeviceHelper,
+    onGeneratedSaved: (suspend (WallpaperItem) -> Unit)? = null,
 ): kotlin.Result<WallpaperItem> {
-    val wallpaperDao = db.wallpaperDao()
-    val appliedDao = db.appliedWallpaperDao()
-    val wallpaperRepo = WallpaperRepository(
-        dao = wallpaperDao,
-        appliedDao = appliedDao,
-        collectionDao = db.collectionDao(),
-        editConfigDao = db.editConfigDao(),
-        promptRecipeDao = db.promptRecipeDao(),
-        customEditorLookDao = db.customEditorLookDao(),
-        deviceHelper = deviceHelper,
-    )
+    val wallpaperRepo = wallpaperRepositoryFor(db, deviceHelper)
     val aiRepo = WallpaperAiRepository()
     val aiConfig = AiProviderPreferencesRepository(context).getConfig()
     val plannerHistory = runCatching { prefsRepo.getDailyFreshHistory() }.getOrDefault(emptyList())
@@ -532,6 +670,30 @@ private suspend fun generateAiRotationWallpaper(
     runCatching {
         prefsRepo.recordDailyFreshPlan(plan.copy(prompt = promptToUse))
     }
+    runCatching {
+        onGeneratedSaved?.invoke(savedFresh)
+    }
+    return applyGeneratedAiRotationWallpaper(
+        context = context,
+        config = config,
+        prefsRepo = prefsRepo,
+        db = db,
+        deviceHelper = deviceHelper,
+        wallpaperRepo = wallpaperRepo,
+        savedFresh = savedFresh,
+    )
+}
+
+private suspend fun applyGeneratedAiRotationWallpaper(
+    context: Context,
+    config: AutoRotateConfig,
+    prefsRepo: AutoRotatePreferencesRepository,
+    db: PrismWallDatabase,
+    deviceHelper: WallpaperDeviceHelper,
+    wallpaperRepo: WallpaperRepository,
+    savedFresh: WallpaperItem,
+): kotlin.Result<WallpaperItem> {
+    val appliedDao = db.appliedWallpaperDao()
     val applyFresh = deviceHelper.setDeviceWallpaper(savedFresh, config.target, WallpaperEditParams())
     if (applyFresh.isFailure) {
         return kotlin.Result.failure(

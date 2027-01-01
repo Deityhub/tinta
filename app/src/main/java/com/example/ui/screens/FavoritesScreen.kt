@@ -49,7 +49,6 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -81,12 +80,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.ActiveWallpapersState
+import com.example.data.CollectionSortOrder
 import com.example.data.CollectionSummary
 import com.example.data.ColorFamily
 import com.example.data.WallpaperItem
 import com.example.data.WallpaperMood
 import com.example.data.WallpaperSortOrder
 import com.example.data.WallpaperStyle
+import com.example.ui.components.CollectionPickerSheet
+import com.example.ui.components.CollectionSearchAndSortBar
 import com.example.ui.components.CreateEditCollectionDialog
 import com.example.ui.components.SearchAndSortBar
 import com.example.ui.components.TintaFilterPill
@@ -109,6 +111,11 @@ fun FavoritesScreen(
     totalFavoritesCount: Int,
     totalCreationsCount: Int,
     collections: List<CollectionSummary>,
+    filteredCollections: List<CollectionSummary>,
+    collectionsSearchQuery: String,
+    collectionsSortOrder: CollectionSortOrder,
+    onCollectionsSearchQueryChange: (String) -> Unit,
+    onCollectionsSortOrderChange: (CollectionSortOrder) -> Unit,
     selectedCollectionId: String?,
     selectedCollectionItems: List<WallpaperItem>,
     searchQuery: String,
@@ -133,6 +140,7 @@ fun FavoritesScreen(
     onBatchDelete: (List<WallpaperItem>) -> Unit = {},
     onSelectCollection: (String?) -> Unit,
     onCreateCollection: (String) -> Unit,
+    onCreateCollectionWithItems: (String, List<WallpaperItem>) -> Unit = { _, _ -> },
     onRenameCollection: (String, String) -> Unit,
     onDeleteCollection: (String) -> Unit,
     isCollectionPackBusy: Boolean = false,
@@ -144,7 +152,6 @@ fun FavoritesScreen(
     onDeleteWallpaper: (WallpaperItem) -> Unit,
     onNavigateToCreate: () -> Unit,
     onNavigateToExplore: () -> Unit,
-    onOpenStorageManager: () -> Unit,
 ) {
     var activeFilter by remember { mutableStateOf(LibraryFilter.CREATIONS) }
     var pendingDelete by remember { mutableStateOf<WallpaperItem?>(null) }
@@ -154,7 +161,7 @@ fun FavoritesScreen(
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
-    var showBatchCollectionDialog by remember { mutableStateOf(false) }
+    var showBatchCollectionPicker by remember { mutableStateOf(false) }
 
     val importPhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -315,25 +322,6 @@ fun FavoritesScreen(
                                 }
                             }
                         }
-                        IconButton(
-                            onClick = onOpenStorageManager,
-                            modifier = Modifier.testTag("open_storage_manager_button"),
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.size(42.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Storage,
-                                        contentDescription = stringResource(R.string.cd_storage_manager),
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                            }
-                        }
                     }
                     Spacer(modifier = Modifier.height(16.dp))
 
@@ -423,19 +411,17 @@ fun FavoritesScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     if (activeFilter == LibraryFilter.COLLECTIONS && selectedCollection == null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             Text(
                                 text = "YOUR FOLDERS",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            Spacer(modifier = Modifier.height(8.dp))
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 FilledTonalButton(
                                     onClick = {
@@ -443,7 +429,10 @@ fun FavoritesScreen(
                                     },
                                     enabled = !isCollectionPackBusy,
                                     shape = CircleShape,
-                                    modifier = Modifier.testTag("import_collection_pack_button"),
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("import_collection_pack_button"),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.Upload,
@@ -456,7 +445,9 @@ fun FavoritesScreen(
                                 FilledTonalButton(
                                     onClick = { showCreateCollectionDialog = true },
                                     shape = CircleShape,
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
                                     modifier = Modifier
+                                        .weight(1f)
                                         .testTag("new_collection_button"),
                                 ) {
                                     Icon(
@@ -465,9 +456,18 @@ fun FavoritesScreen(
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("New Collection")
+                                    Text("New Collection", maxLines = 1)
                                 }
                             }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            CollectionSearchAndSortBar(
+                                query = collectionsSearchQuery,
+                                onQueryChange = onCollectionsSearchQueryChange,
+                                sortOrder = collectionsSortOrder,
+                                onSortChange = onCollectionsSortOrderChange,
+                                placeholder = "Search collections…",
+                                testTagPrefix = "collections",
+                            )
                         }
                     } else {
                         SearchAndSortBar(
@@ -520,8 +520,35 @@ fun FavoritesScreen(
                             onCreateCollection = { showCreateCollectionDialog = true },
                         )
                     }
+                } else if (filteredCollections.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(24.dp),
+                            ) {
+                                Text(
+                                    text = "No collections match \"${collectionsSearchQuery.trim()}\"",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                TextButton(
+                                    onClick = { onCollectionsSearchQueryChange("") },
+                                    modifier = Modifier.testTag("collections_clear_search"),
+                                ) {
+                                    Text("Clear search")
+                                }
+                            }
+                        }
+                    }
                 } else {
-                    items(items = collections, key = { it.id }) { collection ->
+                    items(items = filteredCollections, key = { it.id }) { collection ->
                         CollectionCard(
                             collection = collection,
                             onClick = { onSelectCollection(collection.id) },
@@ -693,7 +720,7 @@ fun FavoritesScreen(
                     }
                     IconButton(
                         onClick = {
-                            if (selectedItems.isNotEmpty()) showBatchCollectionDialog = true
+                            if (selectedItems.isNotEmpty()) showBatchCollectionPicker = true
                         },
                         enabled = selectedItems.isNotEmpty(),
                         modifier = Modifier.testTag("batch_add_collection_button"),
@@ -820,65 +847,28 @@ fun FavoritesScreen(
         )
     }
 
-    if (showBatchCollectionDialog) {
-        TintaPopupDialog(
-            onDismissRequest = { showBatchCollectionDialog = false },
-            title = "Add to Collection",
-            message = if (collections.isEmpty()) {
-                "Create a collection folder first to organize your selection."
-            } else {
-                "Add ${selectedItems.size} selected wallpaper(s) to a folder."
-            },
-            icon = Icons.Outlined.CreateNewFolder,
-            confirmLabel = if (collections.isEmpty()) "New Folder" else "Done",
-            onConfirm = {
-                showBatchCollectionDialog = false
-                if (collections.isEmpty()) {
-                    showCreateCollectionDialog = true
+    if (showBatchCollectionPicker) {
+        CollectionPickerSheet(
+            items = selectedItems,
+            collections = collections,
+            onToggleInCollection = { collectionId, items ->
+                val collection = collections.firstOrNull { it.id == collectionId }
+                val allInCollection = items.isNotEmpty() && items.all { it.id in collection?.wallpaperIds.orEmpty() }
+                if (allInCollection) {
+                    onRemoveFromCollection(collectionId, items)
+                } else {
+                    onBatchAddToCollection(collectionId, items)
                 }
+                showBatchCollectionPicker = false
+                exitSelectionMode()
             },
-        ) {
-            if (collections.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    collections.forEach { col ->
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onBatchAddToCollection(col.id, selectedItems)
-                                    showBatchCollectionDialog = false
-                                    exitSelectionMode()
-                                },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Folder,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = col.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    text = "${col.itemCount}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
+            onCreateCollection = { name, items ->
+                onCreateCollectionWithItems(name, items)
+                showBatchCollectionPicker = false
+                exitSelectionMode()
+            },
+            onDismiss = { showBatchCollectionPicker = false },
+        )
     }
 }
 

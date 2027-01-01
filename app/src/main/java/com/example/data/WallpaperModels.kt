@@ -407,6 +407,12 @@ enum class WallpaperSortOrder(val label: String) {
     RESOLUTION("Resolution"),
 }
 
+enum class CollectionSortOrder(val label: String) {
+    NEWEST("Newest"),
+    NAME_AZ("Name A–Z"),
+    MOST_WALLPAPERS("Most wallpapers"),
+}
+
 data class CollectionSummary(
     val id: String,
     val name: String,
@@ -415,6 +421,27 @@ data class CollectionSummary(
     val coverItem: WallpaperItem?,
 ) {
     val itemCount: Int get() = wallpaperIds.size
+}
+
+fun filterAndSortCollections(
+    collections: List<CollectionSummary>,
+    query: String,
+    sortOrder: CollectionSortOrder,
+): List<CollectionSummary> {
+    val needle = query.trim()
+    val filtered = if (needle.isEmpty()) {
+        collections
+    } else {
+        collections.filter { it.name.contains(needle, ignoreCase = true) }
+    }
+    return when (sortOrder) {
+        CollectionSortOrder.NEWEST -> filtered.sortedByDescending { it.createdAt }
+        CollectionSortOrder.NAME_AZ -> filtered.sortedBy { it.name.lowercase() }
+        CollectionSortOrder.MOST_WALLPAPERS -> filtered.sortedWith(
+            compareByDescending<CollectionSummary> { it.itemCount }
+                .thenByDescending { it.createdAt },
+        )
+    }
 }
 
 object CuratedCatalog {

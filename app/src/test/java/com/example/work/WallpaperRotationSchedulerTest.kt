@@ -70,11 +70,45 @@ class WallpaperRotationSchedulerTest {
             scheduledDueAtForAlarmTrigger(config, nowMs = dueAt + TimeUnit.SECONDS.toMillis(10)),
         )
         assertNull(scheduledDueAtForAlarmTrigger(config, nowMs = attemptedAt))
-        assertEquals(
-            0L,
+        assertNull(
             scheduledDueAtForAlarmTrigger(
                 config.copy(lastRotationAttemptAt = 0L),
                 nowMs = attemptedAt,
+            ),
+        )
+    }
+
+    @Test
+    fun `alarm trigger uses the stored due time for first run and day-night schedules`() {
+        val storedDueAt = 5_000_000L
+        val firstRunConfig = AutoRotateConfig(enabled = true, intervalHours = 1)
+        val dayNightConfig = AutoRotateConfig(
+            enabled = true,
+            dayNightEnabled = true,
+            lastRotationAttemptAt = 1_000L,
+        )
+
+        assertEquals(
+            storedDueAt,
+            scheduledDueAtForAlarmTrigger(
+                firstRunConfig,
+                storedDueAt = storedDueAt,
+                nowMs = storedDueAt + TimeUnit.SECONDS.toMillis(5),
+            ),
+        )
+        assertEquals(
+            storedDueAt,
+            scheduledDueAtForAlarmTrigger(
+                dayNightConfig,
+                storedDueAt = storedDueAt,
+                nowMs = storedDueAt - TimeUnit.SECONDS.toMillis(5),
+            ),
+        )
+        assertNull(
+            scheduledDueAtForAlarmTrigger(
+                firstRunConfig,
+                storedDueAt = storedDueAt,
+                nowMs = storedDueAt - TimeUnit.MINUTES.toMillis(5),
             ),
         )
     }
@@ -91,5 +125,15 @@ class WallpaperRotationSchedulerTest {
                 nowMs = 1_000L,
             ),
         )
+    }
+
+    @Test
+    fun `rotation slot counts as attempted once the attempt timestamp reaches its due time`() {
+        val config = AutoRotateConfig(enabled = true, intervalHours = 1, lastRotationAttemptAt = 2_000L)
+
+        assertTrue(isRotationSlotAlreadyAttempted(config, scheduledDueAt = 1_000L))
+        assertTrue(isRotationSlotAlreadyAttempted(config, scheduledDueAt = 2_000L))
+        assertFalse(isRotationSlotAlreadyAttempted(config, scheduledDueAt = 2_001L))
+        assertFalse(isRotationSlotAlreadyAttempted(config, scheduledDueAt = 0L))
     }
 }
