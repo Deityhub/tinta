@@ -524,6 +524,7 @@ private fun TintaApp(
                                     onOpenPreview = viewModel::openPreview,
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onDownload = viewModel::downloadWallpaper,
+                                    onSaveGeneratedToLibrary = viewModel::saveGeneratedWallpaperToLibrary,
                                     onApplyWallpaper = viewModel::applyWallpaper,
                                     onApplyWallpaperPair = viewModel::applyWallpaperPair,
                                     isExportingMultiSizes = isExportingMultiSizes,

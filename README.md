@@ -70,6 +70,7 @@
 - **Design (Procedural) Mode**: Generate crisp wallpapers fully offline using 8 pattern engines (*Mesh*, *Aurora*, *Frost Glass*, *Pleated Silk*, *Halo Orb*, *Prism Beams*, *Contour*, *AMOLED Grid*), 6 curated palette presets, editable color stops with color picker/paste-hex, seed shuffle, grain and pattern-scale controls, an optional base photo with overlay/blur/dim blending, **Match Colors** from the base photo, **Grab Colors** from any wallpaper, and shareable/importable preset codes (`TINTA1:` or JSON).
 - **Art Styles & Output Controls**: Choose from *Abstract 3D*, *Photography*, *Architecture*, *Botanical*, *OLED Dark*, and *Cosmic* styles, with aspect ratios (`9:16`, `3:4`, `1:1`, `16:9`) and fidelity tiers (`1K`, `2K`, `4K`).
 - **Cohesive Lock + Home Pair**: Enable pair mode to generate a hero Lock Screen wallpaper plus a calm matching Home Screen companion (including live Design previews) and apply both together.
+- **Preview Before Saving**: Opening a generated AI result or live Design preview never adds it to the Library automatically. Tap **Save to Library** (or **Save to Collection** / favorite) when you want to keep it.
 - **Live Design Preview & Save/Apply**: Live procedural preview, save to Library, download to gallery, or apply to **Home**, **Lock**, **Both**, or **Paired Mode**.
 
 ### 2. Explore

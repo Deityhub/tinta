@@ -45,7 +45,9 @@ import com.example.data.filterAndSortCollections
 import com.example.data.WallpaperMood
 import com.example.data.LocalBackupManager
 import com.example.data.NegativePromptPreset
+import com.example.data.DRAFT_WALLPAPER_ID_PREFIX
 import com.example.data.PrismWallDatabase
+import com.example.data.PREVIEW_WALLPAPER_ID_PREFIX
 import com.example.data.ProceduralConfig
 import com.example.data.ProceduralPalettePreset
 import com.example.data.ProceduralPattern
@@ -930,8 +932,12 @@ class PrismWallViewModel(
     fun resetCurrentStudioMode() {
         timerJob?.cancel()
         generationJob?.cancel()
-        val currentMode = _studioState.value.promptMode
-        _studioState.value = StudioUiState(promptMode = currentMode)
+        val current = _studioState.value
+        val previous = current.generationState as? GenerationUiState.Success
+        if (previous != null) {
+            discardStudioDrafts(previous.wallpaper, previous.companionHomeWallpaper)
+        }
+        _studioState.value = StudioUiState(promptMode = current.promptMode)
         _events.tryEmit(UiEvent.ShowMessage("Studio settings reset"))
     }
 
@@ -984,6 +990,7 @@ class PrismWallViewModel(
     }
 
     fun selectProceduralPattern(pattern: ProceduralPattern) {
+        discardCurrentStudioDrafts()
         _studioState.update { state ->
             state.copy(
                 procedural = state.procedural.copy(pattern = pattern),
@@ -997,6 +1004,7 @@ class PrismWallViewModel(
     }
 
     fun selectProceduralPalettePreset(preset: ProceduralPalettePreset) {
+        discardCurrentStudioDrafts()
         _studioState.update { state ->
             state.copy(
                 procedural = state.procedural.copy(
@@ -1013,6 +1021,7 @@ class PrismWallViewModel(
     }
 
     fun updateProceduralHexStop(index: Int, hex: String) {
+        discardCurrentStudioDrafts()
         _studioState.update { state ->
             val updated = state.procedural.hexStops.toMutableList()
             if (index in updated.indices) {
@@ -1030,6 +1039,7 @@ class PrismWallViewModel(
     }
 
     fun randomizeProceduralSeed() {
+        discardCurrentStudioDrafts()
         _studioState.update { state ->
             val currentColors = state.procedural.hexStops.map { it.uppercase() }
             val nextPalette = ProceduralPresets.palettes
@@ -1053,6 +1063,7 @@ class PrismWallViewModel(
     }
 
     fun resetProceduralDesign() {
+        discardCurrentStudioDrafts()
         _studioState.update { state ->
             state.copy(
                 procedural = ProceduralConfig(),
@@ -1069,6 +1080,7 @@ class PrismWallViewModel(
     }
 
     fun updateProceduralGrain(grain: Float) {
+        discardCurrentStudioDrafts()
         _studioState.update { state ->
             state.copy(
                 procedural = state.procedural.copy(softGrain = grain.coerceIn(0f, 0.35f)),
@@ -1082,6 +1094,7 @@ class PrismWallViewModel(
     }
 
     fun updateProceduralScale(scale: Float) {
+        discardCurrentStudioDrafts()
         _studioState.update { state ->
             state.copy(
                 procedural = state.procedural.copy(patternScale = scale.coerceIn(0.2f, 1f)),
@@ -1095,6 +1108,7 @@ class PrismWallViewModel(
     }
 
     fun updateProceduralPhotoOverlay(overlay: Float) {
+        discardCurrentStudioDrafts()
         _studioState.update { state ->
             state.copy(
                 procedural = state.procedural.copy(photoOverlayStrength = overlay.coerceIn(0f, 1f)),
@@ -1108,6 +1122,7 @@ class PrismWallViewModel(
     }
 
     fun updateProceduralPhotoBlur(blur: Float) {
+        discardCurrentStudioDrafts()
         _studioState.update { state ->
             state.copy(
                 procedural = state.procedural.copy(photoBlur = blur.coerceIn(0f, 1f)),
@@ -1121,6 +1136,7 @@ class PrismWallViewModel(
     }
 
     fun updateProceduralPhotoDim(dim: Float) {
+        discardCurrentStudioDrafts()
         _studioState.update { state ->
             state.copy(
                 procedural = state.procedural.copy(photoDim = dim.coerceIn(0f, 0.75f)),
@@ -1139,6 +1155,7 @@ class PrismWallViewModel(
             _studioState.update { it.copy(isImportingProceduralImage = true) }
             deviceHelper.loadBitmapFromUri(uri).fold(
                 onSuccess = { bitmap ->
+                    discardCurrentStudioDrafts()
                     _studioState.update { state ->
                         state.copy(
                             promptMode = PromptMode.PROCEDURAL,
@@ -1167,6 +1184,7 @@ class PrismWallViewModel(
     }
 
     fun clearProceduralSource() {
+        discardCurrentStudioDrafts()
         _studioState.update { state ->
             state.copy(
                 proceduralSourceBitmap = null,
@@ -1194,6 +1212,7 @@ class PrismWallViewModel(
                         } else {
                             hexStops
                         }
+                        discardCurrentStudioDrafts()
                         _studioState.update { state ->
                             state.copy(
                                 procedural = state.procedural.copy(hexStops = padded),
@@ -1226,6 +1245,7 @@ class PrismWallViewModel(
                         return@fold
                     }
                     val normalized = normalizePaletteStops(hexStops)
+                    discardCurrentStudioDrafts()
                     _studioState.update { state ->
                         state.copy(
                             promptMode = PromptMode.PROCEDURAL,
@@ -1567,6 +1587,7 @@ class PrismWallViewModel(
     }
 
     fun importDesignPreset(config: ProceduralConfig) {
+        discardCurrentStudioDrafts()
         _studioState.update { state ->
             state.copy(
                 promptMode = PromptMode.PROCEDURAL,
@@ -1882,6 +1903,10 @@ class PrismWallViewModel(
     }
 
     fun openPreview(item: WallpaperItem, queue: List<WallpaperItem> = emptyList()) {
+        val previousFallback = _previewFallbackItem.value
+        if (previousFallback != null && previousFallback.id != item.id) {
+            discardPreviewDraftIfUnsaved(previousFallback)
+        }
         val ordered = queue.distinctBy { it.id }
         _previewQueueItems.value = when {
             ordered.isEmpty() -> listOf(item)
@@ -1915,11 +1940,45 @@ class PrismWallViewModel(
 
     fun closePreview() {
         paletteJob?.cancel()
+        val currentId = _previewItemId.value
+        val fallback = _previewFallbackItem.value
+        if (fallback != null && fallback.id == currentId) {
+            discardPreviewDraftIfUnsaved(fallback)
+        }
         _previewItemId.value = null
         _previewFallbackItem.value = null
         _previewQueueItems.value = emptyList()
         _previewPalette.value = ExtractedPalette()
     }
+
+    private fun discardPreviewDraftIfUnsaved(item: WallpaperItem) {
+        if (!item.id.startsWith(PREVIEW_WALLPAPER_ID_PREFIX)) return
+        discardUnsavedDraft(item)
+    }
+
+    private fun discardStudioDrafts(vararg items: WallpaperItem?) {
+        items.filterNotNull()
+            .filter { it.id.startsWith(DRAFT_WALLPAPER_ID_PREFIX) }
+            .forEach(::discardUnsavedDraft)
+    }
+
+    private fun discardCurrentStudioDrafts() {
+        val previous = _studioState.value.generationState as? GenerationUiState.Success ?: return
+        discardStudioDrafts(previous.wallpaper, previous.companionHomeWallpaper)
+    }
+
+    private fun discardUnsavedDraft(item: WallpaperItem) {
+        viewModelScope.launch {
+            if (!wallpaperRepository.isWallpaperSaved(item.id)) {
+                deviceHelper.deleteInternalFile(item.localPath)
+                _paletteCache.update { it - item.id }
+            }
+        }
+    }
+
+    private fun isTransientWallpaper(item: WallpaperItem): Boolean =
+        item.id.startsWith(PREVIEW_WALLPAPER_ID_PREFIX) ||
+            item.id.startsWith(DRAFT_WALLPAPER_ID_PREFIX)
 
     fun usePromptInStudio(item: WallpaperItem) {
         val matchedStyle = WallpaperStyle.entries.firstOrNull { it.displayName == item.style }
@@ -2008,6 +2067,10 @@ class PrismWallViewModel(
 
         val activeAiConfig = aiProviderConfig.value
         if (!activeAiConfig.hasKeyFor(activeAiConfig.activeProvider)) {
+            val previous = current.generationState as? GenerationUiState.Success
+            if (previous != null) {
+                discardStudioDrafts(previous.wallpaper, previous.companionHomeWallpaper)
+            }
             _studioState.update { it.copy(generationState = GenerationUiState.Idle) }
             emitFriendlyError(
                 message = "Add your ${activeAiConfig.activeProvider.displayName} API key in AI Settings to get started.",
@@ -2018,6 +2081,11 @@ class PrismWallViewModel(
         }
 
         val negativePrompt = current.effectiveNegativePrompt
+
+        val previous = current.generationState as? GenerationUiState.Success
+        if (previous != null) {
+            discardStudioDrafts(previous.wallpaper, previous.companionHomeWallpaper)
+        }
 
         timerJob?.cancel()
         generationJob?.cancel()
@@ -2067,7 +2135,7 @@ class PrismWallViewModel(
                 }
                 when (result) {
                     is ImageGenerationResult.Success -> {
-                        val savedItem = wallpaperRepository.saveGeneratedWallpaper(
+                        val generatedItem = wallpaperRepository.createDraftWallpaper(
                             bitmap = result.bitmap,
                             prompt = promptText,
                             style = current.selectedStyle,
@@ -2088,13 +2156,13 @@ class PrismWallViewModel(
                                 negativePrompt = "$negativePrompt, busy center detail, harsh contrast",
                             )
                             if (homeResult is ImageGenerationResult.Success) {
-                                companionHome = wallpaperRepository.saveGeneratedWallpaper(
+                                companionHome = wallpaperRepository.createDraftWallpaper(
                                     bitmap = homeResult.bitmap,
                                     prompt = homePrompt,
                                     style = current.selectedStyle,
                                     aspect = current.selectedAspect,
                                     resolution = current.selectedResolution,
-                                    titleOverride = "${savedItem.title} (Home)",
+                                    titleOverride = "${generatedItem.title} (Home)",
                                 )
                             }
                         }
@@ -2102,13 +2170,13 @@ class PrismWallViewModel(
                         _studioState.update {
                             it.copy(
                                 generationState = GenerationUiState.Success(
-                                    wallpaper = savedItem,
+                                    wallpaper = generatedItem,
                                     companionHomeWallpaper = companionHome,
                                 ),
                             )
                         }
                         if (current.generatePairMode && companionHome == null) {
-                            _events.tryEmit(UiEvent.ShowMessage("Saved hero wallpaper (Home companion skipped)"))
+                            _events.tryEmit(UiEvent.ShowMessage("Generated hero wallpaper (Home companion skipped)"))
                         }
                     }
                     is ImageGenerationResult.Error -> {
@@ -2289,19 +2357,20 @@ class PrismWallViewModel(
         if (_isApplying.value) return
         viewModelScope.launch {
             _isApplying.value = true
-            val result = deviceHelper.setDeviceWallpaper(item, target, editParams)
+            val resolvedItem = persistTransientWallpaperIfNeeded(item)
+            val result = deviceHelper.setDeviceWallpaper(resolvedItem, target, editParams)
             _isApplying.value = false
             result.fold(
                 onSuccess = { msg ->
                     runCatching {
-                        wallpaperRepository.recordAppliedWallpaper(item, target)
+                        wallpaperRepository.recordAppliedWallpaper(resolvedItem, target)
                         TintaWidgetProvider.refreshAllWidgets(appContext)
                     }
                     _events.tryEmit(UiEvent.ShowMessage(msg))
                 },
                 onFailure = { err ->
                     if (err is WallpaperBlockedBySystemException) {
-                        openSystemWallpaperPicker(item, editParams)
+                        openSystemWallpaperPicker(resolvedItem, editParams)
                     } else {
                         emitThrowableError(err, "Couldn't set wallpaper. Try the system picker.")
                     }
@@ -2317,7 +2386,8 @@ class PrismWallViewModel(
         if (_isApplying.value) return
         viewModelScope.launch {
             _isApplying.value = true
-            val intentResult = deviceHelper.buildSystemWallpaperIntent(item, editParams)
+            val resolvedItem = persistTransientWallpaperIfNeeded(item)
+            val intentResult = deviceHelper.buildSystemWallpaperIntent(resolvedItem, editParams)
             _isApplying.value = false
             intentResult.fold(
                 onSuccess = { intent ->
@@ -2330,13 +2400,53 @@ class PrismWallViewModel(
         }
     }
 
+    private suspend fun persistTransientWallpaperIfNeeded(item: WallpaperItem): WallpaperItem {
+        if (!isTransientWallpaper(item)) return item
+        return runCatching { wallpaperRepository.ensureWallpaperSaved(item) }.getOrDefault(item)
+    }
+
+    fun saveGeneratedWallpaperToLibrary(items: List<WallpaperItem>) {
+        val uniqueItems = items.distinctBy { it.id }
+        if (uniqueItems.isEmpty()) return
+        viewModelScope.launch {
+            runCatching {
+                var newlySaved = 0
+                uniqueItems.forEach { item ->
+                    if (!wallpaperRepository.isWallpaperSaved(item.id)) {
+                        wallpaperRepository.ensureWallpaperSaved(item)
+                        newlySaved += 1
+                    }
+                }
+                newlySaved
+            }.onSuccess { savedCount ->
+                refreshStorageStats()
+                val message = when {
+                    savedCount == 0 -> "Already in Library"
+                    savedCount == 1 -> "Saved to Library"
+                    else -> "Saved $savedCount wallpapers to Library"
+                }
+                _events.tryEmit(UiEvent.ShowMessage(message))
+            }.onFailure { err ->
+                emitThrowableError(
+                    throwable = err,
+                    fallback = "Couldn't save to Library. Please try again.",
+                    context = ErrorContext.MEDIA_IO,
+                )
+            }
+        }
+    }
+
     fun previewLiveDesign(calmHomeVariant: Boolean = false) {
         val current = _studioState.value
         if (current.isPreparingLivePreview) return
         viewModelScope.launch {
             _studioState.update { it.copy(isPreparingLivePreview = true) }
             runCatching {
-                renderAndSaveLiveDesign(current, calmHomeVariant = calmHomeVariant)
+                renderLiveDesignItem(
+                    current = current,
+                    calmHomeVariant = calmHomeVariant,
+                    persistInLibrary = false,
+                )
             }.onSuccess { item ->
                 _studioState.update { it.copy(isPreparingLivePreview = false) }
                 openPreview(item)
@@ -2468,6 +2578,16 @@ class PrismWallViewModel(
     private suspend fun renderAndSaveLiveDesign(
         current: StudioUiState,
         calmHomeVariant: Boolean,
+    ): WallpaperItem = renderLiveDesignItem(
+        current = current,
+        calmHomeVariant = calmHomeVariant,
+        persistInLibrary = true,
+    )
+
+    private suspend fun renderLiveDesignItem(
+        current: StudioUiState,
+        calmHomeVariant: Boolean,
+        persistInLibrary: Boolean,
     ): WallpaperItem {
         val bitmap = renderLiveDesignBitmap(current, calmHomeVariant)
         return try {
@@ -2476,22 +2596,35 @@ class PrismWallViewModel(
             } else {
                 WallpaperStyle.ABSTRACT_3D
             }
-            wallpaperRepository.saveGeneratedWallpaper(
-                bitmap = bitmap,
-                prompt = if (calmHomeVariant) {
-                    "${current.procedural.describePrompt()} (Calm Home companion)"
-                } else {
-                    current.procedural.describePrompt()
-                },
-                style = styleTag,
-                aspect = current.selectedAspect,
-                resolution = current.selectedResolution,
-                titleOverride = if (calmHomeVariant) {
-                    "${current.procedural.deriveTitle()} (Home)"
-                } else {
-                    current.procedural.deriveTitle()
-                },
-            )
+            val prompt = if (calmHomeVariant) {
+                "${current.procedural.describePrompt()} (Calm Home companion)"
+            } else {
+                current.procedural.describePrompt()
+            }
+            val title = if (calmHomeVariant) {
+                "${current.procedural.deriveTitle()} (Home)"
+            } else {
+                current.procedural.deriveTitle()
+            }
+            if (persistInLibrary) {
+                wallpaperRepository.saveGeneratedWallpaper(
+                    bitmap = bitmap,
+                    prompt = prompt,
+                    style = styleTag,
+                    aspect = current.selectedAspect,
+                    resolution = current.selectedResolution,
+                    titleOverride = title,
+                )
+            } else {
+                wallpaperRepository.createPreviewWallpaper(
+                    bitmap = bitmap,
+                    prompt = prompt,
+                    style = styleTag,
+                    aspect = current.selectedAspect,
+                    resolution = current.selectedResolution,
+                    titleOverride = title,
+                )
+            }
         } finally {
             bitmap.recycle()
         }
@@ -2501,13 +2634,15 @@ class PrismWallViewModel(
         if (_isApplying.value) return
         viewModelScope.launch {
             _isApplying.value = true
-            val result = deviceHelper.setPairedWallpapers(lockItem, homeItem)
+            val resolvedLock = persistTransientWallpaperIfNeeded(lockItem)
+            val resolvedHome = persistTransientWallpaperIfNeeded(homeItem)
+            val result = deviceHelper.setPairedWallpapers(resolvedLock, resolvedHome)
             _isApplying.value = false
             result.fold(
                 onSuccess = { msg ->
                     runCatching {
-                        wallpaperRepository.recordAppliedWallpaper(lockItem, WallpaperTarget.LOCK)
-                        wallpaperRepository.recordAppliedWallpaper(homeItem, WallpaperTarget.HOME)
+                        wallpaperRepository.recordAppliedWallpaper(resolvedLock, WallpaperTarget.LOCK)
+                        wallpaperRepository.recordAppliedWallpaper(resolvedHome, WallpaperTarget.HOME)
                         TintaWidgetProvider.refreshAllWidgets(appContext)
                     }
                     _events.tryEmit(UiEvent.ShowMessage(msg))

@@ -190,6 +190,7 @@ fun CreateScreen(
     onOpenPreview: (WallpaperItem) -> Unit,
     onToggleFavorite: (WallpaperItem) -> Unit,
     onDownload: (WallpaperItem) -> Unit,
+    onSaveGeneratedToLibrary: (List<WallpaperItem>) -> Unit,
     onApplyWallpaper: (WallpaperItem, WallpaperTarget) -> Unit,
     onApplyWallpaperPair: (WallpaperItem, WallpaperItem) -> Unit,
     modifier: Modifier = Modifier,
@@ -358,14 +359,23 @@ fun CreateScreen(
                             )
                         }
                     is GenerationUiState.Success -> {
+                        val resultItems = listOfNotNull(
+                            genState.wallpaper,
+                            genState.companionHomeWallpaper,
+                        )
+                        val resultSaved = resultItems.all { result ->
+                            availableWallpapers.any { it.id == result.id }
+                        }
                         StudioResultCard(
                             item = genState.wallpaper,
                             companionHomeItem = genState.companionHomeWallpaper,
+                            isSaved = resultSaved,
                             isDownloading = isDownloading,
                             isApplying = isApplying,
                             onOpenPreview = { onOpenPreview(genState.wallpaper) },
                             onOpenHomePreview = { genState.companionHomeWallpaper?.let(onOpenPreview) },
                             onToggleFavorite = { onToggleFavorite(genState.wallpaper) },
+                            onSaveToLibrary = { onSaveGeneratedToLibrary(resultItems) },
                             onDownload = { onDownload(genState.wallpaper) },
                             onSetWallpaper = { pendingApplyItem = genState.wallpaper },
                             onApplyPair = {
@@ -1974,11 +1984,13 @@ private fun StudioIdleStage(
 private fun StudioResultCard(
     item: WallpaperItem,
     companionHomeItem: WallpaperItem?,
+    isSaved: Boolean,
     isDownloading: Boolean,
     isApplying: Boolean,
     onOpenPreview: () -> Unit,
     onOpenHomePreview: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onSaveToLibrary: () -> Unit,
     onDownload: () -> Unit,
     onSetWallpaper: () -> Unit,
     onApplyPair: () -> Unit,
@@ -2119,6 +2131,32 @@ private fun StudioResultCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            FilledTonalButton(
+                onClick = onSaveToLibrary,
+                enabled = !isSaved,
+                shape = CircleShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .testTag("studio_save_to_library_button"),
+            ) {
+                Icon(
+                    imageVector = if (isSaved) Icons.Filled.Bookmarks else Icons.Filled.Save,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = when {
+                        isSaved -> "Saved to Library"
+                        companionHomeItem != null -> "Save Pair to Library"
+                        else -> "Save to Library"
+                    },
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -2146,7 +2184,7 @@ private fun StudioResultCard(
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = if (isDownloading) "Saving…" else "Save")
+                    Text(text = if (isDownloading) "Saving…" else "Download")
                 }
 
                 Button(
