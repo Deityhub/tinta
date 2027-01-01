@@ -600,10 +600,6 @@ private fun TintaApp(
                                     onDeleteWallpaper = viewModel::deleteWallpaper,
                                     onNavigateToCreate = { viewModel.selectTab(AppTab.CREATE) },
                                     onNavigateToExplore = { viewModel.selectTab(AppTab.EXPLORE) },
-                                    onOpenStorageManager = {
-                                        viewModel.refreshStorageStats()
-                                        showStorageSheet = true
-                                    },
                                 )
                             }
                         }

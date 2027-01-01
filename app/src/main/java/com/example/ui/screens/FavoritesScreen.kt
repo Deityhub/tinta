@@ -49,7 +49,6 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -151,7 +150,6 @@ fun FavoritesScreen(
     onDeleteWallpaper: (WallpaperItem) -> Unit,
     onNavigateToCreate: () -> Unit,
     onNavigateToExplore: () -> Unit,
-    onOpenStorageManager: () -> Unit,
 ) {
     var activeFilter by remember { mutableStateOf(LibraryFilter.CREATIONS) }
     var pendingDelete by remember { mutableStateOf<WallpaperItem?>(null) }
@@ -319,25 +317,6 @@ fun FavoritesScreen(
                                             modifier = Modifier.size(20.dp),
                                         )
                                     }
-                                }
-                            }
-                        }
-                        IconButton(
-                            onClick = onOpenStorageManager,
-                            modifier = Modifier.testTag("open_storage_manager_button"),
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.size(42.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Storage,
-                                        contentDescription = stringResource(R.string.cd_storage_manager),
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(20.dp),
-                                    )
                                 }
                             }
                         }
