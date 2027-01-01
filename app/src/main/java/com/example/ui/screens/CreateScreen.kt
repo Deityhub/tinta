@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Wallpaper
@@ -125,6 +126,7 @@ import com.example.ui.components.RecipeBookSheet
 import com.example.ui.components.SaveRecipeDialog
 import com.example.ui.components.SetWallpaperSheet
 import com.example.ui.components.StudioShimmerCanvas
+import com.example.ui.components.TintaModalBottomSheet
 import com.example.ui.components.WallpaperImage
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -162,6 +164,7 @@ fun CreateScreen(
     onProceduralPhotoBlurChange: (Float) -> Unit,
     onProceduralPhotoDimChange: (Float) -> Unit,
     onPreviewLiveDesign: (Boolean) -> Unit,
+    onSaveLiveDesignToLibrary: () -> Unit,
     onDownloadLiveDesign: () -> Unit,
     onApplyLiveDesign: (WallpaperTarget) -> Unit,
     onApplyLiveDesignPair: () -> Unit,
@@ -197,6 +200,7 @@ fun CreateScreen(
 ) {
     var pendingApplyItem by remember { mutableStateOf<WallpaperItem?>(null) }
     var pendingLiveDesignApply by remember { mutableStateOf(false) }
+    var showSaveDesignSheet by remember { mutableStateOf(false) }
     var showRecipeBookSheet by remember { mutableStateOf(false) }
     var showSaveRecipeDialog by remember { mutableStateOf(false) }
     var showPresetTransferSheet by remember { mutableStateOf(false) }
@@ -731,7 +735,7 @@ fun CreateScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     FilledTonalButton(
-                        onClick = onDownloadLiveDesign,
+                        onClick = { showSaveDesignSheet = true },
                         enabled = !isDownloading,
                         shape = CircleShape,
                         modifier = Modifier
@@ -746,7 +750,7 @@ fun CreateScreen(
                             )
                         } else {
                             Icon(
-                                imageVector = Icons.Filled.Download,
+                                imageVector = Icons.Filled.Save,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -851,6 +855,21 @@ fun CreateScreen(
             onSelectTarget = { target -> onApplyLiveDesign(target) },
             onExportMultiSizes = { showDesignExportSizesSheet = true },
             onDismiss = { pendingLiveDesignApply = false },
+        )
+    }
+
+    if (showSaveDesignSheet) {
+        SaveLiveDesignSheet(
+            resolutionLabel = state.selectedResolution.label,
+            onSaveToLibrary = {
+                showSaveDesignSheet = false
+                onSaveLiveDesignToLibrary()
+            },
+            onDownload = {
+                showSaveDesignSheet = false
+                onDownloadLiveDesign()
+            },
+            onDismiss = { showSaveDesignSheet = false },
         )
     }
 
@@ -1751,6 +1770,102 @@ private fun DesignLiveStage(
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SaveLiveDesignSheet(
+    resolutionLabel: String,
+    onSaveToLibrary: () -> Unit,
+    onDownload: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    TintaModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 28.dp),
+        ) {
+            Text(
+                text = "Save design",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Choose where to keep this $resolutionLabel image.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Surface(
+                onClick = onSaveToLibrary,
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("design_save_to_library_button"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Bookmarks,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Save to Library",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        Text(
+                            text = "Keep it in Tinta without adding a gallery copy.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                onClick = onDownload,
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("design_download_image_button"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Download,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Download image",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "Save a PNG to Pictures/Tinta without adding a library entry.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }

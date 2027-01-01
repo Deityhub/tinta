@@ -2319,20 +2319,47 @@ class PrismWallViewModel(
         }
     }
 
+    fun saveLiveDesignToLibrary() {
+        if (_isDownloading.value) return
+        val current = _studioState.value
+        viewModelScope.launch {
+            _isDownloading.value = true
+            val result = runCatching {
+                renderAndSaveLiveDesign(current, calmHomeVariant = false)
+            }
+            _isDownloading.value = false
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit(UiEvent.ShowMessage("Saved to Library"))
+                },
+                onFailure = { err ->
+                    emitThrowableError(err, "Couldn't save your design to Library. Please try again.", ErrorContext.MEDIA_IO)
+                },
+            )
+        }
+    }
+
     fun downloadLiveDesign() {
         if (_isDownloading.value) return
         val current = _studioState.value
         viewModelScope.launch {
             _isDownloading.value = true
             val result = runCatching {
-                val hero = renderAndSaveLiveDesign(current, calmHomeVariant = false)
-                deviceHelper.downloadToGallery(hero, editParams = null).getOrThrow()
+                val bitmap = renderLiveDesignBitmap(current, calmHomeVariant = false)
+                try {
+                    deviceHelper.downloadBitmapToGallery(
+                        bitmap = bitmap,
+                        title = current.procedural.deriveTitle(),
+                    ).getOrThrow()
+                } finally {
+                    if (!bitmap.isRecycled) bitmap.recycle()
+                }
             }
             _isDownloading.value = false
             result.fold(
                 onSuccess = { msg -> _events.tryEmit(UiEvent.ShowMessage(msg)) },
                 onFailure = { err ->
-                    emitThrowableError(err, "Couldn't save your design. Please try again.", ErrorContext.MEDIA_IO)
+                    emitThrowableError(err, "Couldn't download your design. Please try again.", ErrorContext.MEDIA_IO)
                 },
             )
         }
@@ -2399,17 +2426,22 @@ class PrismWallViewModel(
         }
     }
 
+    private suspend fun renderLiveDesignBitmap(
+        current: StudioUiState,
+        calmHomeVariant: Boolean,
+    ) = ProceduralWallpaperEngine.generate(
+        config = current.procedural,
+        aspect = current.selectedAspect,
+        resolution = current.selectedResolution,
+        calmHomeVariant = calmHomeVariant,
+        sourcePhoto = current.proceduralSourceBitmap,
+    )
+
     private suspend fun renderAndSaveLiveDesign(
         current: StudioUiState,
         calmHomeVariant: Boolean,
     ): WallpaperItem {
-        val bitmap = ProceduralWallpaperEngine.generate(
-            config = current.procedural,
-            aspect = current.selectedAspect,
-            resolution = current.selectedResolution,
-            calmHomeVariant = calmHomeVariant,
-            sourcePhoto = current.proceduralSourceBitmap,
-        )
+        val bitmap = renderLiveDesignBitmap(current, calmHomeVariant)
         return try {
             val styleTag = if (current.procedural.pattern == ProceduralPattern.AMOLED_DOT_GRID) {
                 WallpaperStyle.OLED_DARK

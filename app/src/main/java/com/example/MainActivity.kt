@@ -495,6 +495,7 @@ private fun TintaApp(
                                     onProceduralPhotoBlurChange = viewModel::updateProceduralPhotoBlur,
                                     onProceduralPhotoDimChange = viewModel::updateProceduralPhotoDim,
                                     onPreviewLiveDesign = viewModel::previewLiveDesign,
+                                    onSaveLiveDesignToLibrary = viewModel::saveLiveDesignToLibrary,
                                     onDownloadLiveDesign = viewModel::downloadLiveDesign,
                                     onApplyLiveDesign = viewModel::applyLiveDesign,
                                     onApplyLiveDesignPair = viewModel::applyLiveDesignPair,
