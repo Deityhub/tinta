@@ -287,6 +287,9 @@ private fun TintaApp(
     val filteredFavorites by viewModel.filteredFavorites.collectAsStateWithLifecycle()
     val filteredCreations by viewModel.filteredCreations.collectAsStateWithLifecycle()
     val collections by viewModel.collections.collectAsStateWithLifecycle()
+    val filteredCollections by viewModel.filteredCollections.collectAsStateWithLifecycle()
+    val collectionsSearchQuery by viewModel.collectionsSearchQuery.collectAsStateWithLifecycle()
+    val collectionsSortOrder by viewModel.collectionsSortOrder.collectAsStateWithLifecycle()
     val selectedCollectionId by viewModel.selectedCollectionId.collectAsStateWithLifecycle()
     val selectedCollectionItems by viewModel.selectedCollectionItems.collectAsStateWithLifecycle()
     val isCollectionPackBusy by viewModel.isCollectionPackBusy.collectAsStateWithLifecycle()
@@ -555,6 +558,11 @@ private fun TintaApp(
                                     totalFavoritesCount = favorites.size,
                                     totalCreationsCount = creations.size,
                                     collections = collections,
+                                    filteredCollections = filteredCollections,
+                                    collectionsSearchQuery = collectionsSearchQuery,
+                                    collectionsSortOrder = collectionsSortOrder,
+                                    onCollectionsSearchQueryChange = viewModel::setCollectionsSearchQuery,
+                                    onCollectionsSortOrderChange = viewModel::setCollectionsSortOrder,
                                     selectedCollectionId = selectedCollectionId,
                                     selectedCollectionItems = selectedCollectionItems,
                                     searchQuery = favoritesSearchQuery,

@@ -53,6 +53,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.CollectionSortOrder
 import com.example.data.CollectionSummary
 import com.example.data.WallpaperItem
 import com.example.data.WallpaperSortOrder
@@ -63,6 +64,57 @@ fun SearchAndSortBar(
     onQueryChange: (String) -> Unit,
     sortOrder: WallpaperSortOrder,
     onSortChange: (WallpaperSortOrder) -> Unit,
+    placeholder: String,
+    testTagPrefix: String,
+    modifier: Modifier = Modifier,
+) {
+    SearchAndSortBarLayout(
+        query = query,
+        onQueryChange = onQueryChange,
+        selectedSort = sortOrder,
+        sortOptions = WallpaperSortOrder.entries,
+        sortLabel = { it.label },
+        sortTag = { "${testTagPrefix}_sort_${it.name.lowercase()}" },
+        onSortSelect = onSortChange,
+        placeholder = placeholder,
+        testTagPrefix = testTagPrefix,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun CollectionSearchAndSortBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    sortOrder: CollectionSortOrder,
+    onSortChange: (CollectionSortOrder) -> Unit,
+    placeholder: String,
+    testTagPrefix: String,
+    modifier: Modifier = Modifier,
+) {
+    SearchAndSortBarLayout(
+        query = query,
+        onQueryChange = onQueryChange,
+        selectedSort = sortOrder,
+        sortOptions = CollectionSortOrder.entries,
+        sortLabel = { it.label },
+        sortTag = { "${testTagPrefix}_sort_${it.name.lowercase()}" },
+        onSortSelect = onSortChange,
+        placeholder = placeholder,
+        testTagPrefix = testTagPrefix,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun <T> SearchAndSortBarLayout(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    selectedSort: T,
+    sortOptions: List<T>,
+    sortLabel: (T) -> String,
+    sortTag: (T) -> String,
+    onSortSelect: (T) -> Unit,
     placeholder: String,
     testTagPrefix: String,
     modifier: Modifier = Modifier,
@@ -159,7 +211,7 @@ fun SearchAndSortBar(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = sortOrder.label,
+                        text = sortLabel(selectedSort),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -169,11 +221,11 @@ fun SearchAndSortBar(
                 expanded = sortMenuExpanded,
                 onDismissRequest = { sortMenuExpanded = false },
             ) {
-                WallpaperSortOrder.entries.forEach { order ->
+                sortOptions.forEach { option ->
                     DropdownMenuItem(
-                        text = { Text(order.label) },
+                        text = { Text(sortLabel(option)) },
                         trailingIcon = {
-                            if (order == sortOrder) {
+                            if (option == selectedSort) {
                                 Icon(
                                     imageVector = Icons.Filled.Check,
                                     contentDescription = "Selected sort order",
@@ -183,16 +235,17 @@ fun SearchAndSortBar(
                             }
                         },
                         onClick = {
-                            onSortChange(order)
+                            onSortSelect(option)
                             sortMenuExpanded = false
                         },
-                        modifier = Modifier.testTag("${testTagPrefix}_sort_${order.name.lowercase()}"),
+                        modifier = Modifier.testTag(sortTag(option)),
                     )
                 }
             }
         }
     }
 }
+
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

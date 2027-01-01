@@ -81,12 +81,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.ActiveWallpapersState
+import com.example.data.CollectionSortOrder
 import com.example.data.CollectionSummary
 import com.example.data.ColorFamily
 import com.example.data.WallpaperItem
 import com.example.data.WallpaperMood
 import com.example.data.WallpaperSortOrder
 import com.example.data.WallpaperStyle
+import com.example.ui.components.CollectionSearchAndSortBar
 import com.example.ui.components.CreateEditCollectionDialog
 import com.example.ui.components.SearchAndSortBar
 import com.example.ui.components.TintaFilterPill
@@ -109,6 +111,11 @@ fun FavoritesScreen(
     totalFavoritesCount: Int,
     totalCreationsCount: Int,
     collections: List<CollectionSummary>,
+    filteredCollections: List<CollectionSummary>,
+    collectionsSearchQuery: String,
+    collectionsSortOrder: CollectionSortOrder,
+    onCollectionsSearchQueryChange: (String) -> Unit,
+    onCollectionsSortOrderChange: (CollectionSortOrder) -> Unit,
     selectedCollectionId: String?,
     selectedCollectionItems: List<WallpaperItem>,
     searchQuery: String,
@@ -471,6 +478,15 @@ fun FavoritesScreen(
                                     Text("New Collection", maxLines = 1)
                                 }
                             }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            CollectionSearchAndSortBar(
+                                query = collectionsSearchQuery,
+                                onQueryChange = onCollectionsSearchQueryChange,
+                                sortOrder = collectionsSortOrder,
+                                onSortChange = onCollectionsSortOrderChange,
+                                placeholder = "Search collections…",
+                                testTagPrefix = "collections",
+                            )
                         }
                     } else {
                         SearchAndSortBar(
@@ -523,8 +539,35 @@ fun FavoritesScreen(
                             onCreateCollection = { showCreateCollectionDialog = true },
                         )
                     }
+                } else if (filteredCollections.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(24.dp),
+                            ) {
+                                Text(
+                                    text = "No collections match \"${collectionsSearchQuery.trim()}\"",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                TextButton(
+                                    onClick = { onCollectionsSearchQueryChange("") },
+                                    modifier = Modifier.testTag("collections_clear_search"),
+                                ) {
+                                    Text("Clear search")
+                                }
+                            }
+                        }
+                    }
                 } else {
-                    items(items = collections, key = { it.id }) { collection ->
+                    items(items = filteredCollections, key = { it.id }) { collection ->
                         CollectionCard(
                             collection = collection,
                             onClick = { onSelectCollection(collection.id) },

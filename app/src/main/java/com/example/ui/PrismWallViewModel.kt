@@ -29,6 +29,7 @@ import com.example.data.BuilderPalette
 import com.example.data.BuilderState
 import com.example.data.BuilderSubject
 import com.example.data.CollectionPackManager
+import com.example.data.CollectionSortOrder
 import com.example.data.CollectionSummary
 import com.example.data.ColorFamily
 import com.example.data.ColorPaletteExtractor
@@ -40,6 +41,7 @@ import com.example.data.ExportAspectSize
 import com.example.data.ExplorePreferencesRepository
 import com.example.data.ExtractedPalette
 import com.example.data.FeaturedRotationState
+import com.example.data.filterAndSortCollections
 import com.example.data.WallpaperMood
 import com.example.data.LocalBackupManager
 import com.example.data.NegativePromptPreset
@@ -254,6 +256,12 @@ class PrismWallViewModel(
     private val _selectedCollectionId = MutableStateFlow<String?>(null)
     val selectedCollectionId: StateFlow<String?> = _selectedCollectionId.asStateFlow()
 
+    private val _collectionsSearchQuery = MutableStateFlow("")
+    val collectionsSearchQuery: StateFlow<String> = _collectionsSearchQuery.asStateFlow()
+
+    private val _collectionsSortOrder = MutableStateFlow(CollectionSortOrder.NEWEST)
+    val collectionsSortOrder: StateFlow<CollectionSortOrder> = _collectionsSortOrder.asStateFlow()
+
     private val _previewItemId = MutableStateFlow<String?>(null)
     private val _previewFallbackItem = MutableStateFlow<WallpaperItem?>(null)
     private val _previewQueueItems = MutableStateFlow<List<WallpaperItem>>(emptyList())
@@ -406,6 +414,18 @@ class PrismWallViewModel(
     )
 
     val collections: StateFlow<List<CollectionSummary>> = wallpaperRepository.collectionsSummaryFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList(),
+    )
+
+    val filteredCollections: StateFlow<List<CollectionSummary>> = combine(
+        collections,
+        _collectionsSearchQuery,
+        _collectionsSortOrder,
+    ) { cols, query, sort ->
+        filterAndSortCollections(cols, query, sort)
+    }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = emptyList(),
@@ -1387,6 +1407,14 @@ class PrismWallViewModel(
         _favoritesStyleFilter.value = WallpaperStyle.ALL
         _favoritesColorFilter.value = ColorFamily.ALL
         _favoritesMoodFilter.value = WallpaperMood.ALL
+    }
+
+    fun setCollectionsSearchQuery(query: String) {
+        _collectionsSearchQuery.value = query
+    }
+
+    fun setCollectionsSortOrder(order: CollectionSortOrder) {
+        _collectionsSortOrder.value = order
     }
 
     fun importPhotoToLibrary(uri: Uri) {
