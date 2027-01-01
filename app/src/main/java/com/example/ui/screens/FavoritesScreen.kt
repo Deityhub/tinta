@@ -423,19 +423,17 @@ fun FavoritesScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     if (activeFilter == LibraryFilter.COLLECTIONS && selectedCollection == null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             Text(
                                 text = "YOUR FOLDERS",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            Spacer(modifier = Modifier.height(8.dp))
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 FilledTonalButton(
                                     onClick = {
@@ -443,7 +441,10 @@ fun FavoritesScreen(
                                     },
                                     enabled = !isCollectionPackBusy,
                                     shape = CircleShape,
-                                    modifier = Modifier.testTag("import_collection_pack_button"),
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("import_collection_pack_button"),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.Upload,
@@ -456,7 +457,9 @@ fun FavoritesScreen(
                                 FilledTonalButton(
                                     onClick = { showCreateCollectionDialog = true },
                                     shape = CircleShape,
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
                                     modifier = Modifier
+                                        .weight(1f)
                                         .testTag("new_collection_button"),
                                 ) {
                                     Icon(
@@ -465,7 +468,7 @@ fun FavoritesScreen(
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("New Collection")
+                                    Text("New Collection", maxLines = 1)
                                 }
                             }
                         }
